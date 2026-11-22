@@ -616,17 +616,144 @@ export const supabaseGunduaRepository = {
     return friends.requests || []
   },
 
+  /* ── WRITE: Follow a channel/account (Phase 5) ────────────────
+     A private account (profiles.is_private, migration 047) cannot be
+     followed directly: the insert must be 'pending' and the result is
+     `requested`, not `following`. Returning `following: true` here for a
+     private account would tell the user they now see posts they cannot.
+
+     `state` is the honest outcome:
+       'following'  an accepted follow exists (public account, or already
+                    approved)
+       'requested'  a pending request is waiting for approval
+       'error'      it did not happen
+     ───────────────────────────────────────────────────────────── */
   async followChannel(id) {
-    if (!isSupabaseLive || !supabase) return { id, following: false }
+    if (!isSupabaseLive || !supabase) return { id, following: false, state: 'error' }
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { id, following: false }
-      const { error } = await supabase.from('follows').insert({ follower_id: user.id, followee_id: id })
+      if (!user) return { id, following: false, state: 'error' }
+
+      // Is the target private? If the profile is not readable the answer is
+      // "treat as private" — fail closed rather than assuming public.
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('is_private')
+        .eq('user_id', id)
+        .maybeSingle()
+      const isPrivate = profile?.is_private !== false
+
+      // Already following or already requested? Do not duplicate.
+      const { data: existing } = await supabase
+        .from('follows')
+        .select('status')
+        .eq('follower_id', user.id)
+        .eq('followee_id', id)
+        .maybeSingle()
+      if (existing?.status === 'accepted') return { id, following: true, state: 'following' }
+      if (existing?.status === 'pending') return { id, following: false, state: 'requested' }
+
+      const { error } = await supabase.from('follows').insert({
+        follower_id: user.id,
+        followee_id: id,
+        status: isPrivate ? 'pending' : 'accepted',
+      })
       if (error && error.code !== '23505') throw error
-      return { id, following: true }
+
+      // A duplicate (23505) means the row already exists; re-read to report
+      // the real state instead of guessing.
+      if (error?.code === '23505') {
+        const { data: after } = await supabase
+          .from('follows')
+          .select('status')
+          .eq('follower_id', user.id)
+          .eq('followee_id', id)
+          .maybeSingle()
+        return after?.status === 'accepted'
+          ? { id, following: true, state: 'following' }
+          : { id, following: false, state: 'requested' }
+      }
+
+      return isPrivate
+        ? { id, following: false, state: 'requested' }
+        : { id, following: true, state: 'following' }
     } catch (err) {
       handleError(err, 'followChannel')
-      return { id, following: false }
+      return { id, following: false, state: 'error' }
+    }
+  },
+
+  /* ── READ: my incoming follow requests (Phase 5) ─────────────── */
+  async listFollowRequests() {
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return []
+      const { data, error } = await supabase
+        .from('follows')
+        .select('follower_id, created_at, follower:profiles!follower_id(user_id, username, display_name, avatar_tone)')
+        .eq('followee_id', user.id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return (data || []).map((r) => ({
+        id: r.follower_id,
+        name: r.follower?.display_name || r.follower?.username || 'Mtumiaji',
+        handle: r.follower?.username ? `@${r.follower.username}` : '',
+        avatarTone: r.follower?.avatar_tone || 'green',
+        requestedAt: r.created_at,
+      }))
+    } catch (err) {
+      handleError(err, 'listFollowRequests')
+      return []
+    }
+  },
+
+  /* ── WRITE: accept/decline a follow request (Phase 5) ──────────
+     Only the followee may accept — enforced by the RLS policy
+     `follows_update_followee_accepts`, independently of this code.
+
+     Decline deletes the pending row. `follows_delete_own` (002) is
+     follower-only, so it would have silently deleted 0 rows when the TARGET
+     tried it; migration 047 adds `follows_delete_pending_request`, which
+     lets the followee remove a PENDING row addressed to them and nothing
+     else — an accepted follow can never be shed by the followee.
+
+     Both paths select the row back, so `ok` reflects what the database did
+     rather than what this function asked for.
+     ───────────────────────────────────────────────────────────── */
+  async respondFollowRequest(followerId, accept) {
+    if (!isSupabaseLive || !supabase) return { id: followerId, ok: false }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { id: followerId, ok: false }
+
+      if (accept) {
+        const { data, error } = await supabase
+          .from('follows')
+          .update({ status: 'accepted' })
+          .eq('follower_id', followerId)
+          .eq('followee_id', user.id)
+          .eq('status', 'pending')
+          .select('follower_id')
+          .maybeSingle()
+        if (error) throw error
+        return { id: followerId, ok: Boolean(data), state: 'accepted' }
+      }
+
+      const { data, error } = await supabase
+        .from('follows')
+        .delete()
+        .eq('follower_id', followerId)
+        .eq('followee_id', user.id)
+        .eq('status', 'pending')
+        .select('follower_id')
+        .maybeSingle()
+      if (error) throw error
+      return { id: followerId, ok: Boolean(data), state: 'declined' }
+    } catch (err) {
+      handleError(err, 'respondFollowRequest')
+      return { id: followerId, ok: false, state: 'error' }
     }
   },
 

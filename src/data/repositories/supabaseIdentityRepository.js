@@ -68,6 +68,9 @@ function mapProfileToEntity(row, relationship = null) {
     followers: row.followers_count || 0,
     following: row.following_count || 0,
     posts: row.posts_count || 0,
+    // Private accounts (migration 047). Surfaced so the UI can say
+    // "request sent" instead of pretending a request is a follow.
+    isPrivate: row.is_private === true,
     relationship,
     stats: [
       { key: 'friends', label: 'Marafiki', value: row.friends_count || 0 },
@@ -213,14 +216,18 @@ export const supabaseIdentityRepository = {
       let relationship = null
 
       if (currentUser) {
+        // status matters: a PENDING request must not be shown as 'following'
+        // (migration 047 introduced the column; every row before it is
+        // 'accepted' by default, so this is correct for existing data too).
         const { data: followData } = await supabase
           .from('follows')
-          .select('followee_id')
+          .select('followee_id, status')
           .eq('follower_id', currentUser.id)
           .eq('followee_id', id)
-          .single()
+          .maybeSingle()
 
-        if (followData) relationship = 'following'
+        if (followData?.status === 'accepted') relationship = 'following'
+        else if (followData?.status === 'pending') relationship = 'requested'
       }
 
       const { data: profile, error } = await supabase
@@ -250,10 +257,13 @@ export const supabaseIdentityRepository = {
       if (currentUser) {
         const { data: follows } = await supabase
           .from('follows')
-          .select('followee_id')
+          .select('followee_id, status')
           .eq('follower_id', currentUser.id)
 
-        followedIds = new Set((follows || []).map((f) => f.followee_id))
+        // Accepted only: a pending request is not a follow.
+        followedIds = new Set(
+          (follows || []).filter((f) => f.status === 'accepted').map((f) => f.followee_id),
+        )
       }
 
       const { data: profiles, error } = await supabase
@@ -316,10 +326,13 @@ export const supabaseIdentityRepository = {
       if (currentUser) {
         const { data: follows } = await supabase
           .from('follows')
-          .select('followee_id')
+          .select('followee_id, status')
           .eq('follower_id', currentUser.id)
 
-        followedIds = new Set((follows || []).map((f) => f.followee_id))
+        // Accepted only: a pending request is not a follow.
+        followedIds = new Set(
+          (follows || []).filter((f) => f.status === 'accepted').map((f) => f.followee_id),
+        )
       }
 
       const { data: channels, error } = await supabase
