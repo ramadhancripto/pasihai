@@ -441,6 +441,18 @@ export const supabaseChatRepository = {
   },
 
   /* ── WRITE: Start direct conversation ───────────────────── */
+  /*
+   * Atomicity (audit P1-H4). The previous flow did SELECT-all → N+1 SELECTs
+   * → INSERT conversation → INSERT participants from the browser. That could
+   * (a) leave an orphan conversation with no participants if step 4 failed,
+   * (b) create DUPLICATE DMs when both users tapped "Message" at once,
+   * (c) cost ~200 queries for a user with 200 DMs, and
+   * (d) ignore blocks entirely.
+   *
+   * Now a single SECURITY DEFINER RPC (migration 041) performs lock → reuse →
+   * create in ONE transaction, serialized per participant pair, and refuses
+   * blocked pairs.
+   */
   async startDirect(otherUserId) {
     if (!otherUserId || !isSupabaseLive || !supabase) return null
 
@@ -448,76 +460,31 @@ export const supabaseChatRepository = {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return null
 
-      // Check if direct conversation already exists
-      const { data: existing } = await supabase
-        .from('chat_participants')
-        .select('conversation_id, chat_conversations!inner(id, type)')
-        .eq('user_id', user.id)
-        .eq('chat_conversations.type', 'direct')
-
-      if (existing && existing.length > 0) {
-        // Find conversation that includes otherUserId
-        for (const p of existing) {
-          const { data: otherParticipant } = await supabase
-            .from('chat_participants')
-            .select('user_id')
-            .eq('conversation_id', p.conversation_id)
-            .eq('user_id', otherUserId)
-            .single()
-
-          if (otherParticipant) {
-            // Get other user's profile for title
-            const { data: profile } = await supabase
-              .from('profiles')
-              .select('display_name, username')
-              .eq('user_id', otherUserId)
-              .single()
-            return {
-              conversationId: p.conversation_id,
-              conversation: {
-                id: p.conversation_id,
-                title: profile?.display_name || profile?.username || 'Mazungumzo',
-              },
-            }
-          }
-        }
-      }
-
-      // Get other user's profile for title
-      const { data: newProfile } = await supabase
-        .from('profiles')
-        .select('display_name, username')
-        .eq('user_id', otherUserId)
-        .single()
-
-      // Create new direct conversation
-      const { data: conv, error } = await supabase
-        .from('chat_conversations')
-        .insert({ type: 'direct', created_by: user.id })
-        .select('id')
-        .single()
-
+      const { data, error } = await supabase.rpc('create_direct_conversation', {
+        p_other_user: otherUserId,
+      })
       if (error) throw error
 
-      // Add participants. Kosa lazima lionekane; conversation isiyo na washiriki wote haitangazwi kama imefanikiwa.
-      const { error: participantsError } = await supabase
-        .from('chat_participants')
-        .insert([
-          { conversation_id: conv.id, user_id: user.id },
-          { conversation_id: conv.id, user_id: otherUserId },
-        ])
-      if (participantsError) throw participantsError
+      const row = Array.isArray(data) ? data[0] : data
+      if (!row?.conversation_id) throw new Error('Mazungumzo hayakuundwa')
 
       return {
-        conversationId: conv.id,
+        conversationId: row.conversation_id,
         conversation: {
-          id: conv.id,
-          title: newProfile?.display_name || newProfile?.username || 'Mazungumzo mapya',
+          id: row.conversation_id,
+          title: row.title || 'Mazungumzo',
         },
       }
     } catch (err) {
+      // Surface the real reason so the UI can be honest instead of silently
+      // pretending a conversation was opened.
+      const message = String(err?.message || '')
+      let friendly = 'Mazungumzo hayakuweza kufunguliwa'
+      if (message.includes('blocked')) friendly = 'Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia'
+      else if (message.includes('self_not_allowed')) friendly = 'Huwezi kuanza mazungumzo na wewe mwenyewe'
+      else if (message.includes('not_found')) friendly = 'Mtumiaji huyu hakupatikana'
       handleError(err, 'startDirect')
-      return null
+      return { conversationId: null, error: friendly }
     }
   },
 
@@ -544,6 +511,13 @@ export const supabaseChatRepository = {
   },
 
   /* ── READ: Unread count ─────────────────────────────────── */
+  /*
+   * Performance (audit P1-M2): the previous implementation issued ONE COUNT
+   * query PER CONVERSATION (N+1). A user with 50 conversations made 51
+   * round-trips on every badge refresh. Now: 2 queries total, regardless of
+   * conversation count — fetch my participation rows, fetch the unread
+   * candidates in one IN(...) query, and compare timestamps client-side.
+   */
   async getUnreadCount() {
     if (!isSupabaseLive || !supabase) return 0
 
@@ -551,25 +525,42 @@ export const supabaseChatRepository = {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return 0
 
-      // Count conversations with unread messages
       const { data: participations } = await supabase
         .from('chat_participants')
         .select('conversation_id, last_read_at')
         .eq('user_id', user.id)
 
-      if (!participations) return 0
+      if (!participations || participations.length === 0) return 0
+
+      const lastReadByConversation = new Map(
+        participations.map(p => [p.conversation_id, p.last_read_at])
+      )
+      const conversationIds = [...lastReadByConversation.keys()]
+
+      // Oldest last_read_at across my conversations bounds the window: any
+      // message older than that cannot be unread anywhere.
+      const oldestLastRead = participations.reduce(
+        (min, p) => (!p.last_read_at || p.last_read_at < min ? p.last_read_at : min),
+        participations[0].last_read_at
+      )
+
+      let query = supabase
+        .from('chat_messages')
+        .select('conversation_id, created_at')
+        .in('conversation_id', conversationIds)
+        .is('deleted_at', null)
+        .neq('sender_id', user.id)
+        .limit(10000)
+
+      if (oldestLastRead) query = query.gt('created_at', oldestLastRead)
+
+      const { data: messages, error } = await query
+      if (error) throw error
 
       let unreadCount = 0
-      for (const p of participations) {
-        const { count } = await supabase
-          .from('chat_messages')
-          .select('*', { count: 'exact', head: true })
-          .eq('conversation_id', p.conversation_id)
-          .is('deleted_at', null)
-          .gt('created_at', p.last_read_at)
-          .neq('sender_id', user.id)
-
-        unreadCount += count || 0
+      for (const m of messages || []) {
+        const lastRead = lastReadByConversation.get(m.conversation_id)
+        if (!lastRead || m.created_at > lastRead) unreadCount += 1
       }
 
       return unreadCount
