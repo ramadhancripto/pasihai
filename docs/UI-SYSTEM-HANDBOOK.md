@@ -279,16 +279,76 @@ hakikufanyika, sema.
 
 ---
 
-## 11. Accessibility — hali ya sasa
+## 11. Accessibility — matokeo ya kipimo halisi
 
-Yafuatayo **yapo tayari**: `aria-live` kwenye hali za kupakia,
-`role="status"`, `role="alert"`, `prefers-reduced-motion` kwenye splash.
+Kipimo kilifanyika kwa Playwright kwenye skrini zote tano, light na dark,
+kwa `getComputedStyle` na formula ya WCAG 2.1 (contrast ya maandishi
+dhidi ya background halisi iliyopangwa chini yake).
 
-Yafuatayo **hayajafanywa** (fursa kwa designer):
-- Utofautishaji wa rangi haujapimwa kitaalamu
-- Ukubwa wa font haujaribiwi na watumiaji wa 200% zoom
-- Mtazamo wa keyboard haujakamilika
-- Maelezo ya picha (alt text) hayajakaguliwa
+**Matokeo: aina 39 za hitilafu** (light 29, dark 10). Ripoti kamili iko
+`docs/A11Y-CONTRAST-FINDINGS.md`; unaweza kurudia kipimo kwa
+`node scripts/check-contrast.cjs`.
+
+### 11.1 Yaliyo sawa
+
+`aria-live` kwenye hali za kupakia, `role="status"`, `role="alert"`,
+`prefers-reduced-motion` kwenye splash, `aria-label` kwenye vitufe vya
+icon tu, focus ring inayoonekana.
+
+### 11.2 Hitilafu zilizothibitishwa (light mode)
+
+| Mahali | Rangi | Background | Contrast | Inahitajika |
+|---|---|---|---|---|
+| Chip "Mbunifu", "Ombi limetumwa" | `#d4a72c` | `#fbf3e0` | **2.03:1** | 4.5:1 |
+| Chip "Mtu", "Toleo jipya" | `#18a982` | `#dcf1e8` | **2.53:1** | 4.5:1 |
+| Chip "Kumbuka", "Hub" | `#18a982` | `#e9f6ee` | **2.68:1** | 4.5:1 |
+| Maandishi kwenye kitufe kijani | `#17201d` | `#0f7a61` | **3.15:1** | 4.5:1 |
+| Nukta vitenganishi `·` | `#8b9793` | `#ffffff` | **3.02:1** | 4.5:1 |
+| Saa za ujumbe (chat) | `#8b9793` | `#ffffff` | **3.02:1** | 4.5:1 |
+| "Fungua Ramani" | `#18a982` | `#ffffff` | **2.98:1** | 4.5:1 |
+| Beji "LIVE" | `#dc2626` | `#fdecec` | **4.23:1** | 4.5:1 |
+
+### 11.3 Hitilafu zilizothibitishwa (dark mode) — **mbaya zaidi**
+
+Kwenye dark mode kijani cha brand kinakuwa angavu sana
+(`--c-green-700: #00d68f`) lakini rangi ya maandishi (`--t-1: #dfe2eb`)
+haibadiliki. Matokeo:
+
+| Mahali | Rangi | Background | Contrast | Inahitajika |
+|---|---|---|---|---|
+| **Maandishi ya ujumbe wako mwenyewe** | `#dfe2eb` | `#00d68f` | **1.47:1** | 4.5:1 |
+| Saa + tiki za ujumbe wako | `rgba(223,226,235,.66)` | `#00d68f` | **1.47:1** | 4.5:1 |
+| Kitufe "Zote", "Tazama", chips | `#dfe2eb` | `#00d68f` | **1.47:1** | 4.5:1 |
+| Kitufe "Omba Urafiki" | `#dfe2eb` | `#44f3a9` | **1.11:1** | 4.5:1 |
+| Count badge kwenye Chat | `#ffffff` | `#00d68f` | **1.91:1** | 4.5:1 |
+| "Jiunge" (gold) | `#92400e` | `#10141a` | **2.6:1** | 4.5:1 |
+
+**Hii si suala la urembo — ujumbe wako mwenyewe hausomeki kabisa
+kwenye dark mode.** Mtu mwenye kuona vizuri anahitaji kusogeza karibu.
+
+### 11.4 Suluhisho lililopendekezwa
+
+Badala ya kubadilisha kila mahali, ongeza token moja na uitumie:
+
+```css
+:root {
+  --on-green: #ffffff;          /* light: nyeupe juu ya #0f7a61 → 5.28:1 */
+}
+:root[data-theme="dark"] {
+  --on-green: #06251b;          /* dark: kijani kirefu juu ya #00d68f → 8.3:1 */
+}
+```
+
+Kisha badilisha `color: #fff` / `color: var(--t-1)` kwenye vipengele
+vyenye background ya kijani kuwa `color: var(--on-green)`.
+Kwa chips za soft (green-soft, gold-soft), tumia `--c-green-700` /
+`#7a5c0e` badala ya rangi angavu.
+
+### 11.5 Mambo ambayo hayajapimwa
+
+- Ukubwa wa font kwa watumiaji wa 200% zoom
+- Mtazamo kamili wa keyboard (focus trap kwenye modals)
+- Alt text ya picha zote
 
 ---
 
