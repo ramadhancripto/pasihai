@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "PASIHAI — Home UI frontend prototype (communication-first social platform)",
+  "description": "PASIHAI \u2014 Home UI frontend prototype (communication-first social platform)",
   "scripts": {
     "dev": "vite",
     "lab:relay": "node scripts/local-relay-lab-server.mjs",
@@ -28,7 +28,8 @@
     "shots": "node scripts/shots.mjs",
     "db:verify": "node supabase/verify/run-migrations.mjs . pasihai_verify && node supabase/verify/behavior-test.mjs pasihai_verify",
     "test:config": "node scripts/test-supabase-config.mjs",
-    "test:cloudinary": "node scripts/test-cloudinary.mjs"
+    "test:cloudinary": "node scripts/test-cloudinary.mjs",
+    "test:phase1": "node scripts/test-phase1-security.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",
