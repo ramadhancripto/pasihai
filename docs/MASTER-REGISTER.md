@@ -110,7 +110,7 @@ RLS is enabled **and forced**; `authenticated` holds SELECT/INSERT only.
 | Phase | Scope | Status |
 |---|---|---|
 | 3 | Post edit/delete/repost; comment replies/edit/delete | **DONE (repo)** — `updatePost`, `deletePost` (soft), `repost`, `updateComment`, `deleteComment` (soft) in the existing content repository; `addComment` now writes `parent_id`. Found and fixed a blocking defect (§4a). UI wiring for edit/delete still OPEN |
-| 4 | Message reactions, read receipts, typing indicators | **PARTIAL** — reactions, read receipts and typing indicators **DONE and tested** (§4b). Remaining OPEN: attachment validation, realtime consistency across reconnects, reliable delivery guarantees |
+| 4 | Message reactions, read receipts, typing indicators, attachments | **PARTIAL** — reactions, read receipts, typing indicators and attachment validation/storage **DONE and tested** (§4b). Remaining OPEN: realtime consistency across reconnects, delivery guarantees |
 | 5 | Discover, spaces, moderation queue, private-account follow approvals | OPEN |
 | 6 | Business features | OPEN |
 | 7 | Offline queue, sync conflicts, LAN relay (BLE/Wi-Fi Direct are **not** implemented and must not be reported as working) | PARTIAL |
@@ -171,8 +171,15 @@ Realtime broadcast, not a table — persisting "is typing" would leave stale
 rows after every dropped connection. The code states its own limit: it is
 best-effort, not queued, and a stale indicator would be a lie.
 
-Still genuinely absent and OPEN: attachment validation, realtime consistency
-across reconnects, and delivery guarantees.
+**Attachments** were the same pattern a third time: `attachMedia` returned
+`{ convId }`, uploaded nothing, and there was no chat bucket to upload to.
+Migration `046` adds a **private** bucket with conversation-scoped policies
+(`chat_group_is_active`, the same predicate as messages and reactions) and
+the client now validates → checks participation → uploads → inserts →
+returns a signed URL, cleaning up the object if the insert fails.
+
+Still genuinely absent and OPEN: realtime consistency across reconnects, and
+delivery guarantees.
 
 ---
 
@@ -207,7 +214,7 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 |---|---|
 | `npm run smoke` | **546/546** — first reproducible green run |
 | `npm run build` | **PASS** (7.1 s) |
-| 19 `test:*` suites | **487 checks, 0 failures** |
+| 19 `test:*` suites | **508 checks, 0 failures** |
 | `supabase/verify/phase1-behaviour.mjs` | **34/34** — real PostgreSQL 17 + shim (recorded in Session 2; the local cluster does not persist between sessions) |
 | `supabase/verify/run-migrations.mjs` | 001–042 apply on a fresh DB; 039–042 idempotent |
 
@@ -215,7 +222,7 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 credentials and report SKIPPED — they are **not** counted as passing.
 **Never run, by design:** migrations against production.
 
-Migrations `043`, `044` and `045` were applied to a **fresh local PostgreSQL 17
+Migrations `043`–`046` were applied to a **fresh local PostgreSQL 17
 database** (all 001–044, 45/46; the 46th file is the known-broken
 `PASIHAI_FULL_MIGRATION.sql` — see M4) and their behaviour verified against
 real roles via `SET ROLE authenticated` with JWT claims.
@@ -229,7 +236,7 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | D1 | Delete the two accidental tracked files? (ordinary commit, no history rewrite) | P1-L1 |
 | D2 | Should users be able to choose `entity_type` at signup, or is `person`-only correct? | P2-4 |
 | D3 | ~~Account deletion: hard delete vs soft delete~~ — **partly answered by implemented design**: the client can only file an intent; the destructive step is a privileged backend action, so hard-vs-soft is now a *backend worker* decision, not a client one. Still open: retention window before irreversible deletion, and whether to build that worker now | P2-7 completion |
-| D4 | Apply the migration set to the live project (rehearsal → branch → one at a time)? Now `016`, `034`, `039`–`044` | §5 entirely |
+| D4 | Apply the migration set to the live project (rehearsal → branch → one at a time)? Now `016`, `034`, `039`–`046` | §5 entirely |
 | D5 | Merge or discard pre-existing duplicate/orphan DM conversations? | P1-H4 residue |
 
 ---
@@ -259,3 +266,4 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | `f41b182` | Register: Phase 2 and Phase 3 recorded, plus §3a and §4a |
 | `37a9ad3` | Phase 4 — real message reactions, migration 045 |
 | `95b20e5` | Phase 4 — read receipts + typing indicators |
+| `fd3089b` | Phase 4 — attachment validation + private chat storage, migration 046 |
