@@ -114,7 +114,7 @@ RLS is enabled **and forced**; `authenticated` holds SELECT/INSERT only.
 | 5 | Discover, spaces, moderation queue, private-account follow approvals | **PARTIAL** — private accounts + follow approvals **DONE and tested** (§5a): migrations 047/048, 26 DB behaviours verified. Remaining OPEN: Discover search/recommendations, space membership requests, space roles, moderation queue, reporting/blocking UI |
 | 6 | Business features | OPEN |
 | 7 | Offline queue, sync conflicts, LAN relay (BLE/Wi-Fi Direct are **not** implemented and must not be reported as working) | PARTIAL |
-| 8 | Bundle size (1.33 MB main chunk), lazy routes, remaining N+1s, a11y | OPEN |
+| 8 | Bundle size, lazy routes, N+1s, a11y | **PARTIAL** — entry chunk **1,330.71 kB → 1,093.21 kB** (−18.6% gzip) via three lazy routes; thread-reaction N+1 avoided with one `.in()` query. Remaining OPEN: loading/error states audit, mobile responsiveness sweep, a11y audit, visual consistency |
 
 ### 4a. Defect found in Phase 3 — comment soft-delete was impossible
 
@@ -231,7 +231,34 @@ and nothing else.
 
 Verified: 26 behaviours in `phase5-behaviour.mjs` against real roles.
 
----
+### 8a. Bundle — what was measured, what moved, what did not
+
+Baseline entry chunk: **1,330.71 kB / 372.88 kB gzip**, one chunk.
+
+A sourcemap analysis of that chunk: 44.1% app code, 20.2% `react-dom`,
+~29% supabase client libraries (`auth-js` alone 406 kB source), 7.3%
+`libphonenumber-js`.
+
+| Change | Entry chunk | Gzip |
+|---|---|---|
+| baseline | 1,330.71 kB | 372.88 kB |
+| `CreatorStudio` lazy | 1,106.85 kB | 307.71 kB |
+| + `StyleGuide`, `LocalRelayLab` lazy | **1,093.21 kB** | **303.38 kB** |
+
+The creative editor cluster (CreativeEditor, PropertiesPanel, CanvasStage,
+toolRegistry, creativeModel, creativeRender — ~230 kB of source) is what
+moved, and only after confirming the route was already gated behind
+`visitedRoutes`, so a normal session never fetches it.
+
+**A change that did NOT help, recorded so it is not credited later:**
+`src/utils/phone.js` was switched to `libphonenumber-js/min`. Built both
+ways, the output was byte-identical — Vite already tree-shakes the unused
+metadata. The import is kept because it states the intended contract; the
+size claim is withdrawn.
+
+What remains is genuine first-screen cost: `react-dom` and the supabase
+client are needed immediately. Splitting them would defer working
+functionality, so they are recorded as a known limit.
 
 ## 6. Test evidence (reproducible)
 
@@ -296,3 +323,6 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | `95b20e5` | Phase 4 — read receipts + typing indicators |
 | `fd3089b` | Phase 4 — attachment validation + private chat storage, migration 046 |
 | `277294b` | Phase 5 — private accounts, migrations 047/048 |
+| `e17f0c1` | Phase 8 — lazy CreatorStudio, entry chunk −224 kB |
+| `9a274e2` | Phase 8 — lazy developer surfaces |
+| `715b3d0` | Register: Phase 5 recorded |
