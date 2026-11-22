@@ -174,5 +174,17 @@ check('5.21 no unqualified table reference remains in a hardened body',
 check('5.22 040 provides verification queries for the config invariant',
   /search_path=""|prosecdef/.test(mig040))
 
+// 042 closes the gap the live verification run exposed: on a schema with
+// Supabase's default privileges, REVOKE ... FROM PUBLIC alone does not deny
+// anon, because pg_default_acl grants EXECUTE directly to anon as well.
+const mig042 = read('supabase/migrations/042_revoke_anon_from_all_rpcs.sql')
+check('5.23 042 revokes PUBLIC as well as anon on definer functions',
+  /REVOKE ALL ON FUNCTION public\.%I\(%s\) FROM PUBLIC/.test(mig042) &&
+  /REVOKE ALL ON FUNCTION public\.%I\(%s\) FROM anon/.test(mig042))
+check('5.24 042 keeps the service-only RPCs out of reach of clients',
+  /credit_mb/.test(mig042) && /cleanup_expired_relay_queue/.test(mig042))
+check('5.25 042 asserts authenticated is not over-revoked',
+  /authenticated_CANNOT_execute/.test(mig042))
+
 console.log(`\n═══ RESULTS: ${passed} passed, ${failed} failed ═══\n`)
 process.exit(failed === 0 ? 0 : 1)
