@@ -69,10 +69,39 @@ number without saying which of the two you mean.
 | P2-2 | profiles | Live `handle_new_user` has unqualified `INSERT INTO profiles` and **no `search_path`** — a SECURITY DEFINER auth trigger that resolves `profiles` through the caller's search path. `040` already fixes this; it is simply unapplied | High | **DONE (repo)** · **OPEN (live)** |
 | P2-3 | profiles | `entity_type` escalation guard | — | **DONE (already correct)** — policy pins `verified`, `entity_type` and all counts. No change needed |
 | P2-4 | signup | Signup only ever passes `displayName`; every account becomes `person` although the schema permits channel/hub/community/business/creator | Medium | OPEN — needs a product decision (see §7) |
-| P2-5 | sessions | No active-session list, no sign-out-all-devices | Medium | OPEN |
-| P2-6 | account | No account data export | Medium | OPEN |
-| P2-7 | account | No account deletion flow | Medium | OPEN — destructive, needs design + approval |
+| P2-5 | sessions | No active-session list, no sign-out-all-devices | Medium | **DONE (repo)** — `signOutAllDevices()` global scope; `listSessions()` returns the current session plus an explicit `limitation` string. Supabase exposes no client endpoint listing other sessions, so no device list is invented. Settings UI wiring still OPEN |
+| P2-6 | account | No account data export | Medium | **DONE (repo)** — `dataExportService` reads 17 sections under normal RLS, excludes phone numbers, and reports per-section `errors[]` so a failed read never reads as "no data". Settings UI wiring still OPEN |
+| P2-7 | account | No account deletion flow | Medium | **DONE (design + repo + verified)** — see §3a. Requires the literal word `FUTA` plus the current password; refuses while the user owns groups; records an intent and signs out. The client never deletes `auth.users`. Needs a privileged backend worker to complete a deletion |
 | P2-8 | auth | MFA | Low | OPEN — Supabase TOTP available; not wired |
+
+### 3a. Account deletion — why it does not delete
+
+A browser client holds a publishable key and an authenticated session. It
+cannot delete from `auth.users`, and a policy permitting that would let any
+user destroy any account. So deletion is a two-part design:
+
+1. **Client** (`accountDeletionService`): requires the literal word `FUTA`
+   *and* the current password (verified through `signInWithPassword`),
+   refuses while the user still owns groups (deleting would strand them),
+   then writes an intent to `account_deletion_requests` and signs out.
+2. **Privileged backend** (service_role, not yet written): reads pending
+   requests and performs the actual deletion.
+
+The client reports `state: 'submitted'`, never "deleted". If the insert
+fails it says the account still exists.
+
+**Migration 043 — `account_deletion_requests`**, verified on PostgreSQL 17:
+
+| Attack attempted | Result |
+|---|---|
+| A requests deletion for B | RLS violation |
+| A sets own request to `completed` | permission denied (no UPDATE grant) |
+| A deletes own request | permission denied (no DELETE grant) |
+| B reads A's request | 0 rows |
+| A files a second open request | unique violation (partial index) |
+| `anon` reads the table | permission denied |
+
+RLS is enabled **and forced**; `authenticated` holds SELECT/INSERT only.
 
 ---
 
@@ -80,12 +109,36 @@ number without saying which of the two you mean.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 3 | Post edit/delete/repost; comment replies/edit/delete. Confirmed absent from `src/`; `comments.parent_id` is never written | OPEN |
+| 3 | Post edit/delete/repost; comment replies/edit/delete | **DONE (repo)** — `updatePost`, `deletePost` (soft), `repost`, `updateComment`, `deleteComment` (soft) in the existing content repository; `addComment` now writes `parent_id`. Found and fixed a blocking defect (§4a). UI wiring for edit/delete still OPEN |
 | 4 | Message reactions, read receipts, typing indicators | OPEN |
 | 5 | Discover, spaces, moderation queue, private-account follow approvals | OPEN |
 | 6 | Business features | OPEN |
 | 7 | Offline queue, sync conflicts, LAN relay (BLE/Wi-Fi Direct are **not** implemented and must not be reported as working) | PARTIAL |
 | 8 | Bundle size (1.33 MB main chunk), lazy routes, remaining N+1s, a11y | OPEN |
+
+### 4a. Defect found in Phase 3 — comment soft-delete was impossible
+
+`comments` is soft-deleted by setting `deleted_at`, and the UPDATE policy
+existed for that purpose. But `comments_select_visible` filtered on
+`deleted_at IS NULL`, and **PostgreSQL applies the SELECT policy to the NEW
+row of an UPDATE**. The moment `deleted_at` was set, the row failed its own
+SELECT policy:
+
+```
+ERROR: 42501: new row violates row-level security policy for table "comments"
+LOCATION: ExecWithCheckOptions, execMain.c
+```
+
+Bisected on PostgreSQL 17 — `USING (true)` passes, `USING (can_see_post(...))`
+alone passes, `USING (deleted_at IS NULL)` alone fails. Net effect: **no user
+could ever delete a comment**, author included. It was invisible because
+`deleteComment` did not exist in the client until Phase 3.
+
+`posts` never had the bug because `can_see_post()` returns TRUE for the author
+before it checks `deleted_at`. Migration `044` gives comments the same author
+carve-out — one extra branch, `author_id = auth.uid()`, so nothing new is
+exposed. Verified on real roles: author soft-delete now returns the row,
+other users still see 0, and non-authors still cannot delete.
 
 ---
 
@@ -119,13 +172,19 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 | Suite | Result |
 |---|---|
 | `npm run smoke` | **546/546** — first reproducible green run |
-| `npm run build` | **PASS** (9.75 s) |
-| 15 `test:*` suites | **355 checks, 0 failures** |
+| `npm run build` | **PASS** (7.1 s) |
+| 18 `test:*` suites | **437 checks, 0 failures** |
 | `supabase/verify/phase1-behaviour.mjs` | **34/34** — real PostgreSQL 17 + shim (recorded in Session 2; the local cluster does not persist between sessions) |
 | `supabase/verify/run-migrations.mjs` | 001–042 apply on a fresh DB; 039–042 idempotent |
 
-**Not runnable here:** hosted-project tests (no staging credentials). **Never
-run, by design:** migrations against production.
+**Not runnable here:** `test:live` and `test:hosted-relay` need staging
+credentials and report SKIPPED — they are **not** counted as passing.
+**Never run, by design:** migrations against production.
+
+Migrations `043` and `044` were applied to a **fresh local PostgreSQL 17
+database** (all 001–044, 45/46; the 46th file is the known-broken
+`PASIHAI_FULL_MIGRATION.sql` — see M4) and their behaviour verified against
+real roles via `SET ROLE authenticated` with JWT claims.
 
 ---
 
@@ -135,8 +194,8 @@ run, by design:** migrations against production.
 |---|---|---|
 | D1 | Delete the two accidental tracked files? (ordinary commit, no history rewrite) | P1-L1 |
 | D2 | Should users be able to choose `entity_type` at signup, or is `person`-only correct? | P2-4 |
-| D3 | Account deletion: hard delete via `auth.users` CASCADE, or soft-delete + retention window? | P2-7 |
-| D4 | Apply the migration set to the live project (rehearsal → branch → one at a time)? | §5 entirely |
+| D3 | ~~Account deletion: hard delete vs soft delete~~ — **partly answered by implemented design**: the client can only file an intent; the destructive step is a privileged backend action, so hard-vs-soft is now a *backend worker* decision, not a client one. Still open: retention window before irreversible deletion, and whether to build that worker now | P2-7 completion |
+| D4 | Apply the migration set to the live project (rehearsal → branch → one at a time)? Now `016`, `034`, `039`–`044` | §5 entirely |
 | D5 | Merge or discard pre-existing duplicate/orphan DM conversations? | P1-H4 residue |
 
 ---
@@ -160,3 +219,6 @@ run, by design:** migrations against production.
 | `3b41aba` | Progress log Session 1 |
 | `7092a13` | Live DB drift report |
 | `75acea2` | **`npm run smoke` repaired — 546/546** |
+| `767020b` | Single authoritative master development register |
+| `44df5c3` | Phase 2 — sessions, data export, account deletion + migration 043 |
+| `31ba37f` | Phase 3 — post & comment writes, `parent_id`, migration 044 |
