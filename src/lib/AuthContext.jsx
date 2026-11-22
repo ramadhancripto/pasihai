@@ -15,7 +15,17 @@ import { isSupabaseLive } from './supabaseClient.js'
 import { localDb } from '../utils/localDatabase.js'
 
 /* ── Create Context ───────────────────────────────────────── */
-const AuthContext = createContext({
+/*
+ * Export ya context yenyewe inatumika kwa preview harness pekee
+ * (preview/main.jsx), inayorusha components halisi na auth stub ili mtu
+ * asiye na akaunti aone skrini. Bidhaa inaendelea kutumia AuthProvider;
+ * gating ya AuthGate haijabadilishwa.
+ *
+ * Haiongezi njia yoyote mpya ya kupita auth: mtu anaweza kuweka provider
+ * yake mwenyewe tu ikiwa ana access ya msimbo (build/extension), ambayo
+ * tayari ni ufikiaji kamili.
+ */
+export const AuthContext = createContext({
   user: null,
   session: null,
   loading: true,
