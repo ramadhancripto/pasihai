@@ -144,21 +144,44 @@ export default function Chat({ onToast, onOpenContacts }) {
     }
   }
 
+  /* Hisia (reactions) za ujumbe: hazijaunganishwa na database bado.
+     Honest handling (audit P1-H5): the repository throws NOT_IMPLEMENTED.
+     We must NOT swallow it and refresh as if something happened — tell the
+     user plainly that the action is unavailable. */
   const react = async (msgId, reaction) => {
-    await chatService.reactToMessage(activeId, msgId, reaction)
-    refresh()
+    try {
+      await chatService.reactToMessage(activeId, msgId, reaction)
+      refresh()
+    } catch (err) {
+      onToast?.(
+        err?.code === 'NOT_IMPLEMENTED'
+          ? 'Hisia za ujumbe hazipatikani kwa sasa'
+          : `Hisia haikuhifadhiwa: ${err?.message || 'hitilafu isiyojulikana'}`,
+      )
+    }
   }
 
+  /* Uamuzi wa usafirishaji wa media (data/mesh/Wi-Fi).
+     The relay decision itself is persisted by the message record; this
+     function must report the ACTUAL outcome rather than assuming success. */
   const resolveMedia = async (msgId, choice) => {
-    await chatService.resolveMedia(activeId, msgId, choice)
-    onToast?.(
-      choice === 'data-now'
-        ? 'Inatumwa kwa Data yako — uamuzi wako'
-        : choice === 'mesh'
-          ? 'Inatumwa kwa Local Mesh (bila data)'
-          : 'Imehifadhiwa — inasubiri Wi-Fi',
-    )
-    refresh()
+    try {
+      const result = await chatService.resolveMedia(activeId, msgId, choice)
+      if (!result) {
+        onToast?.('Uamuzi wa media haukuhifadhiwa')
+        return
+      }
+      onToast?.(
+        choice === 'data-now'
+          ? 'Inatumwa kwa Data yako — uamuzi wako'
+          : choice === 'mesh'
+            ? 'Inatumwa kwa Local Mesh (bila data)'
+            : 'Imehifadhiwa — inasubiri Wi-Fi',
+      )
+      refresh()
+    } catch (err) {
+      onToast?.(`Uamuzi wa media haukuhifadhiwa: ${err?.message || 'hitilafu isiyojulikana'}`)
+    }
   }
 
   const attach = async (convId) => {
@@ -195,7 +218,8 @@ export default function Chat({ onToast, onOpenContacts }) {
     try {
       const res = await chatService.startDirect(accountId)
       if (!res?.conversation?.id) {
-        onToast?.('Mazungumzo halikuweza kuanzishwa')
+        // Repository now returns a truthful reason (e.g. blocked pair).
+        onToast?.(res?.error || 'Mazungumzo halikuweza kuanzishwa')
         return
       }
       close()
