@@ -1045,6 +1045,111 @@ export const supabaseChatRepository = {
     )
   },
 
+  /* ── WRITE: Read receipt for ONE conversation (Phase 4) ───────
+     `chat_participants.last_read_at` existed and was read when computing
+     unread counts, but only markAllRead() ever wrote it. Opening a single
+     thread never advanced the marker, so unread badges stayed stuck until
+     the user hit "mark all read".
+
+     participants_update_own allows exactly this: your own row, your own
+     column. No new policy is needed.
+     ───────────────────────────────────────────────────────────── */
+  async markThreadRead(conversationId) {
+    const { user } = await requireUser('Kuweka ujumbe kuwa umesomwa')
+    if (!conversationId) throw new Error('Mazungumzo hayajachaguliwa.')
+
+    const { data, error } = await supabase
+      .from('chat_participants')
+      .update({ last_read_at: new Date().toISOString() })
+      .eq('conversation_id', conversationId)
+      .eq('user_id', user.id)
+      .select('conversation_id, last_read_at')
+      .maybeSingle()
+
+    if (error) throw new Error(`Hali ya kusoma haikuhifadhiwa: ${error.message}`)
+    if (!data) throw new Error('Wewe si mshiriki wa mazungumzo haya.')
+    return { conversationId: data.conversation_id, lastReadAt: data.last_read_at }
+  },
+
+  /* ── READ: read state of everyone else in a conversation ─────
+     Returns, per other participant, how far they have read. This is what
+     lets the sender render "seen" with evidence rather than a guess: it is
+     the other side's own last_read_at, read under chat participation.
+     ───────────────────────────────────────────────────────────── */
+  async listReadState(conversationId) {
+    const { user } = await requireUser('Kusoma hali ya kusoma')
+    const { data, error } = await supabase
+      .from('chat_participants')
+      .select('user_id, last_read_at')
+      .eq('conversation_id', conversationId)
+    if (error) throw new Error(`Hali ya kusoma haijapakiwa: ${error.message}`)
+
+    return (data || [])
+      .filter((p) => p.user_id !== user.id)
+      .map((p) => ({ userId: p.user_id, lastReadAt: p.last_read_at }))
+  },
+
+  /* ── Typing indicators (Phase 4) ──────────────────────────────
+     Ephemeral by design: typing state must never be a table row. Supabase
+     Realtime broadcast is the right channel — no persistence, no RLS
+     surface, and nothing to clean up if a client vanishes mid-keystroke.
+
+     This is honest about what it is: a best-effort presence signal. It is
+     NOT delivered through the offline queue and will not survive a
+     disconnect, because a stale "is typing" indicator after a reconnect
+     would be a lie.
+     ───────────────────────────────────────────────────────────── */
+  subscribeTyping(conversationId, onTyping) {
+    if (!isSupabaseLive || !supabase || typeof onTyping !== 'function') return () => {}
+    if (!conversationId) return () => {}
+
+    const channel = supabase
+      .channel(`pasihai-typing-${conversationId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on('broadcast', { event: 'typing' }, (payload) => {
+        const from = payload?.payload?.userId
+        if (!from) return
+        onTyping({
+          userId: from,
+          isTyping: Boolean(payload.payload.isTyping),
+          at: Date.now(),
+        })
+      })
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  },
+
+  async sendTyping(conversationId, isTyping = true) {
+    if (!isSupabaseLive || !supabase || !conversationId) return false
+    // A broadcast channel must already exist for this conversation; if it
+    // does not, we report failure rather than pretending it was sent.
+    const channel = supabase.getChannels?.().find(
+      (c) => c.topic === `realtime:pasihai-typing-${conversationId}`,
+    )
+    if (!channel) return false
+
+    const { data: authData } = await supabase.auth.getUser()
+    const userId = authData?.user?.id
+    if (!userId) return false
+
+    try {
+      await channel.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { userId, isTyping },
+      })
+    } catch {
+      // Typing is a courtesy signal; a dropped keystroke must never surface
+      // as an error in the composer. The return value still reports it.
+      return false
+    }
+    return true
+  },
+
   /* ── WRITE: React to message ──────────────────────────────── */
   subscribe(cb) {
     if (!isSupabaseLive || !supabase || typeof cb !== 'function') return () => {}

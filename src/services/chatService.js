@@ -352,6 +352,33 @@ export const chatService = {
     return chatRepository.reactToMessage(convId, msgId, reaction)
   },
 
+  /* ── Phase 4: read receipts + typing ──────────────────────────
+   * markThreadRead advances THIS user's last_read_at for ONE conversation.
+   * Before this, unread badges only cleared via "mark all read".
+   * listReadState returns other participants' markers, so a "seen" tick is
+   * backed by the other side's own row rather than a guess.
+   * Typing is ephemeral broadcast — nothing is persisted.
+   * ─────────────────────────────────────────────────────────── */
+  async markThreadRead(convId) {
+    if (typeof chatRepository.markThreadRead !== 'function') return null
+    return chatRepository.markThreadRead(convId)
+  },
+
+  async listReadState(convId) {
+    if (typeof chatRepository.listReadState !== 'function') return []
+    return chatRepository.listReadState(convId)
+  },
+
+  subscribeTyping(convId, onTyping) {
+    if (typeof chatRepository.subscribeTyping !== 'function') return () => {}
+    return chatRepository.subscribeTyping(convId, onTyping) || (() => {})
+  },
+
+  async sendTyping(convId, isTyping = true) {
+    if (typeof chatRepository.sendTyping !== 'function') return false
+    return chatRepository.sendTyping(convId, isTyping)
+  },
+
   /* ── Media: sera ya relay inatumika (hakuna silent fallback) ── */
   async attachMedia(convId, media = {}) {
     const [guard, relay, transports, message] = await Promise.all([
