@@ -1,30 +1,25 @@
-// PASIHAI — Logo (picha halisi za brand, zenye mandharinyuma wazi)
-// variant: 'mark'   → P ya mawimbi (icon tu)
-//          'lockup' → logo + jina "Pasihai"  (header, kawaida)
-//          'full'   → logo + jina + "Stay Connected" (skrini za utangulizi)
+// PASIHAI — Logo: kiolesura kimoja kwa alama, wordmark na lockup.
 //
-// KUMBUKA (2026-11-22): lockup na full zinatumia matoleo ya `-alpha`.
-// PNG za awali zilikuwa na "counters" (ndani ya a, o, p, q) zilizo pixels
-// NYEUPE zisizo na uwazi; kwenye dark mode zilionekana kama madoadoa
-// meupe. Matoleo ya -alpha yana counters hizo kama UWAZI, hivyo herufi
-// inachukua rangi ya uso wake na nembo inafanya kazi kwenye theme zote.
-import lockupSrc from '../assets/logo/pasihai-lockup-alpha.png'
-import fullSrc from '../assets/logo/pasihai-full-alpha.png'
-import iconSrc from '../assets/logo/pasihai-icon.png'
+//   'mark'   → "P" pekee (avatar, favicon, splash)
+//   'lockup' → "P" + "PasiHai" (header — kawaida)
+//   'full'   → "P" + "PasiHai" + "Jifunze · Shiriki · Endelea"
+//
+// Kila kitu ni SVG + maandishi (taz. Mark.jsx na Wordmark.jsx).
+// PNG za zamani hazitumiki tena; zinaweza kufutwa.
+import Mark from './Mark.jsx'
+import Wordmark from './Wordmark.jsx'
 
-const SOURCES = { mark: iconSrc, lockup: lockupSrc, full: fullSrc }
-
-export default function Logo({ variant = 'lockup', height, width, className = '', title = 'Pasihai' }) {
-  const src = SOURCES[variant] || lockupSrc
-  return (
-    <img
-      className={`psh-logo psh-logo--${variant} ${className}`}
-      src={src}
-      alt={title}
-      height={height}
-      width={width}
-      style={height ? { height, width: 'auto' } : undefined}
-      draggable="false"
-    />
-  )
+export default function Logo({ variant = 'lockup', height = 30, width, className = '', title = 'Pasihai' }) {
+  if (variant === 'mark') {
+    return <Mark size={height} className={className} title={title} />
+  }
+  if (variant === 'full') {
+    return (
+      <span className={`psh-logo psh-logo--full ${className}`.trim()}>
+        <Wordmark size={height} label="PasiHai" />
+        <span className="psh-logo__tagline">Jifunze · Shiriki · Endelea</span>
+      </span>
+    )
+  }
+  return <Wordmark size={height} className={`psh-logo psh-logo--lockup ${className}`.trim()} label="PasiHai" title={title} />
 }

@@ -16,7 +16,7 @@ export default function Header({ onNotifications, onAccount, onMore, onSystem })
       <div className="psh-header__inner">
         <div className="psh-header__left">
           <a className="psh-header__brand" href="#/home" aria-label="Pasihai, mwanzo">
-            <Wordmark size={60} />
+            <Wordmark size={30} />
           </a>
         </div>
 

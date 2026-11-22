@@ -48,11 +48,14 @@ export default function FeedActions({
   onToggleLike,
   onOpenComments,
   onOpenShare,
+  onOpenRepost,
+  onReposted,
   onToggleSave,
   onOpenMenu,
 }) {
   const [busy, setBusy] = useState(false)
   const [count, setCount] = useState(stats.comments ?? 0)
+  const [reposted, setReposted] = useState(Boolean(item.reposted))
 
   useEffect(() => {
     setCount(stats.comments ?? 0)
@@ -69,6 +72,25 @@ export default function FeedActions({
     } finally {
       setBusy(false)
     }
+  }
+
+  /* KUSHIRIKISHA UPYA (repost) ≠ KUTUMA (tuma kwa mtu)
+     ─────────────────────────────────────────────────────────
+     Awali vitufe vyote viwili viliita `onOpenShare` — yaani "Shiriki"
+     na "Tuma" zilifungua panel ILE ILE. Mtumiaji hakukuwa na njia ya
+     kushirikisha chapisho kwenye ukurasa wake bila kutumia njia ya
+     ujumbe.
+
+     Sasa:
+       · Shiriki → repost: chapisho linakuja kwenye ukurasa wako
+                   (feedService.repost → posts + media_meta.repost_of)
+       · Tuma    → kutuma kiungo kwa mtu/wengine kupitia Chat
+     Hali ya repost inaonekana kwenye kitufe (rangi + aria-pressed).  */
+  const doRepost = async () => {
+    const res = await onOpenRepost?.(item)
+    if (res?.reposted) setReposted(true)
+    else if (res && res.reposted === false) setReposted(false)
+    onReposted?.(res)
   }
 
   /* Muhtasari hauna maana kama reactions, maoni na shares zote ni 0 */
@@ -131,23 +153,29 @@ export default function FeedActions({
           <span>Maoni</span>
         </button>
 
+        {/* SHIRIKI = kushirikisha upya (repost). Rangi na aria-pressed
+            zinaonyesha hali; ni kitendo tofauti na Tuma. */}
         <button
           type="button"
-          className="psh-feedaction"
+          className={`psh-feedaction ${reposted ? 'is-reposted' : ''}`}
+          aria-pressed={reposted}
           disabled={busy}
-          onClick={() => click(onOpenShare)}
-          aria-label="Shiriki au repost"
+          onClick={() => click(doRepost)}
+          aria-label={reposted ? 'Ondoa kushirikisha upya' : 'Shirikisha upya kwenye ukurasa wangu'}
+          title={reposted ? 'Umeshirikisha upya' : 'Shirikisha upya (repost)'}
         >
           <IconRepost size={18} />
-          <span>Shiriki</span>
+          <span>{reposted ? 'Umeshiriki' : 'Shiriki'}</span>
         </button>
 
+        {/* TUMA = kutuma kiungo kwa mtu kupitia Chat */}
         <button
           type="button"
           className="psh-feedaction"
           disabled={busy}
           onClick={() => click(onOpenShare)}
-          aria-label="Tuma kwa mtu"
+          aria-label="Tuma chapisho kwa mtu"
+          title="Tuma kwa mtu"
         >
           <IconSend size={18} />
           <span>Tuma</span>

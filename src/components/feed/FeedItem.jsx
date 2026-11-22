@@ -39,6 +39,8 @@ export default function FeedItem({
   onToggleSave,
   onOpenComments,
   onOpenShare,
+  onOpenRepost,
+  onReposted,
   onOpenMenu,
   onVote,
   onOpenLive,
@@ -177,6 +179,8 @@ export default function FeedItem({
         onToggleSave={() => onToggleSave?.(item)}
         onOpenComments={() => onOpenComments?.(item)}
         onOpenShare={() => onOpenShare?.(item)}
+        onOpenRepost={(it) => onOpenRepost?.(it)}
+        onReposted={(res) => onReposted?.(item, res)}
         onOpenMenu={() => onOpenMenu?.(item)}
       />
     </article>

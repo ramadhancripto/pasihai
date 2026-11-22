@@ -218,9 +218,9 @@ export function SharePanel({ item, onToast, onOpenChat }) {
                   variant={done ? 'done' : 'soft'}
                   loading={busyId === c.id}
                   onClick={() => sendToChat(c)}
-                  icon={done ? <IconCheck size={15} /> : null}
+                  icon={done ? <IconCheck size={15} /> : <IconShare size={15} />}
                 >
-                  {done ? 'Imetumwa' : '<IconShare size={14} />'}
+                  {done ? 'Imetumwa' : 'Tuma'}
                 </Button>
               </li>
             )

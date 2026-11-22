@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T18:31:14.546Z",
+  "generatedAt": "2026-11-22T19:18:21.081Z",
   "base": "http://127.0.0.1:5180/preview/",
   "cells": [
     {
@@ -15,8 +15,8 @@
         {
           "tag": "a",
           "cls": "psh-header__brand",
-          "w": 105,
-          "h": 42,
+          "w": 109,
+          "h": 38,
           "label": "Pasihai, mwanzo"
         },
         {
@@ -202,6 +202,13 @@
       "offenders": [],
       "smallTargets": [
         {
+          "tag": "a",
+          "cls": "psh-header__brand",
+          "w": 109,
+          "h": 38,
+          "label": "Pasihai, mwanzo"
+        },
+        {
           "tag": "button",
           "cls": "psh-icobtn ",
           "w": 34,
@@ -249,16 +256,9 @@
           "w": 75,
           "h": 36,
           "label": "Live"
-        },
-        {
-          "tag": "button",
-          "cls": "psh-qp__more",
-          "w": 40,
-          "h": 40,
-          "label": "Zana zaidi za kuandika"
         }
       ],
-      "smallTargetCount": 15,
+      "smallTargetCount": 16,
       "tinyText": [],
       "errors": []
     },
@@ -413,6 +413,13 @@
       "offenders": [],
       "smallTargets": [
         {
+          "tag": "a",
+          "cls": "psh-header__brand",
+          "w": 109,
+          "h": 38,
+          "label": "Pasihai, mwanzo"
+        },
+        {
           "tag": "input",
           "cls": "psh-homesearch__input",
           "w": 656,
@@ -460,16 +467,9 @@
           "w": 40,
           "h": 40,
           "label": "Zana zaidi za kuandika"
-        },
-        {
-          "tag": "button",
-          "cls": "psh-createbar__plus",
-          "w": 40,
-          "h": 40,
-          "label": "Fungua menyu ya kuunda"
         }
       ],
-      "smallTargetCount": 15,
+      "smallTargetCount": 16,
       "tinyText": [],
       "errors": []
     },
@@ -708,8 +708,8 @@
         {
           "tag": "a",
           "cls": "psh-header__brand",
-          "w": 105,
-          "h": 42,
+          "w": 109,
+          "h": 38,
           "label": "Pasihai, mwanzo"
         },
         {
@@ -895,6 +895,13 @@
       "offenders": [],
       "smallTargets": [
         {
+          "tag": "a",
+          "cls": "psh-header__brand",
+          "w": 109,
+          "h": 38,
+          "label": "Pasihai, mwanzo"
+        },
+        {
           "tag": "button",
           "cls": "psh-icobtn ",
           "w": 34,
@@ -942,16 +949,9 @@
           "w": 75,
           "h": 36,
           "label": "Live"
-        },
-        {
-          "tag": "button",
-          "cls": "psh-qp__more",
-          "w": 40,
-          "h": 40,
-          "label": "Zana zaidi za kuandika"
         }
       ],
-      "smallTargetCount": 15,
+      "smallTargetCount": 16,
       "tinyText": [],
       "errors": []
     },
@@ -1106,6 +1106,13 @@
       "offenders": [],
       "smallTargets": [
         {
+          "tag": "a",
+          "cls": "psh-header__brand",
+          "w": 109,
+          "h": 38,
+          "label": "Pasihai, mwanzo"
+        },
+        {
           "tag": "input",
           "cls": "psh-homesearch__input",
           "w": 656,
@@ -1153,16 +1160,9 @@
           "w": 40,
           "h": 40,
           "label": "Zana zaidi za kuandika"
-        },
-        {
-          "tag": "button",
-          "cls": "psh-createbar__plus",
-          "w": 40,
-          "h": 40,
-          "label": "Fungua menyu ya kuunda"
         }
       ],
-      "smallTargetCount": 15,
+      "smallTargetCount": 16,
       "tinyText": [],
       "errors": []
     },
