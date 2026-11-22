@@ -111,7 +111,7 @@ RLS is enabled **and forced**; `authenticated` holds SELECT/INSERT only.
 |---|---|---|
 | 3 | Post edit/delete/repost; comment replies/edit/delete | **DONE (repo)** — `updatePost`, `deletePost` (soft), `repost`, `updateComment`, `deleteComment` (soft) in the existing content repository; `addComment` now writes `parent_id`. Found and fixed a blocking defect (§4a). UI wiring for edit/delete still OPEN |
 | 4 | Message reactions, read receipts, typing indicators, attachments | **PARTIAL** — reactions, read receipts, typing indicators and attachment validation/storage **DONE and tested** (§4b). Remaining OPEN: realtime consistency across reconnects, delivery guarantees |
-| 5 | Discover, spaces, moderation queue, private-account follow approvals | OPEN |
+| 5 | Discover, spaces, moderation queue, private-account follow approvals | **PARTIAL** — private accounts + follow approvals **DONE and tested** (§5a): migrations 047/048, 26 DB behaviours verified. Remaining OPEN: Discover search/recommendations, space membership requests, space roles, moderation queue, reporting/blocking UI |
 | 6 | Business features | OPEN |
 | 7 | Offline queue, sync conflicts, LAN relay (BLE/Wi-Fi Direct are **not** implemented and must not be reported as working) | PARTIAL |
 | 8 | Bundle size (1.33 MB main chunk), lazy routes, remaining N+1s, a11y | OPEN |
@@ -204,6 +204,33 @@ Live data is small and non-sensitive: 3 auth users, 2 profiles, 10 posts,
 **Nothing has been applied.** The rehearsal plan is in
 `docs/LIVE-DB-DRIFT-2026-11-22.md`.
 
+### 5a. Private accounts — what was actually missing
+
+Checked against the deployed project first: neither `profiles` nor `follows`
+had **any** column for a privacy flag, a follow request or a status. Zero
+rows returned from `information_schema`. So this was absent, not unwired.
+
+The graph was also world-readable (`follows_select_all USING (true)`), which
+is merely unprivate in a public product and actively leaks once privacy
+exists.
+
+Two holes were found by testing rather than reasoning:
+
+1. **A pending request would have granted access.** `can_see_post`'s
+   followers branch matched any row in `follows`, so the request itself would
+   have unlocked every followers-only post. Migration 048 requires
+   `status = 'accepted'`.
+2. **A requester could self-accept.** My first UPDATE policy allowed either
+   party — `UPDATE 1` on PostgreSQL 17. RLS gates which *rows* you may write,
+   not which *transition* you may make. The policy is now followee-only.
+
+The same class of error appeared in the decline path: `follows_delete_own`
+is follower-only, so a target deleting a pending request silently affected 0
+rows. 047 adds a narrow policy allowing the followee to delete a pending row
+and nothing else.
+
+Verified: 26 behaviours in `phase5-behaviour.mjs` against real roles.
+
 ---
 
 ## 6. Test evidence (reproducible)
@@ -214,15 +241,16 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 |---|---|
 | `npm run smoke` | **546/546** — first reproducible green run |
 | `npm run build` | **PASS** (7.1 s) |
-| 19 `test:*` suites | **508 checks, 0 failures** |
-| `supabase/verify/phase1-behaviour.mjs` | **34/34** — real PostgreSQL 17 + shim (recorded in Session 2; the local cluster does not persist between sessions) |
+| 20 `test:*` suites | **543 checks, 0 failures** |
+| `supabase/verify/phase1-behaviour.mjs` | **34/34** — real PostgreSQL 17 + shim |
+| `supabase/verify/phase5-behaviour.mjs` | **26/26** — real PostgreSQL 17 + shim, run this session |
 | `supabase/verify/run-migrations.mjs` | 001–042 apply on a fresh DB; 039–042 idempotent |
 
 **Not runnable here:** `test:live` and `test:hosted-relay` need staging
 credentials and report SKIPPED — they are **not** counted as passing.
 **Never run, by design:** migrations against production.
 
-Migrations `043`–`046` were applied to a **fresh local PostgreSQL 17
+Migrations `043`–`048` were applied to a **fresh local PostgreSQL 17
 database** (all 001–044, 45/46; the 46th file is the known-broken
 `PASIHAI_FULL_MIGRATION.sql` — see M4) and their behaviour verified against
 real roles via `SET ROLE authenticated` with JWT claims.
@@ -236,7 +264,7 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | D1 | Delete the two accidental tracked files? (ordinary commit, no history rewrite) | P1-L1 |
 | D2 | Should users be able to choose `entity_type` at signup, or is `person`-only correct? | P2-4 |
 | D3 | ~~Account deletion: hard delete vs soft delete~~ — **partly answered by implemented design**: the client can only file an intent; the destructive step is a privileged backend action, so hard-vs-soft is now a *backend worker* decision, not a client one. Still open: retention window before irreversible deletion, and whether to build that worker now | P2-7 completion |
-| D4 | Apply the migration set to the live project (rehearsal → branch → one at a time)? Now `016`, `034`, `039`–`046` | §5 entirely |
+| D4 | Apply the migration set to the live project (rehearsal → branch → one at a time)? Now `016`, `034`, `039`–`048` | §5 entirely |
 | D5 | Merge or discard pre-existing duplicate/orphan DM conversations? | P1-H4 residue |
 
 ---
@@ -267,3 +295,4 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | `37a9ad3` | Phase 4 — real message reactions, migration 045 |
 | `95b20e5` | Phase 4 — read receipts + typing indicators |
 | `fd3089b` | Phase 4 — attachment validation + private chat storage, migration 046 |
+| `277294b` | Phase 5 — private accounts, migrations 047/048 |
