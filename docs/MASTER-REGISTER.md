@@ -110,7 +110,7 @@ RLS is enabled **and forced**; `authenticated` holds SELECT/INSERT only.
 | Phase | Scope | Status |
 |---|---|---|
 | 3 | Post edit/delete/repost; comment replies/edit/delete | **DONE (repo)** — `updatePost`, `deletePost` (soft), `repost`, `updateComment`, `deleteComment` (soft) in the existing content repository; `addComment` now writes `parent_id`. Found and fixed a blocking defect (§4a). UI wiring for edit/delete still OPEN |
-| 4 | Message reactions, read receipts, typing indicators | OPEN |
+| 4 | Message reactions, read receipts, typing indicators | **PARTIAL** — message reactions **DONE and tested** (§4b): real table, real repository, 11 DB behaviours verified. Read receipts, typing indicators, attachment validation, realtime consistency and reliable delivery remain OPEN |
 | 5 | Discover, spaces, moderation queue, private-account follow approvals | OPEN |
 | 6 | Business features | OPEN |
 | 7 | Offline queue, sync conflicts, LAN relay (BLE/Wi-Fi Direct are **not** implemented and must not be reported as working) | PARTIAL |
@@ -139,6 +139,29 @@ before it checks `deleted_at`. Migration `044` gives comments the same author
 carve-out — one extra branch, `author_id = auth.uid()`, so nothing new is
 exposed. Verified on real roles: author soft-delete now returns the row,
 other users still see 0, and non-authors still cannot delete.
+
+### 4b. Message reactions — why they were not "done" before Phase 4
+
+`chatService.reactToMessage` existed and looked implemented. In live mode it
+was a hard stub:
+
+```js
+async reactToMessage() {
+  const err = new Error('Hisia kwenye ujumbe bado hazijaunganishwa na database.')
+  err.code = 'NOT_IMPLEMENTED'
+  throw err
+}
+```
+
+Only `mockChatRepository` produced reactions — by incrementing a counter in
+the in-memory fixture database. Anyone testing offline saw working reactions;
+any real user got an exception. There was no `message_reactions` table.
+
+Phase 4 replaced both halves: migration `045` (table + four owner- and
+participant-scoped policies) and a real repository implementation with
+toggle semantics. `test-phase4-reactions.mjs` fails if the stub ever returns.
+
+Read receipts and typing indicators are still genuinely absent and stay OPEN.
 
 ---
 
@@ -173,7 +196,7 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 |---|---|
 | `npm run smoke` | **546/546** — first reproducible green run |
 | `npm run build` | **PASS** (7.1 s) |
-| 18 `test:*` suites | **437 checks, 0 failures** |
+| 19 `test:*` suites | **466 checks, 0 failures** |
 | `supabase/verify/phase1-behaviour.mjs` | **34/34** — real PostgreSQL 17 + shim (recorded in Session 2; the local cluster does not persist between sessions) |
 | `supabase/verify/run-migrations.mjs` | 001–042 apply on a fresh DB; 039–042 idempotent |
 
@@ -181,7 +204,7 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 credentials and report SKIPPED — they are **not** counted as passing.
 **Never run, by design:** migrations against production.
 
-Migrations `043` and `044` were applied to a **fresh local PostgreSQL 17
+Migrations `043`, `044` and `045` were applied to a **fresh local PostgreSQL 17
 database** (all 001–044, 45/46; the 46th file is the known-broken
 `PASIHAI_FULL_MIGRATION.sql` — see M4) and their behaviour verified against
 real roles via `SET ROLE authenticated` with JWT claims.
@@ -222,3 +245,5 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | `767020b` | Single authoritative master development register |
 | `44df5c3` | Phase 2 — sessions, data export, account deletion + migration 043 |
 | `31ba37f` | Phase 3 — post & comment writes, `parent_id`, migration 044 |
+| `f41b182` | Register: Phase 2 and Phase 3 recorded, plus §3a and §4a |
+| `37a9ad3` | Phase 4 — real message reactions, migration 045 |
