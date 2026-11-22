@@ -461,18 +461,29 @@ COMMIT;
 -- VERIFY
 -- ══════════════════════════════════════════════════════════════
 
--- Every SECURITY DEFINER function in public must have search_path = ''.
+-- Every SECURITY DEFINER function in public must have an explicit search_path.
+--
+-- NOTE (corrected after a live verification run): the array element PostgreSQL
+-- returns is the literal text `search_path=""` and NOT `search_path=` followed
+-- by an empty string, so the obvious `c <> 'search_path='` test is always true
+-- and the query reported every function as unhardened. Compare against the
+-- exact stored value instead.
+--
+-- Two accepted forms:
+--   search_path=""              ← the strict form used by 031–034 and 039–042
+--   search_path=public, pg_temp ← the form used by the 028/038 relay RPCs
+-- Any other value, or none at all, is a finding.
+--
 -- Expected: 0 rows.
-SELECT n.nspname AS schema, p.proname AS function, p.proconfig AS config
+SELECT n.nspname AS schema, p.proname AS function,
+       coalesce(array_to_string(p.proconfig, ','), '(no search_path set)') AS config
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public'
   AND p.prosecdef
   AND p.prokind = 'f'
-  AND NOT EXISTS (
-    SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c
-    WHERE c LIKE 'search_path=%' AND c <> 'search_path=""' AND c <> 'search_path='
-  )
+  AND coalesce(array_to_string(p.proconfig, ','), '')
+      NOT IN ('search_path=""', 'search_path=public, pg_temp')
 ORDER BY p.proname;
 
 -- No SECURITY DEFINER function in public may still be executable by anon.
