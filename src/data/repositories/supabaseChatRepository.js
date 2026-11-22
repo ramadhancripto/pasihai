@@ -1064,10 +1064,122 @@ export const supabaseChatRepository = {
     }
   },
 
-  async reactToMessage() {
-    const err = new Error('Hisia kwenye ujumbe bado hazijaunganishwa na database.')
-    err.code = 'NOT_IMPLEMENTED'
-    throw err
+  /* ── WRITE: React to a message (Phase 4) ──────────────────────
+     Real implementation against message_reactions (migration 045).
+     Was previously a hard NOT_IMPLEMENTED throw in live mode; only the
+     mock "worked", so reactions were never functional for a real user.
+
+     Reactions are returned as counts plus the caller's own choice, which
+     is what a pill UI needs. Nothing is optimistically invented: the
+     returned numbers come from the rows the database just gave us.
+     ───────────────────────────────────────────────────────────── */
+  async reactToMessage(conversationId, messageId, reaction = 'heart') {
+    const { user } = await requireUser('Kuguswa ujumbe')
+    if (!conversationId) throw new Error('Mazungumzo hayajachaguliwa.')
+    if (!messageId) throw new Error('Ujumbe haujulikani.')
+
+    const ALLOWED = ['like', 'heart', 'clap', 'fire', 'laugh', 'sad']
+    if (!ALLOWED.includes(reaction)) {
+      throw new Error(`Hisia "${reaction}" haijulikani.`)
+    }
+
+    // Confirm the message is in this conversation, so a caller cannot react
+    // across conversations by passing a foreign message id. RLS also refuses
+    // it, but the error is clearer here.
+    const { data: message, error: msgErr } = await supabase
+      .from('chat_messages')
+      .select('id, conversation_id')
+      .eq('id', messageId)
+      .maybeSingle()
+    if (msgErr) throw new Error(`Ujumbe haujapakiwa: ${msgErr.message}`)
+    if (!message || message.conversation_id !== conversationId) {
+      throw new Error('Ujumbe huu haupo kwenye mazungumzo haya.')
+    }
+
+    // Toggle: reacting with the same emoji again removes the reaction.
+    // Reacting with a different emoji replaces it (the primary key is
+    // (message_id, user_id), so there is exactly one row per user).
+    const { data: existing, error: readErr } = await supabase
+      .from('message_reactions')
+      .select('emoji')
+      .eq('message_id', messageId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (readErr) throw new Error(`Hisia hazijapakiwa: ${readErr.message}`)
+
+    if (existing && existing.emoji === reaction) {
+      const { error } = await supabase
+        .from('message_reactions')
+        .delete()
+        .eq('message_id', messageId)
+        .eq('user_id', user.id)
+      if (error) throw new Error(`Hisia haikubadilishwa: ${error.message}`)
+    } else if (existing) {
+      const { error } = await supabase
+        .from('message_reactions')
+        .update({ emoji: reaction })
+        .eq('message_id', messageId)
+        .eq('user_id', user.id)
+      if (error) throw new Error(`Hisia haikubadilishwa: ${error.message}`)
+    } else {
+      const { error } = await supabase
+        .from('message_reactions')
+        .insert({ message_id: messageId, user_id: user.id, emoji: reaction })
+      if (error) throw new Error(`Hisia haikuwekwa: ${error.message}`)
+    }
+
+    return this.listMessageReactions(messageId)
+  },
+
+  /* ── READ: reactions for one message ───────────────────────── */
+  async listMessageReactions(messageId) {
+    const { user } = await requireUser('Kusoma hisia')
+    const { data, error } = await supabase
+      .from('message_reactions')
+      .select('emoji, user_id')
+      .eq('message_id', messageId)
+    if (error) throw new Error(`Hisia hazijapakiwa: ${error.message}`)
+
+    const counts = {}
+    let mine = null
+    for (const row of data || []) {
+      counts[row.emoji] = (counts[row.emoji] || 0) + 1
+      if (row.user_id === user.id) mine = row.emoji
+    }
+    return { messageId, counts, mine }
+  },
+
+  /* ── READ: reactions for a whole thread (one query) ───────────
+     Avoids an N+1 of one reaction query per message.
+     ───────────────────────────────────────────────────────────── */
+  async listThreadReactions(conversationId) {
+    const { user } = await requireUser('Kusoma hisia')
+    const { data: msgs, error: mErr } = await supabase
+      .from('chat_messages')
+      .select('id')
+      .eq('conversation_id', conversationId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(50)
+    if (mErr) throw new Error(`Ujumbe haujapakiwa: ${mErr.message}`)
+
+    const ids = (msgs || []).map((m) => m.id)
+    if (ids.length === 0) return {}
+
+    const { data, error } = await supabase
+      .from('message_reactions')
+      .select('message_id, emoji, user_id')
+      .in('message_id', ids)
+    if (error) throw new Error(`Hisia hazijapakiwa: ${error.message}`)
+
+    const byMessage = {}
+    for (const row of data || []) {
+      const entry = byMessage[row.message_id] || { counts: {}, mine: null }
+      entry.counts[row.emoji] = (entry.counts[row.emoji] || 0) + 1
+      if (row.user_id === user.id) entry.mine = row.emoji
+      byMessage[row.message_id] = entry
+    }
+    return byMessage
   },
 
   /* ── WRITE: Resolve media ─────────────────────────────────── */
