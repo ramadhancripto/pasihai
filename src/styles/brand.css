@@ -219,3 +219,17 @@
   .psh-splash__logo { animation: none; }
   .psh-splash { transition: none; }
 }
+
+/* Nembo kwenye dark mode: kijani cha brand (#1e8a5f) ni kizito dhidi ya
+   #10141a. Tunaongeza mwangaza kidogo (si kubadilisha rangi) ili nembo
+   isomeke. Counters sasa ni uwazi (taz. Logo.jsx), hivyo hakuna madoadoa. */
+:root[data-theme='dark'] .psh-logo,
+:root[data-theme='dark'] .psh-wordmark img {
+  filter: brightness(1.5) saturate(1.1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .psh-logo,
+  :root:not([data-theme='light']) .psh-wordmark img {
+    filter: brightness(1.5) saturate(1.1);
+  }
+}

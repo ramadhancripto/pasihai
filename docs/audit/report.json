@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T16:16:39.966Z",
+  "generatedAt": "2026-11-22T17:38:46.081Z",
   "base": "http://127.0.0.1:5180/preview/",
   "cells": [
     {
@@ -258,7 +258,7 @@
           "label": "Zana zaidi za kuandika"
         }
       ],
-      "smallTargetCount": 13,
+      "smallTargetCount": 15,
       "tinyText": [],
       "errors": []
     },
@@ -469,7 +469,7 @@
           "label": "Fungua menyu ya kuunda"
         }
       ],
-      "smallTargetCount": 18,
+      "smallTargetCount": 15,
       "tinyText": [],
       "errors": []
     },
@@ -951,7 +951,7 @@
           "label": "Zana zaidi za kuandika"
         }
       ],
-      "smallTargetCount": 13,
+      "smallTargetCount": 15,
       "tinyText": [],
       "errors": []
     },
@@ -1162,7 +1162,7 @@
           "label": "Fungua menyu ya kuunda"
         }
       ],
-      "smallTargetCount": 18,
+      "smallTargetCount": 15,
       "tinyText": [],
       "errors": []
     },

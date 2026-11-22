@@ -214,19 +214,14 @@ html[data-chrome='hidden'] .psh-nav {
   }
 }
 
-/* ── 8. Feed: margins ndogo simu, bottom nav haifunyi ───────── */
+/* ── 8. Feed: margins ndogo simu, bottom nav haifunyi ─────────
+   Padding ya kadi na bleed sasa zinatokana na feed.css
+   (--psh-bleed-x). Hapa tunaboresha tu radius na clearance.      */
 @media (max-width: 640px) {
   .psh-feeditem {
-    padding: var(--s-3);
-    border-radius: 12px;
-  }
-  .psh-feedmedia {
-    margin-left: calc(var(--s-3) * -1);
-    margin-right: calc(var(--s-3) * -1);
-    border-radius: 0;
-  }
-  .psh-feedmedia .psh-media {
-    border-radius: 0;
+    padding: var(--s-3) var(--s-3) 0;
+    border-radius: var(--r-lg);
+    --psh-bleed-x: var(--s-3);
   }
   /* Bottom nav clearance */
   .psh-col--main,

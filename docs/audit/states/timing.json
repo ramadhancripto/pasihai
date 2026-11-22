@@ -1,35 +1,35 @@
 [
   {
     "name": "01-create-panel",
-    "ms": 1665
+    "ms": 1819
   },
   {
     "name": "02-create-sheet",
-    "ms": 1631
+    "ms": 1824
   },
   {
     "name": "03-more-menu",
-    "ms": 1535
+    "ms": 1670
   },
   {
     "name": "04-comments",
-    "ms": 1865
+    "ms": 2065
   },
   {
     "name": "05-profile",
-    "ms": 2146
+    "ms": 2220
   },
   {
     "name": "06-notifications",
-    "ms": 2008
+    "ms": 1997
   },
   {
     "name": "07-chat-thread",
-    "ms": 1887
+    "ms": 1882
   },
   {
     "name": "08-empty-search",
-    "ms": 1279
+    "ms": 1784
   },
   {
     "name": "focus-ring",
@@ -42,6 +42,6 @@
   },
   {
     "name": "09-focus-visible",
-    "ms": 446
+    "ms": 475
   }
 ]

@@ -28,7 +28,6 @@ import {
   IconLink,
   IconShare,
   IconShield,
-  IconSpark,
   IconTag,
 } from '../icons.jsx'
 
@@ -60,18 +59,38 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
 
   return (
     <div className="psh-cmts">
+      {/* Kichwa: hapo awali kilikuwa icon pekee bila neno — hakikuwa
+          kinaeleza panel ni ya nini. Sasa kina jina na idadi. */}
       <p className="psh-cmts__lead">
         <IconComment size={15} />
+        <span>Maoni</span>
+        {item.stats?.comments ? <span className="psh-cmts__count">{item.stats.comments}</span> : null}
       </p>
 
-      {item.text ? <p className="psh-cmts__post">{plainText(item.text)}</p> : null}
+      {item.text ? (
+        /* Nukuu ya chapisho — sasa ina mwandishi ili isomeke kama
+           "huyu alisema hivi", si maandishi yaliyoachwa peke yake. */
+        <figure className="psh-cmts__quote">
+          {item.entity?.name ? (
+            <figcaption className="psh-cmts__quote-by">{item.entity.name}</figcaption>
+          ) : null}
+          <blockquote className="psh-cmts__post">{plainText(item.text)}</blockquote>
+        </figure>
+      ) : null}
 
       {!list ? (
         <p className="psh-cmts__empty">Inapakia maoni…</p>
       ) : list.length === 0 ? (
-        <p className="psh-cmts__empty">
-          <IconSpark size={16} />
-        </p>
+        /* Hali tupu hapo awali ilikuwa icon ya spark pekee bila neno —
+           ilionekana kama panel iliyovunjika. Sasa inasema wazi hakuna
+           maoni na inamwalika mtumiaji kuwa wa kwanza. */
+        <div className="psh-cmts__empty-state">
+          <span className="psh-cmts__empty-ico" aria-hidden="true">
+            <IconComment size={20} />
+          </span>
+          <p className="psh-cmts__empty-title">Bado hakuna maoni</p>
+          <p className="psh-cmts__empty-sub">Kuwa wa kwanza kuchangia mawazo yako.</p>
+        </div>
       ) : (
         <ul className="psh-cmts__list">
           {list.map((c) => (

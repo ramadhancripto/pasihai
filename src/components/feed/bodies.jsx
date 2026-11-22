@@ -27,6 +27,7 @@ import {
   IconEye,
   IconCheck,
   IconArrowRight,
+  IconChevronDown,
   IconRefresh,
   IconHeadset,
   IconVideo,
@@ -36,7 +37,59 @@ import {
 } from '../icons.jsx'
 
 /* ── Prima: maandishi ya chapisho ─────────────────────────── */
-const TEXT_TRUNCATE_LIMIT = 280
+// Kizingiti cha kufunga maandishi. Kilikuwa 280 — lakini post ndefu zaidi
+// kwenye data ni herufi 143, kwa hiyo "Soma zaidi" HAIKUTHIBITIKA KAMWE.
+// 120 inalingana na takriban mistari 3 ya maandishi kwenye 390px na
+// inafanya kipengele kionekane (kama kwenye reference).
+const TEXT_TRUNCATE_LIMIT = 120
+
+/* Hashtags na @mentions zinapaswa kuonekana tofauti. Hadi sasa
+   zilikuwa maandishi tupu. Tunazigawa kwa regex moja — hakuna
+   linkification ya URL bado (hiyo ni kazi tofauti).               */
+const TOKEN_RE = /(#[^\s#@.,;:!?()[\]{}"']+|@[A-Za-z0-9_.]+)/g
+
+function inlineTokens(text) {
+  if (!text) return null
+  const out = []
+  let last = 0
+  let match
+  TOKEN_RE.lastIndex = 0
+  while ((match = TOKEN_RE.exec(text)) !== null) {
+    if (match.index > last) out.push(text.slice(last, match.index))
+    const raw = match[0]
+    out.push(
+      <span className="psh-feedtext__tag" key={`${match.index}-${raw}`}>
+        {raw}
+      </span>,
+    )
+    last = match.index + raw.length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+
+/* Mstari wa kwanza ni "title" (uzito 600), kisha body. Hii inatoa
+   hierarchy bila kuongeza ukubwa mpya wa font.                     */
+function splitLead(text) {
+  const idx = text.indexOf('\n')
+  if (idx <= 0) {
+    // Hakuna newline: mstari wa kwanza wa sentensi ndiyo title
+    const m = text.match(/^(.{10,90}?[.!?])\s/)
+    if (m) return [m[1], text.slice(m[1].length).trimStart()]
+    return [text, '']
+  }
+  return [text.slice(0, idx), text.slice(idx + 1)]
+}
+
+// Kukata kwa herufi kunaweza kuvunja neno katikati. Tunatafuta nafasi ya
+// mwisho ndani ya kizingiti; kama hakuna (neno moja refu), tunakata kama ilivyo.
+function cutAtWord(text, limit) {
+  const slice = text.slice(0, limit)
+  const cut = slice.lastIndexOf(' ')
+  const out = cut > limit * 0.6 ? slice.slice(0, cut) : slice
+  // Ondoa alama ya mwisho ili "…" isikae juu ya koma: "Niambie,…"
+  return out.replace(/[\s,;:\-–—]+$/, '')
+}
 
 function FeedText({ text }) {
   const [expanded, setExpanded] = useState(false)
@@ -44,27 +97,48 @@ function FeedText({ text }) {
   // Chapisho lenye muundo (Makala, Tangazo, Nukuu) lina envelope yenye marker.
   const structured = parseContent(text)
   if (structured) return <StructuredPost content={structured} />
+
+  // Kukata kwa herufi kunaweza kuvunja neno katikati ("...tume|furahi").
+  // Tunakata kwenye mpaka wa neno wa mwisho ndani ya kizingiti.
   const needsTruncate = text.length > TEXT_TRUNCATE_LIMIT && !expanded
+  const shown = needsTruncate ? cutAtWord(text, TEXT_TRUNCATE_LIMIT) : text
+  const [lead, rest] = splitLead(shown)
+
   return (
-    <p className={`psh-feedtext ${needsTruncate ? 'psh-feedtext--folded' : ''}`}>
-      {needsTruncate ? text.slice(0, TEXT_TRUNCATE_LIMIT) : text}
-      {needsTruncate && (
-        <>
-          ...{' '}
-          <button type="button" className="psh-feedtext__more" onClick={() => setExpanded(true)}>
-            Zaidi
-          </button>
-        </>
-      )}
-      {expanded && text.length > TEXT_TRUNCATE_LIMIT && (
-        <>
-          {' '}
-          <button type="button" className="psh-feedtext__more" onClick={() => setExpanded(false)}>
-            Fupi
-          </button>
-        </>
-      )}
-    </p>
+    <div className={`psh-feedtext ${needsTruncate ? 'psh-feedtext--folded' : ''}`}>
+      <p className="psh-feedtext__body">
+        <span className="psh-feedtext__lead">{inlineTokens(lead)}</span>
+        {rest ? (
+          <>
+            {' '}
+            <span className="psh-feedtext__rest">{inlineTokens(rest)}</span>
+          </>
+        ) : null}
+        {needsTruncate ? <span aria-hidden="true">…</span> : null}
+      </p>
+
+      {needsTruncate ? (
+        <button
+          type="button"
+          className="psh-feedtext__cta"
+          onClick={() => setExpanded(true)}
+          aria-expanded={false}
+        >
+          Soma zaidi
+          <IconChevronDown size={13} />
+        </button>
+      ) : text.length > TEXT_TRUNCATE_LIMIT ? (
+        <button
+          type="button"
+          className="psh-feedtext__cta"
+          onClick={() => setExpanded(false)}
+          aria-expanded
+        >
+          Fupi
+          <IconChevronDown size={13} className="psh-feedtext__ctaChevron psh-feedtext__ctaChevron--up" />
+        </button>
+      ) : null}
+    </div>
   )
 }
 

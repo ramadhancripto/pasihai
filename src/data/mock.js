@@ -696,6 +696,12 @@ export const posts = [
     text: 'Mechi ya leo ilikuwa moto! Tulienda kama kikundi cha Kariakoo na tumefurahi ushindi. Picha hapa chini.',
     kind: 'image',
     media: { tone: 'green', caption: 'Uwanja wa mitaa, Kariakoo', ratio: '4 / 3' },
+    // Picha 2: grid ya safu mbili (taz. MediaGallery + reference ya 2-up).
+    // `media` inabaki kama ile ya kwanza ili sehemu nyingine zisivunjike.
+    mediaItems: [
+      { tone: 'green', caption: 'Uwanja wa mitaa, Kariakoo', ratio: '4 / 3' },
+      { tone: 'teal', caption: 'Washabiki wakishangilia', ratio: '3 / 4' },
+    ],
     reactions: 87,
     comments: 19,
     inHomeTabs: ['mchanganyiko', 'friends'],
@@ -761,6 +767,13 @@ export const posts = [
     text: 'Masomo ya Hisabati: hesabu za sehemu (fractions) kwa darasa la tano. Tumeweka mazoezi matano hapa chini, jibu likiwa na maelezo.',
     kind: 'image',
     media: { tone: 'gold', caption: 'Mazoezi ya hisabati', ratio: '4 / 3' },
+    // Picha 4: grid 2 × 2 (taz. galleryShape -> 'quad')
+    mediaItems: [
+      { tone: 'gold', caption: 'Mazoezi ya hisabati', ratio: '4 / 3' },
+      { tone: 'green', caption: 'Daftari la mwanafunzi', ratio: '3 / 4' },
+      { tone: 'blue', caption: 'Ubaoni', ratio: '4 / 3' },
+      { tone: 'clay', caption: 'Kikundi cha masomo', ratio: '1 / 1' },
+    ],
     reactions: 176,
     comments: 41,
     inHomeTabs: ['mchanganyiko', 'channels'],
@@ -846,7 +859,7 @@ export const posts = [
 
 export const reels = [
   { id: 'r1', ageMinutes: 120, userId: 'neemaBeats', time: 'saa 2', caption: 'Sauti mpya — sehemu ya pili. Wapi nikuachie kamili?', views: '18.4K', reactions: 892, comments: 74, duration: '0:22', tone: 'gold' },
-  { id: 'r2', ageMinutes: 360, userId: 'juma', time: 'saa 6', caption: 'Ushindi wa Kariakoo jana usiku 🎉', views: '6.1K', reactions: 341, comments: 52, duration: '0:15', tone: 'blue' },
+  { id: 'r2', ageMinutes: 360, userId: 'juma', time: 'saa 6', caption: 'Ushindi wa Kariakoo jana usiku', views: '6.1K', reactions: 341, comments: 52, duration: '0:15', tone: 'blue' },
   { id: 'r3', ageMinutes: 1440, userId: 'sara', time: 'siku 1', caption: 'Hatua kwa hatua: mkate wa nyumbani. Usikate tamaa.', views: '3.2K', reactions: 218, comments: 31, duration: '0:38', tone: 'plum' },
   { id: 'r4', ageMinutes: 1500, userId: 'techSasa', time: 'siku 1', caption: 'Kidokezo kimoja kinachookoa betri yako kila siku.', views: '24.7K', reactions: 1204, comments: 155, duration: '0:45', tone: 'green' },
   { id: 'r5', ageMinutes: 2880, userId: 'fatma', time: 'siku 2', caption: 'Shamba letu la mahindi leo asubuhi. Mungu ni mwema.', views: '1.8K', reactions: 96, comments: 12, duration: '0:19', tone: 'clay' },

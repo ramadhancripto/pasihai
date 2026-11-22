@@ -63,6 +63,11 @@ function mapPost(post) {
     text: post.text ?? '',
     label: post.label ?? (isProduct ? 'Bidhaa' : isEvent ? 'Tukio' : undefined),
     media: post.media,
+    /* HADI 2026-11-22 mapper hii ilikuwa inatupa `mediaItems`, kwa hiyo
+       MediaGallery (grid ya picha 2+/carousel) HAIKUWEZA KUTEKELEZWA
+       KAMWE — ilikuwa imeandikwa lakini data ilifika ikiwa imekatwa.
+       Tunapitisha sasa; mediaItemsOf() inarudi kwenye `media` kama haipo. */
+    mediaItems: post.mediaItems,
     poll: post.poll,
     live: post.liveInfo
       ? {

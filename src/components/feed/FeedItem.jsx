@@ -20,7 +20,16 @@ import { BODIES } from './bodies.jsx'
 import FeedActions from './FeedActions.jsx'
 import { formatAge } from '../../utils/time.js'
 import { layoutFor } from '../../utils/mediaLayout.js'
-import { IconPersonAdd, IconFollow, IconChat, IconCheck, IconGroup, IconConnect } from '../icons.jsx'
+import {
+  IconPersonAdd,
+  IconFollow,
+  IconChat,
+  IconCheck,
+  IconGroup,
+  IconConnect,
+  IconBookmark,
+  IconMoreVertical,
+} from '../icons.jsx'
 
 export default function FeedItem({
   item,
@@ -99,6 +108,27 @@ export default function FeedItem({
           time={showTime && item.ageMinutes != null ? formatAge(item.ageMinutes) : undefined}
           onOpen={() => onOpenProfile?.(item.entity.id)}
         />
+        {/* Hifadhi + menyu: vilikuwa chini kwenye bar; sasa viko juu
+            kulia kama kwenye post-card ya kawaida. */}
+        <div className="psh-feeditem__tools">
+          <button
+            type="button"
+            className={`psh-icobtn psh-icobtn--sm ${item.saved ? 'is-saved' : ''}`}
+            aria-pressed={Boolean(item.saved)}
+            aria-label={item.saved ? 'Ondoa kwenye zilizohifadhiwa' : 'Hifadhi'}
+            onClick={() => onToggleSave?.(item)}
+          >
+            <IconBookmark size={18} filled={Boolean(item.saved)} />
+          </button>
+          <button
+            type="button"
+            className="psh-icobtn psh-icobtn--sm"
+            aria-label="Vitendo zaidi vya chapisho"
+            onClick={() => onOpenMenu?.(item)}
+          >
+            <IconMoreVertical size={18} />
+          </button>
+        </div>
       </header>
 
       <div className="psh-feeditem__body">
