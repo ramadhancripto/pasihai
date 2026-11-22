@@ -130,6 +130,75 @@ export const authService = {
   },
 
   /**
+   * Toka kwenye vifaa VYOTE ulivyoingia (`scope: 'global'`).
+   *
+   * Tofauti na signOut() — ambayo inaondoa session ya kifaa hiki pekee —
+   * hii inabatilisha refresh token zote za akaunti. Ni chaguo la usalama
+   * kwa kifaa kilichopotea au kompyuta ya mtu mwingine.
+   *
+   * @returns {Promise<{error: string|null}>}
+   */
+  async signOutAllDevices() {
+    if (!isSupabaseLive || !supabase) {
+      return { error: null }
+    }
+
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'global' })
+      if (error) return { error: formatAuthError(error) }
+      return { error: null }
+    } catch (err) {
+      return { error: formatAuthError(err) }
+    }
+  },
+
+  /**
+   * Orodhesha vifaa/session zilizo hai kwa akaunti hii.
+   *
+   * HUTUMII endpoint ya usimamizi. Supabase inaweka session za sasa kwenye
+   * kifaa; kwa hivyo hii inarudisha kile kinachojulikana kwa uhakika:
+   * session ya sasa, muda wake, na muda wa kuisha — pamoja na `isCurrent`.
+   * Hatuorodheshi vifaa vingine kwa sababu hakuna API ya client inayoruhusu
+   * hilo; kubuni orodha ya vifaa ambavyo hatuwezi kuthibitisha ni uongo.
+   *
+   * @returns {Promise<{sessions: Array, limitation: string|null}>}
+   */
+  async listSessions() {
+    if (!isSupabaseLive || !supabase) {
+      return { sessions: [], limitation: null }
+    }
+
+    try {
+      const { data: { session }, error } = await supabase.auth.getSession()
+      if (error || !session) {
+        return { sessions: [], limitation: null }
+      }
+
+      return {
+        sessions: [
+          {
+            id: session.access_token ? session.access_token.slice(-12) : 'current',
+            current: true,
+            createdAt: session.expires_at
+              ? new Date((session.expires_at - (session.expires_in || 3600)) * 1000).toISOString()
+              : null,
+            expiresAt: session.expires_at
+              ? new Date(session.expires_at * 1000).toISOString()
+              : null,
+            userAgent: typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '',
+          },
+        ],
+        limitation:
+          'Bado hatuwezi kuorodhesha vifaa vingine: Supabase haina endpoint ya client ' +
+          'inayorudisha vikao vyote vya akaunti. Unaweza kuvitolea wote kwa ' +
+          '"Toka kwenye vifaa vyote".',
+      }
+    } catch (err) {
+      return { sessions: [], limitation: null }
+    }
+  },
+
+  /**
    * Pata mtumiaji wa sasa (au null ikiwa hakuna session).
    * @returns {Promise<object|null>}
    */

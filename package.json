@@ -29,7 +29,8 @@
     "db:verify": "node supabase/verify/run-migrations.mjs . pasihai_verify && node supabase/verify/behavior-test.mjs pasihai_verify",
     "test:config": "node scripts/test-supabase-config.mjs",
     "test:cloudinary": "node scripts/test-cloudinary.mjs",
-    "test:phase1": "node scripts/test-phase1-security.mjs"
+    "test:phase1": "node scripts/test-phase1-security.mjs",
+    "test:phase2": "node scripts/test-phase2-account.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",
