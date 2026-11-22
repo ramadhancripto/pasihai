@@ -30,7 +30,8 @@
     "test:config": "node scripts/test-supabase-config.mjs",
     "test:cloudinary": "node scripts/test-cloudinary.mjs",
     "test:phase1": "node scripts/test-phase1-security.mjs",
-    "test:phase2": "node scripts/test-phase2-account.mjs"
+    "test:phase2": "node scripts/test-phase2-account.mjs",
+    "test:phase3": "node scripts/test-phase3-content.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

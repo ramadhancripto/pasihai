@@ -367,6 +367,216 @@ export const supabaseContentRepository = {
     }
   },
 
+  /* ══════════════════════════════════════════════════════════
+     PHASE 3 — post & comment writes
+
+     Authorization is enforced by RLS, not here. These methods only
+     scope queries to the caller so a mistake surfaces as "0 rows
+     updated" instead of a silent cross-user write:
+       posts_update_own    USING (author_id = auth.uid())
+       posts_delete_own    USING (author_id = auth.uid())
+       comments_update_own USING (author_id = auth.uid())
+       comments_delete_own USING (author_id = auth.uid())
+
+     Every method reports what actually happened. None of them returns
+     a bare `true` — they return the row(s) affected, so a UI cannot
+     show success for a write that RLS rejected.
+     ══════════════════════════════════════════════════════════ */
+
+  /* ── WRITE: Edit post text ───────────────────────────────── */
+  async updatePost(postId, patch = {}) {
+    if (!postId) throw new ValidationError('Chapisho halijulikani.')
+    if (!isSupabaseLive || !supabase) {
+      throw new NetworkError('Supabase haijaunganishwa — mabadiliko hayakuhifadhiwa.')
+    }
+
+    const nextText = typeof patch.text === 'string' ? patch.text.trim() : null
+    const nextVisibility = patch.visibility || null
+
+    // Refuse to send an edit that would blank the post or change nothing.
+    if (nextText === null && nextVisibility === null) {
+      throw new ValidationError('Hakuna mabadiliko ya kuhifadhi.')
+    }
+    if (nextText !== null && nextText.length === 0) {
+      throw new ValidationError('Chapisho haliwezi kuwa tupu.')
+    }
+    if (nextText !== null && nextText.length > 5000) {
+      throw new ValidationError('Maandishi ni marefu mno (kiwango ni herufi 5000).')
+    }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new NetworkError('Hakuna mtumiaji aliyeingia.')
+
+    const update = {}
+    if (nextText !== null) update.text = nextText
+    if (nextVisibility) update.visibility = nextVisibility
+    update.updated_at = new Date().toISOString()
+
+    // .eq('author_id') is belt-and-braces with the RLS policy: if either is
+    // wrong the result is 0 rows rather than someone else's post.
+    const { data, error } = await supabase
+      .from('posts')
+      .update(update)
+      .eq('id', postId)
+      .eq('author_id', user.id)
+      .select('id, text, visibility, updated_at')
+      .maybeSingle()
+
+    if (error) throw parseSupabaseError(error, 'updatePost')
+    if (!data) throw new ValidationError('Chapisho hili si lako au hakipo.')
+
+    return {
+      id: data.id,
+      text: data.text,
+      visibility: data.visibility,
+      updatedAt: data.updated_at,
+    }
+  },
+
+  /* ── WRITE: Delete post (soft delete) ────────────────────── */
+  /*
+   * Soft delete keeps the row so comment/reaction foreign keys survive and
+   * `can_see_post()` continues to hide it from everyone but the author.
+   * Storage cleanup is best-effort and reported honestly via
+   * `mediaCleanupPending` rather than being silently claimed as done.
+   */
+  async deletePost(postId) {
+    if (!postId) throw new ValidationError('Chapisho halijulikani.')
+    if (!isSupabaseLive || !supabase) {
+      throw new NetworkError('Supabase haijaunganishwa — chapisho halikufutwa.')
+    }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new NetworkError('Hakuna mtumiaji aliyeingia.')
+
+    const { data, error } = await supabase
+      .from('posts')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', postId)
+      .eq('author_id', user.id)
+      .is('deleted_at', null)
+      .select('id, media_path')
+      .maybeSingle()
+
+    if (error) throw parseSupabaseError(error, 'deletePost')
+    if (!data) throw new ValidationError('Chapisho hili si lako, hakipo, au limefutwa.')
+
+    let mediaCleanupPending = false
+    if (data.media_path) {
+      try {
+        const { error: storageError } = await supabase.storage
+          .from(POST_MEDIA_BUCKET)
+          .remove([data.media_path])
+        mediaCleanupPending = Boolean(storageError)
+      } catch {
+        mediaCleanupPending = true
+      }
+      if (mediaCleanupPending) {
+        console.warn('[ContentRepo:deletePost] Media cleanup pending — post is soft-deleted.')
+      }
+    }
+
+    return { id: data.id, deleted: true, mediaCleanupPending }
+  },
+
+  /* ── WRITE: Repost (share onto own timeline) ─────────────── */
+  /*
+   * A repost is a NEW post that references the original. There is no
+   * `reposted_from` column in the deployed schema, so the reference is
+   * carried explicitly in `media_meta.repost_of`; nothing here pretends the
+   * database models reposts natively.
+   *
+   * The original must be visible to the caller — checked with the same
+   * predicate the feed uses (`can_see_post` semantics via a direct read,
+   * which RLS already scopes). Reposting something you cannot see is
+   * refused rather than leaked.
+   */
+  async repost(postId, options = {}) {
+    if (!postId) throw new ValidationError('Chapisho halijulikani.')
+    if (!isSupabaseLive || !supabase) {
+      throw new NetworkError('Supabase haijaunganishwa — repost haikuhifadhiwa.')
+    }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new NetworkError('Hakuna mtumiaji aliyeingia.')
+
+    const { data: original, error: readError } = await supabase
+      .from('posts')
+      .select('id, author_id, text')
+      .eq('id', postId)
+      .is('deleted_at', null)
+      .maybeSingle()
+
+    if (readError) throw parseSupabaseError(readError, 'repost.read')
+    if (!original) throw new ValidationError('Chapisho asilia hakuonekani kwako.')
+
+    const { data, error } = await supabase
+      .from('posts')
+      .insert({
+        author_id: user.id,
+        kind: 'text',
+        text: options.text ? String(options.text).trim() : '',
+        visibility: options.visibility || 'public',
+        media_meta: { repost_of: original.id, repost_author: original.author_id },
+      })
+      .select('id, text, created_at')
+      .single()
+
+    if (error) throw parseSupabaseError(error, 'repost')
+    return { id: data.id, repostOf: original.id, createdAt: data.created_at }
+  },
+
+  /* ── WRITE: Edit comment ─────────────────────────────────── */
+  async updateComment(commentId, text) {
+    const nextText = typeof text === 'string' ? text.trim() : ''
+    if (!commentId) throw new ValidationError('Maoni hayajulikani.')
+    if (!nextText) throw new ValidationError('Maoni hayawezi kuwa tupu.')
+    if (nextText.length > 2000) throw new ValidationError('Maoni ni marefu mno (kiwango ni herufi 2000).')
+    if (!isSupabaseLive || !supabase) {
+      throw new NetworkError('Supabase haijaunganishwa — maoni hayakuhifadhiwa.')
+    }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new NetworkError('Hakuna mtumiaji aliyeingia.')
+
+    const { data, error } = await supabase
+      .from('comments')
+      .update({ text: nextText, updated_at: new Date().toISOString() })
+      .eq('id', commentId)
+      .eq('author_id', user.id)
+      .is('deleted_at', null)
+      .select('id, text, updated_at')
+      .maybeSingle()
+
+    if (error) throw parseSupabaseError(error, 'updateComment')
+    if (!data) throw new ValidationError('Maoni haya si yako, hayapo, au yamefutwa.')
+    return { id: data.id, text: data.text, updatedAt: data.updated_at }
+  },
+
+  /* ── WRITE: Delete comment (soft delete) ─────────────────── */
+  async deleteComment(commentId) {
+    if (!commentId) throw new ValidationError('Maoni hayajulikani.')
+    if (!isSupabaseLive || !supabase) {
+      throw new NetworkError('Supabase haijaunganishwa — maoni hayakufutwa.')
+    }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new NetworkError('Hakuna mtumiaji aliyeingia.')
+
+    const { data, error } = await supabase
+      .from('comments')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', commentId)
+      .eq('author_id', user.id)
+      .is('deleted_at', null)
+      .select('id')
+      .maybeSingle()
+
+    if (error) throw parseSupabaseError(error, 'deleteComment')
+    if (!data) throw new ValidationError('Maoni haya si yako, hayapo, au yamefutwa.')
+    return { id: data.id, deleted: true }
+  },
+
   /* ── READ: Space posts ──────────────────────────────────── */
   async listSpacePosts(spaceId) {
     if (!isSupabaseLive || !supabase) return []
@@ -649,6 +859,33 @@ export const supabaseContentRepository = {
         text: text.trim(),
       }
 
+      /*
+       * Reply support (Phase 3). `comments.parent_id` has always existed and
+       * listComments has always READ it, but nothing ever WROTE it — so every
+       * "reply" was silently stored as a top-level comment. Setting it here
+       * is the missing half of the feature.
+       *
+       * The parent is validated first: it must exist, belong to the same
+       * post, and not itself be deleted. Without that check a reply could be
+       * attached to a comment on a different post, which the RLS policy
+       * cannot catch because it only inspects row values.
+       */
+      if (options.parentId) {
+        const { data: parent, error: parentError } = await supabase
+          .from('comments')
+          .select('id, post_id')
+          .eq('id', options.parentId)
+          .is('deleted_at', null)
+          .maybeSingle()
+
+        if (parentError) throw parseSupabaseError(parentError, 'addComment.parent')
+        if (!parent) throw new ValidationError('Maoni unayojibu hayapo au yamefutwa.')
+        if (parent.post_id !== itemId) {
+          throw new ValidationError('Maoni unayojibu ni ya chapisho lingine.')
+        }
+        insertData.parent_id = options.parentId
+      }
+
       // Ongeza idempotency_key kama ipo (kuzuia duplicates)
       if (options.idempotencyKey) {
         insertData.idempotency_key = options.idempotencyKey
@@ -657,7 +894,7 @@ export const supabaseContentRepository = {
       const { data: comment, error } = await supabase
         .from('comments')
         .insert(insertData)
-        .select('id, text, author_id, created_at')
+        .select('id, text, author_id, parent_id, created_at')
         .single()
 
       if (error) {
@@ -676,6 +913,7 @@ export const supabaseContentRepository = {
               id: existing.id,
               text: existing.text,
               userId: existing.author_id,
+              parentId: existing.parent_id ?? null,
               createdAt: existing.created_at,
             }
           }
@@ -687,6 +925,7 @@ export const supabaseContentRepository = {
         id: comment.id,
         text: comment.text,
         userId: comment.author_id,
+        parentId: comment.parent_id ?? null,
         createdAt: comment.created_at,
       }
 

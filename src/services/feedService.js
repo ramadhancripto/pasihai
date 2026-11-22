@@ -276,8 +276,39 @@ export const feedService = {
     return contentRepository.listComments(itemId)
   },
 
-  async addComment(itemId, text) {
-    return contentRepository.addComment(itemId, text)
+  /**
+   * Ongeza maoni. `options.parentId` inafanya kuwa jibu la maoni mengine.
+   * @param {string} itemId
+   * @param {string} text
+   * @param {{parentId?: string, idempotencyKey?: string}} options
+   */
+  async addComment(itemId, text, options = {}) {
+    return contentRepository.addComment(itemId, text, options)
+  },
+
+  /* ── Phase 3: post & comment writes ─────────────────────────
+   * These forward to the repository, which enforces ownership with
+   * `.eq('author_id', user.id)` on top of RLS. A refusal surfaces as a
+   * thrown ValidationError, never as a silent success.
+   * ────────────────────────────────────────────────────────── */
+  async updatePost(postId, patch) {
+    return contentRepository.updatePost(postId, patch)
+  },
+
+  async deletePost(postId) {
+    return contentRepository.deletePost(postId)
+  },
+
+  async repost(postId, options) {
+    return contentRepository.repost(postId, options)
+  },
+
+  async updateComment(commentId, text) {
+    return contentRepository.updateComment(commentId, text)
+  },
+
+  async deleteComment(commentId) {
+    return contentRepository.deleteComment(commentId)
   },
 
   async hidePost(itemId) {
