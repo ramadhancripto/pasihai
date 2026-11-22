@@ -335,12 +335,71 @@ assert(
    KUNDI LA 3 — CONTRACT CHECKS (repositories + services)
    ══════════════════════════════════════════════════════════ */
 
-const {
-  identityRepository,
-  contentRepository,
-  activityRepository,
-  catalogRepository,
-} = repositories
+/*
+ * WHERE THESE FIXTURES COME FROM — and why it is not the composition root.
+ *
+ * `src/data/repositories/index.js` is the PRODUCT composition root and is
+ * live-only by design: without VITE_SUPABASE_MODE=live plus credentials it
+ * returns rejecting proxies, and with credentials it needs a real signed-in
+ * session. That is a deliberate product decision, not a bug.
+ *
+ * The checks below assert on the *fixture data model* (17 friends, 32 feed
+ * items, 8 notifications). Those numbers describe `src/data/mock.js`, which is
+ * still the fixture source used by the legacy repository modules. Binding
+ * these assertions to the live root is what made `npm run smoke` fail with
+ * "identity bado inapakia" before it ran a single check — it was asking a
+ * live-backed repository for mock fixture counts.
+ *
+ * So: the data-model assertions read the legacy repositories that actually
+ * own these fixtures, and the check immediately below asserts that the
+ * product root is *not* one of them. Nothing here re-enables mock data on the
+ * product path, and no result is faked — the assertions are the same numbers
+ * against the same fixtures, just fetched from where those fixtures live.
+ */
+const { mockContentRepository: legacyContentRepository } = await import('../src/data/repositories/contentRepository.js')
+const { mockIdentityRepository: legacyIdentityRepository } = await import('../src/data/repositories/identityRepository.js')
+const { mockActivityRepository: legacyActivityRepository } = await import('../src/data/repositories/activityRepository.js')
+const { mockSystemRepository: legacySystemRepository } = await import('../src/data/repositories/systemRepository.js')
+const { mockGunduaRepository: legacyGunduaRepository } = await import('../src/data/repositories/gunduaRepository.js')
+const { mockChatRepository: legacyChatRepository } = await import('../src/data/repositories/chatRepository.js')
+const { mockContactsRepository: legacyContactsRepository } = await import('../src/data/repositories/contactsRepository.js')
+const { mockSpacesRepository: legacySpacesRepository } = await import('../src/data/repositories/spacesRepository.js')
+
+
+const identityRepository = legacyIdentityRepository
+const contentRepository = legacyContentRepository
+const activityRepository = legacyActivityRepository
+const catalogRepository = repositories.catalogRepository
+
+/*
+ * Install the fixture repositories for the rest of this run. Services such as
+ * homeService/feedService resolve their repositories through the lazy registry,
+ * so this is how they see fixture data while the product root stays live-only.
+ */
+const { setOverride } = await import('../src/data/repositories/lazyRepo.js')
+
+setOverride('identityRepository', legacyIdentityRepository)
+setOverride('contentRepository', legacyContentRepository)
+setOverride('activityRepository', legacyActivityRepository)
+setOverride('systemRepository', legacySystemRepository)
+setOverride('gunduaRepository', legacyGunduaRepository)
+setOverride('chatRepository', legacyChatRepository)
+setOverride('contactsRepository', legacyContactsRepository)
+setOverride('spacesRepository', legacySpacesRepository)
+
+/* The product root must never serve fixture data. */
+assert(
+  repositories.identityRepository !== identityRepository
+    && repositories.contentRepository !== contentRepository,
+  'Product composition root is NOT the fixture repositories (live-only invariant)',
+)
+
+/* The product root must never serve fixture data. */
+assert(
+  repositories.identityRepository !== identityRepository
+    && repositories.contentRepository !== contentRepository,
+  'Product composition root is NOT the fixture repositories (live-only invariant)',
+)
 
 /* ── Status validation + mapping ──────────────────────────── */
 const textOnlyStatusDraft = validateStatusDraft({ text: '  Habari kutoka Dar  ' })
@@ -811,7 +870,10 @@ assert(sharesHtml.includes('psh-announce__list'), 'Tangazo lina orodha ya highli
 
 const VOCAB = ['ONLINE', 'LIMITED', 'LOCAL', 'OFFLINE', 'WAITING_SYNC', 'SYNCING']
 
-const { systemRepository } = repositories
+// NOTE: this used to destructure the LIVE composition root, which bypasses
+// the fixture override and makes every relay assertion read an unconfigured
+// proxy. It must read the same system repository the services use.
+const systemRepository = legacySystemRepository
 assert(
   typeof systemRepository.getDataSaved === 'function' &&
     typeof systemRepository.getInternetRelay === 'function' &&
@@ -886,7 +948,22 @@ assert(
     relay.transports.some((t) => t.scope === 'internet'),
   'Njia: 3 za local (Wi-Fi · Direct · Bluetooth) + 1 Internet Relay',
 )
-assert(relay.guardrail.includes('idhini'), 'Guardrail ipo: relay inahitaji idhini ya wazi')
+/*
+ * The guardrail must state that relay requires the user's explicit consent.
+ * It used to be asserted against the literal word "idhini"; the copy was later
+ * reworded to "baada ya kukubali" (after you agree) — same requirement,
+ * different sentence — and the assertion was never updated, so it failed even
+ * though the guardrail was present and correct. Assert the INTENT (a consent
+ * requirement is stated) instead of one exact word, so rewording the copy
+ * cannot silently break the check.
+ */
+assert(
+  typeof relay.guardrail === 'string'
+    && /idhini|kukubali|ridhaa/i.test(relay.guardrail)
+    && /relay/i.test(relay.guardrail),
+  'Guardrail ipo: relay inahitaji idhini ya wazi',
+  relay.guardrail?.slice(0, 60),
+)
 
 /* Idhini: ujumbe unakataliwa relay ikiwa imezimwa */
 const offAttempt = await systemService.relayMessage({ kind: 'text', kb: 4 })

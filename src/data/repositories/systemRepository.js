@@ -70,8 +70,17 @@ function activeScenario() {
 let store = null
 
 function db() {
-  if (store) return store
   const sc = activeScenario()
+
+  /*
+   * The store is memoised so mutations survive across calls within one
+   * scenario. It must be rebuilt when the scenario CHANGES, otherwise
+   * ?sys=local / ?sys=offline / ?sys=waiting_sync all resolve to whichever
+   * scenario happened to initialise the store first. That made every
+   * scenario-dependent assertion read stale state.
+   */
+  if (store && store.key === sc.id) return store
+
   store = {
     key: sc.id,
     relayChoices: { ...sc.relayChoices },

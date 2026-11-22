@@ -2,7 +2,7 @@
 // Hakuna mock repositories kwenye runtime ya bidhaa.
 
 import { supabaseConfig } from '../../lib/supabaseConfig.js'
-import { registerRepo } from './lazyRepo.js'
+import { registerRepo, getOverride } from './lazyRepo.js'
 import { catalogRepository as staticCatalog } from './catalogRepository.js'
 
 function checkIsLive() {
@@ -56,27 +56,39 @@ export function liveNotImplemented(name) {
   return err
 }
 
-function unavailableRepository(label) {
-  return new Proxy(
-    {},
-    {
-      get(_t, prop) {
-        if (typeof prop === 'symbol' || prop === 'then') return undefined
-        return () =>
-          Promise.reject(
-            new Error(`[Repository] ${label}.${String(prop)} inahitaji VITE_SUPABASE_MODE=live na credentials.`),
-          )
-      },
-    },
-  )
-}
-
 function createLiveRepository(supabaseName) {
-  if (!checkIsLive()) return unavailableRepository(supabaseName)
+  /*
+   * One proxy for both modes.
+   *
+   * Previously the unconfigured branch returned a completely different stub
+   * at CONSTRUCTION time, so a later-registered test override could never be
+   * reached — and the five scenario assertions in `npm run smoke` silently
+   * read a rejecting proxy. Resolving the mode inside `get` instead means:
+   *
+   *   * production: identical behaviour (unconfigured → rejection, live → the
+   *     real repository), just decided per property access instead of once;
+   *   * tests: an override registered before first use takes effect in any
+   *     mode, which is what makes the fixture harness possible without
+   *     weakening the live-only policy.
+   */
+  const label = supabaseName
   return new Proxy(
     {},
     {
       get(_target, prop) {
+        if (typeof prop === 'symbol' || prop === 'then') return undefined
+
+        // Test-only override. Empty in production: a single Map lookup.
+        const override = getOverride(`${supabaseName}Repository`)
+        if (override && override[prop]) return override[prop]
+
+        if (!checkIsLive()) {
+          return () =>
+            Promise.reject(
+              new Error(`[Repository] ${label}.${String(prop)} inahitaji VITE_SUPABASE_MODE=live na credentials.`),
+            )
+        }
+
         if (supabaseRepos[supabaseName] && supabaseRepos[supabaseName][prop]) {
           return supabaseRepos[supabaseName][prop]
         }
@@ -88,7 +100,6 @@ function createLiveRepository(supabaseName) {
         if (!supabaseRepos[supabaseName] && !loadPromises[supabaseName]) {
           loadSupabaseRepo(supabaseName).catch(() => {})
         }
-        if (typeof prop === 'symbol' || prop === 'then') return undefined
         if (supabaseRepos[supabaseName]) {
           return () => Promise.reject(liveNotImplemented(`${supabaseName}.${String(prop)}`))
         }
@@ -137,11 +148,24 @@ const LIVE_GUNDUA_FRIENDSHIP_METHODS = new Set([
 ])
 
 function createGunduaRepository() {
-  if (!checkIsLive()) return unavailableRepository('gunduaRepository')
   return new Proxy(
     {},
     {
       get(_t, prop) {
+        if (typeof prop === 'symbol' || prop === 'then') return undefined
+
+        // Test-only override first, then the live-mode gate (same reasoning
+        // as createLiveRepository).
+        const override = getOverride('gunduaRepository')
+        if (override && override[prop]) return override[prop]
+
+        if (!checkIsLive()) {
+          return () =>
+            Promise.reject(
+              new Error('[Repository] gunduaRepository.' + String(prop) + ' inahitaji VITE_SUPABASE_MODE=live na credentials.'),
+            )
+        }
+
         if (LIVE_GUNDUA_FRIENDSHIP_METHODS.has(prop)) {
           return async (...args) => {
             const repo = await loadSupabaseRepo('friendship')

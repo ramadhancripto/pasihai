@@ -10,7 +10,7 @@
     "test:lab": "node scripts/test-local-relay-lab.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "smoke": "vite build --ssr scripts/smoke.jsx --outDir node_modules/.smoke --logLevel error && node node_modules/.smoke/smoke.js",
+    "smoke": "vite build --config scripts/smoke.config.mjs --ssr scripts/smoke.jsx --outDir node_modules/.smoke --logLevel error && PASIHAI_TEST_FIXTURES=1 node node_modules/.smoke/smoke.js",
     "test:honesty": "node scripts/test-runtime-honesty.mjs",
     "test:live": "node scripts/test-live-staging.mjs",
     "test:distribution": "node scripts/test-distribution.mjs",
