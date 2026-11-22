@@ -4,7 +4,7 @@
 // Hali zote ni za ndani (local state) — hakuna backend.
 // ══════════════════════════════════════════════════════════════
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 
 import Header from './components/Header.jsx'
 import useChromeHide from './hooks/useChromeHide.js'
@@ -42,7 +42,17 @@ import {
 } from './components/feed/FeedPanels.jsx'
 import { CreateSpacePanel } from './components/spaces/SpacePanels.jsx'
 import PostStudio from './components/studio/PostStudio.jsx'
-import CreatorStudio from './pages/CreatorStudio.jsx'
+/*
+ * CreatorStudio is lazy, and it is the single biggest reachable win in the
+ * entry chunk: it pulls the whole creative editor — CreativeHub ->
+ * CreativeEditor -> PropertiesPanel -> CanvasStage -> toolRegistry,
+ * creativeModel, creativeRender (~230 kB of source) — none of which a user
+ * needs to read the feed.
+ *
+ * The route is already only rendered once `visitedRoutes` contains 'studio'
+ * (see the render below), so nothing on a normal session pays for this.
+ */
+const CreatorStudio = lazy(() => import('./pages/CreatorStudio.jsx'))
 import { feedService } from './services/feedService.js'
 import {
   DataSavedPanel,
@@ -666,6 +676,13 @@ export default function App() {
 
         {visitedRoutes.has('studio') ? (
           <div className="psh-route" data-route="studio" hidden={route !== 'studio'}>
+            <Suspense
+              fallback={(
+                <div className="psh-route-loading" role="status" aria-live="polite">
+                  Studio inapakia…
+                </div>
+              )}
+            >
             <CreatorStudio
               feedVersion={feedVersion}
               online={isOnline}
@@ -683,6 +700,7 @@ export default function App() {
               onOpenProfile={(id) => openTop({ type: 'profile', payload: id })}
               onOpenNotifications={() => openTop({ type: 'notifications' })}
             />
+            </Suspense>
           </div>
         ) : null}
 
