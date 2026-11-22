@@ -1,0 +1,49 @@
+TOKEN DRIFT — tokens zilizofafanuliwa upya nje ya tokens.css
+===========================================================
+
+Faili                          tokens zilizofafanuliwa upya
+visual-v2.css                  19
+visual-v3.css                   3
+visual-v4.css                  25
+visual-v7-mobile.css            4
+visual-v9-topbar.css            1
+feed-responsive.css            10
+status-studio.css               5
+--------------------------------------------------
+JUMLA                          67
+
+MFANO MBOVE ZAIDI: --header-h
+  tokens.css:96                 56px   (mobile)
+  tokens.css:111                60px   (desktop, @media)
+  visual-v9-topbar.css:10       68px   <-- inashinda
+  visual-v9-topbar.css:14       72px   <-- inashinda (mobile)
+
+  Kipimo halisi kwenye browser:
+    390x844   -> --header-h = 72px, header halisi = 73px
+    1440x900  -> --header-h = 68px, header halisi = 69px
+
+  Handbook (docs/UI-SYSTEM-HANDBOOK.md §12) ilisema 56/60px.
+  Nyaraka zilikuwa zimepitwa na wakati bila mtu kujua.
+
+RANGI ZILIZOANDIKWA MOJA KWA MOJA (hex) nje ya tokens.css
+  Jumla ya matukio: 350
+  Zinazorudia zaidi:
+    28x #fff        14x #0f7a5c      13x #18a982
+     7x #d4a72c      7x #111          6x #a32626
+     6x #44f3a9      6x #10141a       6x #0f7a61
+     5x #ffffff      5x #8a6d16       5x #00a86b
+
+  Kumbuka: brand green ina majina 4 tofauti:
+    #18a982 (--c-green)  #0f7a61 (--c-green-700)
+    #0f7a5c (haipo kwenye tokens)  #00a86b (haipo kwenye tokens)
+
+BORDER-RADIUS (28 thamani)
+  999px x96   10px x51   12px x46   14px x28   8px x22
+  18px x19    16px x15   9px x9     6px x7     20px x6
+  22px x5     11px x4   ...
+  Tokens zipo: --r-xs 6  --r-sm 8  --r-md 12  --r-lg 16  --r-xl 20  --r-full 999
+
+SPACING (gap)
+  6px x152   8px x118   10px x84   5px x55   4px x55
+  2px x55    12px x32   1px x20    3px x18   7px x15
+  Tokens zipo: 4,8,12,16,20,24,32,40

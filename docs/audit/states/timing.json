@@ -1,0 +1,47 @@
+[
+  {
+    "name": "01-create-panel",
+    "ms": 1665
+  },
+  {
+    "name": "02-create-sheet",
+    "ms": 1631
+  },
+  {
+    "name": "03-more-menu",
+    "ms": 1535
+  },
+  {
+    "name": "04-comments",
+    "ms": 1865
+  },
+  {
+    "name": "05-profile",
+    "ms": 2146
+  },
+  {
+    "name": "06-notifications",
+    "ms": 2008
+  },
+  {
+    "name": "07-chat-thread",
+    "ms": 1887
+  },
+  {
+    "name": "08-empty-search",
+    "ms": 1279
+  },
+  {
+    "name": "focus-ring",
+    "detail": {
+      "tag": "button",
+      "label": "Akaunti",
+      "outline": "solid 2px rgb(24, 169, 130)",
+      "boxShadow": "none"
+    }
+  },
+  {
+    "name": "09-focus-visible",
+    "ms": 446
+  }
+]

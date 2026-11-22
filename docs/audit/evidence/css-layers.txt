@@ -1,0 +1,26 @@
+CSS PATCH LAYERS — tabaka zinazopindana
+========================================
+
+Kila faili hapa chini inarekebisha (inapindua) ile iliyotangulia.
+Mpango wa import: src/main.jsx:20-36
+
+  214  src/styles/visual-v2.css
+  180  src/styles/visual-v3.css
+  493  src/styles/visual-v4.css
+  440  src/styles/visual-v5.css
+  218  src/styles/visual-v5-spaces.css
+  153  src/styles/visual-v6-paper.css
+  261  src/styles/visual-v7-mobile.css
+  204  src/styles/visual-v8-cleanup.css
+  182  src/styles/visual-v9-topbar.css
+  149  src/styles/visual-v10-chat-nav.css
+  984  src/styles/feed-responsive.css
+
+JUMLA: 3478 mistari ya patch layer
+Ikilinganishwa na 16,460 mistari ya layers za msingi.
+
+Kumbuka matokeo ya kipimo:
+  - selectors 75 zimefafanuliwa kwenye faili 3+
+  - ':root' imefafanuliwa kwenye faili 8
+  - .psh-msg--me .psh-msg__bubble imefafanuliwa kwenye faili 6
+  - 2,810 CSS rules zinatolewa kwenye skrini moja (Home)

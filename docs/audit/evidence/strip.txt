@@ -1,0 +1,18 @@
+STRIP — kitufe cha pekee kisicho na maana
+=========================================
+
+src/pages/Home.jsx:87-91
+
+<div className="psh-strip">
+  <button className="psh-strip__mode" onClick={onOpenViewMode}>
+    <IconEye size={14} />
+  </button>
+</div>
+
+Kipimo:
+  .psh-strip: height 32px
+  ndani yake: kitufe KIMOJA cha 28x28
+  hakuna maandishi, hakuna aria-label
+  kinachukua 32px ya urefu kwa kila mtumiaji
+
+Athari: 32px ya nafasi inapotea kwa kitufe kimoja ambacho hakielezeki.

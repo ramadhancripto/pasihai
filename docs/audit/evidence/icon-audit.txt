@@ -1,0 +1,21 @@
+ICON SYSTEM — ukubwa na unene
+=============================
+
+Chanzo: src/components/icons.jsx (mistari 714, iliyoandikwa kwa mkono)
+Hakuna maktaba ya nje (lucide/heroicons/react-icons hazipo kwenye package.json).
+
+UKUBWA unaotumika kwenye call sites (size={N}):
+  16 x118   15 x87    18 x70    14 x53    13 x49
+  20 x36    19 x28    12 x25    22 x24    17 x24
+  26 x12    24 x10    40 x8     11 x6    ...
+  ------------------------------------------------
+  JUMLA: ukubwa 22 tofauti
+
+STROKE WIDTH:
+  2.2 x24   2.4 x6    2.6 x2    2.0 x1    2.1 x1
+  (hakuna default iliyoandikwa — kila mahali huchagua mwenyewe)
+
+ATHARI:
+  - Icons 13px na 14px na 15px zinaonekana karibu sawa lakini hazifanani
+  - Unene 2.2 vs 2.4 hauna maana ya kimuundo
+  - Kubadilisha maktaba (mf. lucide) itahitaji kufuata majina 100+

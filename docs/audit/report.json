@@ -1,0 +1,1392 @@
+{
+  "generatedAt": "2026-11-22T16:16:39.966Z",
+  "base": "http://127.0.0.1:5180/preview/",
+  "cells": [
+    {
+      "route": "home",
+      "theme": "light",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "home-sm-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "a",
+          "cls": "psh-header__brand",
+          "w": 105,
+          "h": 42,
+          "label": "Pasihai, mwanzo"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-icobtn ",
+          "w": 34,
+          "h": 34,
+          "label": "Taarifa"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 252,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab is-active",
+          "w": 137,
+          "h": 36,
+          "label": "Kwa ajili yako"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 85,
+          "h": 36,
+          "label": "Reels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 99,
+          "h": 36,
+          "label": "Friends"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 112,
+          "h": 36,
+          "label": "Channels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 75,
+          "h": 36,
+          "label": "Live"
+        }
+      ],
+      "smallTargetCount": 12,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "light",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "chat-sm-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "light",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "gundua-sm-light.png",
+      "overflowX": 0,
+      "offenders": [
+        {
+          "tag": "rect",
+          "cls": "[object SVGAnimatedString]",
+          "w": 634,
+          "right": 477,
+          "left": -157,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 383,
+          "right": 345,
+          "left": -38,
+          "text": ""
+        },
+        {
+          "tag": "circle",
+          "cls": "[object SVGAnimatedString]",
+          "w": 9,
+          "right": -74,
+          "left": -84,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 55,
+          "right": -62,
+          "left": -117,
+          "text": ""
+        }
+      ],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "light",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "spaces-sm-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 41,
+          "h": 34,
+          "label": "Unda Space"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-spaces__input",
+          "w": 234,
+          "h": 32,
+          "label": "Tafuta Spaces"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 246,
+          "h": 43,
+          "label": "Pasihai UpdatesChannel yak"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        }
+      ],
+      "smallTargetCount": 4,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "light",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "business-sm-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "light",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "home-m-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-icobtn ",
+          "w": 34,
+          "h": 34,
+          "label": "Taarifa"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 322,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab is-active",
+          "w": 137,
+          "h": 36,
+          "label": "Kwa ajili yako"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 85,
+          "h": 36,
+          "label": "Reels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 99,
+          "h": 36,
+          "label": "Friends"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 112,
+          "h": 36,
+          "label": "Channels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 75,
+          "h": 36,
+          "label": "Live"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-qp__more",
+          "w": 40,
+          "h": 40,
+          "label": "Zana zaidi za kuandika"
+        }
+      ],
+      "smallTargetCount": 13,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "light",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "chat-m-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "light",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "gundua-m-light.png",
+      "overflowX": 0,
+      "offenders": [
+        {
+          "tag": "rect",
+          "cls": "[object SVGAnimatedString]",
+          "w": 634,
+          "right": 512,
+          "left": -122,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 383,
+          "right": 380,
+          "left": -3,
+          "text": ""
+        },
+        {
+          "tag": "circle",
+          "cls": "[object SVGAnimatedString]",
+          "w": 9,
+          "right": -39,
+          "left": -49,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 55,
+          "right": -27,
+          "left": -82,
+          "text": ""
+        }
+      ],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-gu-sechead__action",
+          "w": 31,
+          "h": 44,
+          "label": "Vichujio"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "light",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "spaces-m-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 41,
+          "h": 34,
+          "label": "Unda Space"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-spaces__input",
+          "w": 304,
+          "h": 32,
+          "label": "Tafuta Spaces"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 246,
+          "h": 43,
+          "label": "Pasihai UpdatesChannel yak"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 332,
+          "h": 41,
+          "label": "Wakulima TanzaniaMorogoro1"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 39,
+          "h": 34,
+          "label": "Jiunge na Jumuiya"
+        }
+      ],
+      "smallTargetCount": 6,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "light",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "business-m-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "light",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "home-t-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 656,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab is-active",
+          "w": 171,
+          "h": 36,
+          "label": "Kwa ajili yako"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 119,
+          "h": 36,
+          "label": "Reels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 133,
+          "h": 36,
+          "label": "Friends"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 146,
+          "h": 36,
+          "label": "Channels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 109,
+          "h": 36,
+          "label": "Live"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-qp__more",
+          "w": 40,
+          "h": 40,
+          "label": "Zana zaidi za kuandika"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-createbar__plus",
+          "w": 40,
+          "h": 40,
+          "label": "Fungua menyu ya kuunda"
+        }
+      ],
+      "smallTargetCount": 18,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "light",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "chat-t-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "light",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "gundua-t-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-gu-sechead__action",
+          "w": 31,
+          "h": 44,
+          "label": "Vichujio"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "light",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "spaces-t-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 41,
+          "h": 34,
+          "label": "Unda Space"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-spaces__input",
+          "w": 734,
+          "h": 32,
+          "label": "Tafuta Spaces"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 274,
+          "h": 43,
+          "label": "Pasihai UpdatesChannel yak"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 362,
+          "h": 41,
+          "label": "Wakulima TanzaniaMorogoro1"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 39,
+          "h": 34,
+          "label": "Jiunge na Jumuiya"
+        }
+      ],
+      "smallTargetCount": 6,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "light",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "business-t-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "light",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "home-d-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 984,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "input",
+          "cls": "u-sr",
+          "w": 1,
+          "h": 1,
+          "label": ""
+        },
+        {
+          "tag": "button",
+          "cls": "psh-strip__mode",
+          "w": 28,
+          "h": 28,
+          "label": ""
+        },
+        {
+          "tag": "button",
+          "cls": "psh-ident__name",
+          "w": 82,
+          "h": 23,
+          "label": "Hassan Ally"
+        }
+      ],
+      "smallTargetCount": 4,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "light",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "chat-d-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "light",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "gundua-d-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-gu-sechead__action",
+          "w": 31,
+          "h": 44,
+          "label": "Vichujio"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "light",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "spaces-d-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "light",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "business-d-light.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "dark",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "home-sm-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "a",
+          "cls": "psh-header__brand",
+          "w": 105,
+          "h": 42,
+          "label": "Pasihai, mwanzo"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-icobtn ",
+          "w": 34,
+          "h": 34,
+          "label": "Taarifa"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 252,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab is-active",
+          "w": 137,
+          "h": 36,
+          "label": "Kwa ajili yako"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 85,
+          "h": 36,
+          "label": "Reels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 99,
+          "h": 36,
+          "label": "Friends"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 112,
+          "h": 36,
+          "label": "Channels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 75,
+          "h": 36,
+          "label": "Live"
+        }
+      ],
+      "smallTargetCount": 12,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "dark",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "chat-sm-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "dark",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "gundua-sm-dark.png",
+      "overflowX": 0,
+      "offenders": [
+        {
+          "tag": "rect",
+          "cls": "[object SVGAnimatedString]",
+          "w": 634,
+          "right": 477,
+          "left": -157,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 383,
+          "right": 345,
+          "left": -38,
+          "text": ""
+        },
+        {
+          "tag": "circle",
+          "cls": "[object SVGAnimatedString]",
+          "w": 9,
+          "right": -74,
+          "left": -84,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 55,
+          "right": -62,
+          "left": -117,
+          "text": ""
+        }
+      ],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "dark",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "spaces-sm-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 41,
+          "h": 34,
+          "label": "Unda Space"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-spaces__input",
+          "w": 234,
+          "h": 32,
+          "label": "Tafuta Spaces"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 246,
+          "h": 43,
+          "label": "Pasihai UpdatesChannel yak"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        }
+      ],
+      "smallTargetCount": 4,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "dark",
+      "vp": "sm",
+      "w": 320,
+      "h": 568,
+      "shot": "business-sm-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "dark",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "home-m-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-icobtn ",
+          "w": 34,
+          "h": 34,
+          "label": "Taarifa"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 322,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab is-active",
+          "w": 137,
+          "h": 36,
+          "label": "Kwa ajili yako"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 85,
+          "h": 36,
+          "label": "Reels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 99,
+          "h": 36,
+          "label": "Friends"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 112,
+          "h": 36,
+          "label": "Channels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 75,
+          "h": 36,
+          "label": "Live"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-qp__more",
+          "w": 40,
+          "h": 40,
+          "label": "Zana zaidi za kuandika"
+        }
+      ],
+      "smallTargetCount": 13,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "dark",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "chat-m-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "dark",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "gundua-m-dark.png",
+      "overflowX": 0,
+      "offenders": [
+        {
+          "tag": "rect",
+          "cls": "[object SVGAnimatedString]",
+          "w": 634,
+          "right": 512,
+          "left": -122,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 383,
+          "right": 380,
+          "left": -3,
+          "text": ""
+        },
+        {
+          "tag": "circle",
+          "cls": "[object SVGAnimatedString]",
+          "w": 9,
+          "right": -39,
+          "left": -49,
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "w": 55,
+          "right": -27,
+          "left": -82,
+          "text": ""
+        }
+      ],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-gu-sechead__action",
+          "w": 31,
+          "h": 44,
+          "label": "Vichujio"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "dark",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "spaces-m-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 41,
+          "h": 34,
+          "label": "Unda Space"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-spaces__input",
+          "w": 304,
+          "h": 32,
+          "label": "Tafuta Spaces"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 246,
+          "h": 43,
+          "label": "Pasihai UpdatesChannel yak"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 332,
+          "h": 41,
+          "label": "Wakulima TanzaniaMorogoro1"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 39,
+          "h": 34,
+          "label": "Jiunge na Jumuiya"
+        }
+      ],
+      "smallTargetCount": 6,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "dark",
+      "vp": "m",
+      "w": 390,
+      "h": 844,
+      "shot": "business-m-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "dark",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "home-t-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 656,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab is-active",
+          "w": 171,
+          "h": 36,
+          "label": "Kwa ajili yako"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 119,
+          "h": 36,
+          "label": "Reels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 133,
+          "h": 36,
+          "label": "Friends"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 146,
+          "h": 36,
+          "label": "Channels"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-htab ",
+          "w": 109,
+          "h": 36,
+          "label": "Live"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-qp__more",
+          "w": 40,
+          "h": 40,
+          "label": "Zana zaidi za kuandika"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-createbar__plus",
+          "w": 40,
+          "h": 40,
+          "label": "Fungua menyu ya kuunda"
+        }
+      ],
+      "smallTargetCount": 18,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "dark",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "chat-t-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "dark",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "gundua-t-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-gu-sechead__action",
+          "w": 31,
+          "h": 44,
+          "label": "Vichujio"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "dark",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "spaces-t-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 41,
+          "h": 34,
+          "label": "Unda Space"
+        },
+        {
+          "tag": "input",
+          "cls": "psh-spaces__input",
+          "w": 734,
+          "h": 32,
+          "label": "Tafuta Spaces"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 274,
+          "h": 43,
+          "label": "Pasihai UpdatesChannel yak"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-spc__main",
+          "w": 362,
+          "h": 41,
+          "label": "Wakulima TanzaniaMorogoro1"
+        },
+        {
+          "tag": "button",
+          "cls": "psh-btn psh-btn--sm psh-btn--primary",
+          "w": 39,
+          "h": 34,
+          "label": "Jiunge na Jumuiya"
+        }
+      ],
+      "smallTargetCount": 6,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "dark",
+      "vp": "t",
+      "w": 820,
+      "h": 1180,
+      "shot": "business-t-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "home",
+      "theme": "dark",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "home-d-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "input",
+          "cls": "psh-homesearch__input",
+          "w": 984,
+          "h": 23,
+          "label": "Tafuta"
+        },
+        {
+          "tag": "input",
+          "cls": "u-sr",
+          "w": 1,
+          "h": 1,
+          "label": ""
+        },
+        {
+          "tag": "button",
+          "cls": "psh-strip__mode",
+          "w": 28,
+          "h": 28,
+          "label": ""
+        },
+        {
+          "tag": "button",
+          "cls": "psh-ident__name",
+          "w": 82,
+          "h": 23,
+          "label": "Hassan Ally"
+        }
+      ],
+      "smallTargetCount": 4,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "chat",
+      "theme": "dark",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "chat-d-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "gundua",
+      "theme": "dark",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "gundua-d-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-gu-sechead__action",
+          "w": 31,
+          "h": 44,
+          "label": "Vichujio"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "spaces",
+      "theme": "dark",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "spaces-d-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [
+        {
+          "tag": "button",
+          "cls": "psh-spc__open",
+          "w": 15,
+          "h": 44,
+          "label": "Fungua"
+        }
+      ],
+      "smallTargetCount": 1,
+      "tinyText": [],
+      "errors": []
+    },
+    {
+      "route": "business",
+      "theme": "dark",
+      "vp": "d",
+      "w": 1440,
+      "h": 900,
+      "shot": "business-d-dark.png",
+      "overflowX": 0,
+      "offenders": [],
+      "smallTargets": [],
+      "smallTargetCount": 0,
+      "tinyText": [],
+      "errors": []
+    }
+  ]
+}

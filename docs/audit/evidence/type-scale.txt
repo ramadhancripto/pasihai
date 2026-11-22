@@ -1,0 +1,30 @@
+TYPE SCALE — ukubwa wa font kwenye skrini moja (Home, 390x844)
+==============================================================
+
+Kipimo: document.querySelectorAll('*') + getComputedStyle(el).fontSize
+kwa kila element yenye maandishi.
+
+  px      matukio
+  12      87
+  11      58
+  13      47
+  15      29
+  14.4    20   <-- sio kwenye scale yoyote (0.9em ya 16px)
+  14      17
+  13.5     5   <-- sio kwenye scale yoyote
+  16       2
+  17       1
+  ------------------------------------------------
+  JUMLA: ukubwa 17 tofauti kwenye skrini moja
+
+Tokens zilizopo (tokens.css):
+  --fs-11 --fs-12 --fs-13 --fs-14 --fs-15 --fs-16
+  --fs-18 --fs-20 --fs-22 --fs-26 --fs-32
+  (11 hatua — lakini 14.4 na 13.5 hazipo kwenye orodha hii)
+
+Ukubwa wa mwili wa maandishi (post text): 16px
+  chars/line: mobile 40 · tablet 73 · desktop 73
+  (73 ni ndani ya kiwango cha 45-75 — hii ni SAHIHI)
+
+Ukubwa wa kichwa cha chapisho (jina la mwandishi): si tofauti sana na
+maandishi ya chapisho — hierarchy ni dhaifu.

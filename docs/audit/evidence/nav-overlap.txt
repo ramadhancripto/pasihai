@@ -1,0 +1,21 @@
+NAV OVERLAP — nav ya chini inafunika content
+============================================
+
+.psh-nav { position: fixed; height: 60px }  (visual-v7-mobile.css / feed-responsive)
+.psh-main haina padding-bottom inayolipia nav.
+
+Kipimo (elementFromPoint + rect intersection):
+
+  1440x900   nav pill: x=448 y=820 w=543 h=58 (fixed)
+             content inayofunikwa: .psh-poll__foot   "Kura 186 · gusa kuchagua"
+
+  820x1180   nav: 0,1119 820x61 (fixed)
+             hakuna maandishi yaliyofunikwa kwa bahati
+
+  390x844    nav: 0,783 390x61 (fixed)
+             content inayofunikwa: .psh-pollopt__label "Sina maoni"
+                                   .psh-pollopt__pct   "6%"
+
+ATHARI:
+  Kila ukurasa: kipengele cha mwisho hakiwezi kusomwa wala kubofywa.
+  Suluhisho: padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom))

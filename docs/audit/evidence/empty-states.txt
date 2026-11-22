@@ -1,0 +1,21 @@
+EMPTY STATES — implementations 9 tofauti
+========================================
+
+Darasa (class)                          matukio
+psh-empty                                  15
+psh-cmts__empty                             7
+psh-statusall__empty                        4
+psh-feed__empty (+Title/+Text)              3
+psh-stv__empty                              2
+psh-status__empty (+title/+note)            1
+psh-fc__empty                               1
+psh-cs__empty (+Title)                      1
+--------------------------------------------------
+JUMLA                                       9 implementations tofauti
+
+HAZIPO KABISA:
+  - Spaces search (matokeo 0) -> kadi tupu, hakuna ujumbe
+  - Home search -> hakuna utafutaji unaofanya kazi
+
+Vipengele vya pamoja vinavyopendekezwa:
+  <EmptyState icon title body action />

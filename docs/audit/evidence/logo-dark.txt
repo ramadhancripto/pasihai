@@ -1,0 +1,17 @@
+LOGO DARK MODE — nembo inavunjika
+=================================
+
+Nembo: src/assets/logo/pasihai-full.png (PNG iliyochomwa rangi)
+Rangi ya nembo: #1f7a3f (kijani kizito)
+Counters (sehemu za ndani ya herufi a, o, p, q): NYEUPE (#ffffff) — sehemu ya PNG
+
+Kwenye dark mode (#10141a bg):
+  - Nembo yenyewe: kijani kizito -> haionekani vizuri (contrast ~2.5:1)
+  - Counters nyeupe: zinaonekana kama madoadoa meupe yanayong'aa
+
+Picha: docs/audit/evidence/logo-dark-crop.png (imesawazishwa 2x)
+
+Suluhisho:
+  - SVG yenye fill="currentColor"
+  - au toa pasihai-full-dark.png yenye counters za rangi ya giza
+  - au weka nembo kwenye kontena jeupe kwenye dark mode (haipendekezwi)

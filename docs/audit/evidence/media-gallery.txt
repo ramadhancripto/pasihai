@@ -1,0 +1,27 @@
+MEDIA GALLERY — msimbo usiotumika
+=================================
+
+MediaGallery.jsx (134 mistari) inasaidia:
+  media 1 -> frame moja
+  media 2 -> grid duo
+  media 3 -> grid trio
+  media 4 -> grid quad
+  media 5+ -> carousel yenye dots
+
+LAKINI: `item.mediaItems` HAITOKANI POPOTE.
+  grep -rn "mediaItems" src preview  -> matokeo 4, yote ni ya KUSOMA:
+    src/utils/mediaLayout.js   (mediaItemsOf)
+    src/components/feed/bodies.jsx:127
+    src/components/feed/MediaGallery.jsx:50
+
+SCHEMA:
+  supabase/migrations/003_posts.sql:22
+    media_url TEXT CHECK (...)      <-- URL MOJA, si safu
+    media_meta JSONB DEFAULT '{}'   <-- hakuna orodha ya media nyingi
+
+  Hakuna jedwali la post_media / post_images kwenye migrations zote 49.
+
+HITIMISHO:
+  Msimbo wa gallery (duo/trio/quad/carousel) haujawahi kutekelezwa.
+  Screenshots zinaonyesha uwezo ambao backend haitoi.
+  Designer asibuni kwa multi-image hadi uamuzi wa backend ufanyike.

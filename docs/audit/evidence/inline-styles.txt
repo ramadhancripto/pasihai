@@ -1,0 +1,17 @@
+INLINE STYLES — rangi zilizoandikwa kwenye JSX
+==============================================
+
+src/App.jsx (offline banner), mistari ~593-611:
+
+  style={{
+    background: '#FEF3C7',
+    color: '#92400E',
+    borderBottom: '1px solid #F59E0B',
+    ...
+  }}
+
+  - hex 3 zilizoandikwa moja kwa moja
+  - haifuati theme: kwenye dark mode bado ni njano/beige
+  - haipiti token layer yoyote
+
+Rangi hizi haziwezi kubadilishwa kwa kubadilisha tokens.css.

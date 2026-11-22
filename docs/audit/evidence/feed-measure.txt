@@ -1,0 +1,26 @@
+FEED MEASURE — ukubwa halisi wa kila aina ya chapisho
+====================================================
+
+Kipimo: 390x844 (viewport 844px)
+
+kind          mwandishi        card      media        share
+-------------------------------------------------------------
+poll          Hassan Ally      378px      --            45%
+image         Juma Mwakyusa    510px   291x388         60%
+text          Amina Said       233px      --            28%
+reel          Juma Mwakyusa    758px   485x388         90%
+liveActivity  Juma Mwakyusa    377px      --            45%
+text          Sara Kimaro      233px      --            28%
+announcement  Pasihai Updates  503px      --            60%
+video         Tech Sasa        427px   218x388         51%
+reel          Neema Beats      784px   485x388         93%
+reel          Sara Kimaro      758px   485x388         90%
+reel          Fatma Nuru       758px   485x388         90%
+-------------------------------------------------------------
+
+Reels 4 mfululizo = 3,058px = skrini 3.6 bila maudhui yanayosomeka.
+
+MEDIA PLACEHOLDER: chapisho la picha lina placeholder 291x388 (ar 4/3)
+yenye glyph pekee — nafasi tupu 60% ya skrini.
+
+Reels zote zinaonyesha blok nyeusi yenye play button + "6.1K" + "0:15".

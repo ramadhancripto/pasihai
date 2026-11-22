@@ -1,0 +1,21 @@
+CHAT THREAD — banner na send button
+===================================
+
+1. BANNER YA RELAY INASHINDANA
+   .psh-chat__banner (24px height, position: relative)
+   rect: y=69, h=24, w=366
+
+   Inapishana na .psh-msg--them ya kwanza kwa 24px (oy=24).
+   Ujumbe wa kwanza (poll ya "Biriani ya Kuku") unafichwa nusu.
+
+2. SEND BUTTON (disabled)
+   bg: rgb(15,122,97)   <-- kijani kizito, kinaonekana hai
+   color: rgb(255,255,255)
+   size: 46x46
+   disabled: true
+
+   Kitufe cha disabled kinatumia rangi sawa na enabled.
+   Mtumiaji anabofya, hakuna kinachotokea.
+
+3. RELAY PILL ya juu (Chat inbox)
+   46px kitufe cha icon bila label, juu-kushoto.
