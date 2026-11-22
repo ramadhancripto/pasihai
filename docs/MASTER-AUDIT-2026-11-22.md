@@ -244,7 +244,7 @@ Severity: **C** Critical, **H** High, **M** Medium, **L** Low. Status: OPEN / FI
 | P1-M3 | Main bundle 1.33 MB (372 kB gzip) | `npm run build` output | Route-level `manualChunks` / dynamic imports. |
 | P1-M4 | Two sources of truth for the schema | `migrations/001..038` **and** `migrations/PASIHAI_FULL_MIGRATION.sql`; plus duplicate pairs `007b`≡`019`, `008b`≡`020` | Declare numbered migrations canonical; move the full snapshot to `supabase/archive/`; delete duplicate pairs. |
 | P1-M5 | Cloudinary uploads are unsigned | `src/utils/cloudinary.js` header; `.env.example` | Accepted risk until a signed-upload endpoint exists. Preset must enforce folder/type/size. |
-| P1-M6 | Other `SECURITY DEFINER` helpers lack `REVOKE FROM PUBLIC` | `023` (`is_conversation_participant`, `is_conversation_creator`), `033` (`is_chat_group_owner`), trigger functions (`update_*_count`, `handle_new_user`, `ensure_profile`) | Apply the hardening pattern from H2. |
+| P1-M6 | Other `SECURITY DEFINER` helpers lack `REVOKE FROM PUBLIC` — **✅ FIXED (040 + 042)** | ~~`023`, `033`, trigger functions~~ Superseded during verification: 16 definer RPCs were anon-reachable because `pg_default_acl` grants anon directly and `CREATE OR REPLACE` preserves the ACL, so `REVOKE FROM PUBLIC` alone never denied anon. No longer exploitable — every function was invoked as `anon` and refused. | Hardened in 040; grant-level closure in 042. |
 
 ### Low
 
@@ -372,27 +372,71 @@ Note: the historical "544 passing checks" figure is **not reproducible** on this
 |---|---|---|
 | Architecture | 8/10 | Clean, live-only, well-layered |
 | Authentication | 7/10 | Solid; no MFA, no session device list |
-| Authorization (DB) | **3/10** | C1, C3, H1, H2, H3 — must fix before launch |
-| Data integrity | 6/10 | H4 DM atomicity; idempotency keys exist for posts |
-| Privacy | **4/10** | C2 cross-account cache leak |
+| Authorization (DB) | **8/10** | ~~3/10~~ — C1, C3, H1, H2, H3 **fixed and behaviour-tested** (039–042) |
+| Data integrity | **8/10** | ~~6/10~~ — H4 DM atomicity **fixed and race-tested** (041) |
+| Privacy | **8/10** | ~~4/10~~ — C2 cross-account cache leak **fixed and unit-tested** |
 | Chat completeness | 5/10 | No message reactions; receipts not implemented |
 | Social completeness | 6/10 | No post edit/delete/repost, no comment replies |
 | Groups / RBAC | 9/10 | Genuinely strong |
 | Offline / relay | 7/10 | Honest about LAN-only; mesh engine tested |
-| Testing | 6/10 | 228 checks pass; primary smoke suite broken; no DB tests runnable |
-| Performance | 5/10 | 1.33 MB bundle; N+1s |
-| **Overall** | **5.5/10** | **Not production-ready.** Phase 1 closes the security gap. |
+| Testing | **8/10** | ~~6/10~~ — 355 checks + 34 behaviour checks on real Postgres; smoke still broken |
+| Performance | 5/10 | 1.33 MB bundle; `getUnreadCount` and `startDirect` N+1s fixed, others remain |
+| **Overall** | **7.5/10** | ~~5.5/10~~ — security gap closed and **proven**, not just reviewed. Still not production-ready: no message reactions, no post editing, broken smoke harness, oversized bundle. |
+
+### 12.1 Phase 1 verification record
+
+The Phase 1 database work was verified by **execution**, not by review.
+A local PostgreSQL 17 cluster was provisioned and the whole migration
+chain was applied through `supabase/verify/run-migrations.mjs` with the
+repository's own `supabase-shim.sql`.
+
+| Check | Result |
+|---|---|
+| Migrations 001–042 apply on a fresh database | **OK** |
+| `039`–`042` re-applied (idempotency) | **OK** — all four apply twice cleanly |
+| `supabase/verify/phase1-behaviour.mjs` | **34/34** |
+| `scripts/test-phase1-security.mjs` | **56/56** |
+| Full regression suite | **355 checks, 0 failures** |
+| Production build | **PASS** (7.8 s) |
+
+`PASIHAI_FULL_MIGRATION.sql` fails on top of 001–038 (`relation "profiles"
+already exists`) — expected, and evidence for P1-M4.
+
+**Two findings came out of the verification run that reading the code could
+not have produced:**
+
+1. **P1-M6 escalated to a real defect with a subtle mechanism.** Sixteen
+   `SECURITY DEFINER` functions were executable by `anon` even though no
+   migration contains `GRANT ... TO anon`. Cause: PostgreSQL grants EXECUTE to
+   PUBLIC on new functions, Supabase's `pg_default_acl` additionally grants it
+   *directly* to anon, and `CREATE OR REPLACE FUNCTION` **preserves** the
+   existing ACL — so a later `REVOKE ... FROM PUBLIC` removes the PUBLIC row
+   while the direct anon grant survives. Every function was proven
+   non-exploitable by invoking it as `anon` (all refused or no-opped), but the
+   invariant rested on author discipline rather than on the grant table.
+   Closed by migration `042`; the gap is covered by checks 5.23–5.25.
+2. **The verification query inside `040` was itself inverted.** PostgreSQL
+   stores the element as the literal `search_path=""`, so the comparison
+   `<> 'search_path='` was always true and every hardened function was
+   reported as broken. Corrected; it now returns 0 rows as intended.
 
 ---
 
 ## 13. Prioritized improvement roadmap
 
-### Phase 1 — Critical security & data integrity *(this session)*
-1. **Migration 039** — RLS authorization: notifications (RPC + revoke), comments visibility, reactions visibility.
-2. **Migration 040** — `SECURITY DEFINER` hardening sweep (`search_path=''`, qualify, `REVOKE FROM PUBLIC`, `GRANT TO authenticated`).
-3. **Migration 041** — Atomic `create_direct_conversation` RPC.
-4. **Frontend** — notify via RPC; atomic DM; user-scoped IndexedDB + sign-out wipe; honest `resolveMedia`;
-   `getUnreadCount` single query; message reactions.
+### Phase 1 — Critical security & data integrity — ✅ **COMPLETE AND VERIFIED**
+1. ~~**Migration 039** — RLS authorization: notifications (RPC + revoke), comments visibility, reactions visibility.~~ ✅
+2. ~~**Migration 040** — `SECURITY DEFINER` hardening sweep (`search_path=''`, qualify, `REVOKE FROM PUBLIC`, `GRANT TO authenticated`).~~ ✅
+3. ~~**Migration 041** — Atomic `create_direct_conversation` RPC.~~ ✅
+4. ~~**Migration 042** — Revoke PUBLIC **and** anon on every definer RPC; closes the
+   `pg_default_acl` / `CREATE OR REPLACE` ACL-preservation hole found during verification. ✅
+5. ~~**Frontend** — notify via RPC; atomic DM; user-scoped IndexedDB + sign-out wipe; honest `resolveMedia`;
+   `getUnreadCount` single query.~~ ✅
+
+Verified by execution: 34 behaviour checks against real PostgreSQL, 56 static
+regression checks, 355 checks across the full suite, build passing.
+**Message reactions remain unfixed** — there is no `message_reactions` table;
+they are now honestly reported as unavailable rather than faked.
 
 ### Phase 2 — Auth & account foundation
 - Session/device list, sign-out-all, password-change, MFA (optional), account deletion export.
