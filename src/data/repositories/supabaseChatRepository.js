@@ -1307,8 +1307,119 @@ export const supabaseChatRepository = {
   },
 
   /* ── WRITE: Attach media ──────────────────────────────────── */
-  async attachMedia(convId) {
-    return { convId }
+  /* ── WRITE: Attach media to a conversation (Phase 4) ──────────
+     Previously `async attachMedia(convId) { return { convId } }` — it
+     returned a success-shaped object and uploaded nothing. There was also
+     no chat storage bucket, so nothing could have been uploaded.
+
+     Real flow: validate -> upload to <conversation_id>/<uuid>.<ext> ->
+     insert a chat_messages row of the right media_type -> return the
+     message. Validation happens BEFORE the upload so an oversized or
+     unapproved file never reaches the network.
+
+     Signed URLs: the bucket is private, so a stored path is not a usable
+     URL. resolveMediaUrl() turns a path into a short-lived signed URL.
+     ───────────────────────────────────────────────────────────── */
+  async attachMedia(convId, media = {}) {
+    const file = media.file || null
+    if (!convId) throw new Error('Mazungumzo hayajachaguliwa.')
+    if (!file) throw new Error('Chagua faili la kushirikisha.')
+    if (!isSupabaseLive || !supabase) {
+      throw new Error('Supabase haijaunganishwa — faili halikutumwa.')
+    }
+
+    const { validateChatMediaFile, CHAT_MEDIA_BUCKET } = await import('../../utils/chatMedia.js')
+    const details = validateChatMediaFile(file)
+
+    const { user } = await requireUser('Kutuma faili')
+
+    // Participant check first: an upload from a non-participant would be
+    // rejected by the storage policy anyway, but the error would be
+    // opaque and would happen after the bytes were sent.
+    const { data: participation, error: pErr } = await supabase
+      .from('chat_participants')
+      .select('user_id')
+      .eq('conversation_id', convId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (pErr) throw new Error(`Ruhusa ya mazungumzo haijathibitishwa: ${pErr.message}`)
+    if (!participation) throw new Error('Huna ruhusa ya kutuma kwenye mazungumzo haya.')
+
+    const ext = details.extension
+    const path = `${convId}/${crypto.randomUUID()}.${ext}`
+
+    const { error: upErr } = await supabase.storage
+      .from(CHAT_MEDIA_BUCKET)
+      .upload(path, file, { contentType: details.mimeType, upsert: false })
+
+    if (upErr) {
+      throw new Error(`Faili halikupakiwa: ${upErr.message}`)
+    }
+
+    const { data: message, error } = await supabase
+      .from('chat_messages')
+      .insert({
+        conversation_id: convId,
+        sender_id: user.id,
+        text: media.text ? String(media.text).trim() : null,
+        media_url: path,
+        media_type: details.mediaType,
+        reply_to_id: media.replyToId || null,
+      })
+      .select('id, text, sender_id, media_url, media_type, reply_to_id, created_at')
+      .single()
+
+    if (error) {
+      // The bytes are already uploaded; remove them so a failed insert does
+      // not leave orphaned objects costing storage.
+      try {
+        await supabase.storage.from(CHAT_MEDIA_BUCKET).remove([path])
+      } catch {
+        console.warn('[chatRepo:attachMedia] Orphan cleanup failed for', path)
+      }
+      throw new Error(`Ujumbe haukuhifadhiwa: ${error.message}`)
+    }
+
+    const signedUrl = await this.resolveMediaUrl(message.media_url)
+    return {
+      ...toUiMessage(message, user.id),
+      mediaUrl: signedUrl,
+      mediaPath: message.media_url,
+    }
+  },
+
+  /* ── READ: turn a private-bucket path into a usable URL ─────── */
+  async resolveMediaUrl(path, expiresIn = 3600) {
+    if (!path) return null
+    if (!isSupabaseLive || !supabase) return null
+    // Already an absolute URL (legacy rows / relay payloads) — leave it.
+    if (/^https?:\/\//.test(path)) return path
+    const { CHAT_MEDIA_BUCKET } = await import('../../utils/chatMedia.js')
+    const { data, error } = await supabase.storage
+      .from(CHAT_MEDIA_BUCKET)
+      .createSignedUrl(path, expiresIn)
+    if (error) {
+      // A missing or forbidden object must look missing, not like a broken
+      // image with an empty src.
+      console.warn('[chatRepo:resolveMediaUrl]', error.message)
+      return null
+    }
+    return data?.signedUrl || null
+  },
+
+  /* ── READ: attach signed URLs to a whole thread ────────────────
+     One storage call per media message, not per message; text-only
+     messages cost nothing. Bounded by the 50-message page size.
+     ───────────────────────────────────────────────────────────── */
+  async withResolvedMedia(messages) {
+    if (!Array.isArray(messages) || messages.length === 0) return messages || []
+    return Promise.all(
+      messages.map(async (m) => {
+        if (!m.mediaUrl) return m
+        const signed = await this.resolveMediaUrl(m.mediaUrl)
+        return { ...m, mediaUrl: signed }
+      }),
+    )
   },
 
   /* ── READ: Lookup phone number ────────────────────────────── */

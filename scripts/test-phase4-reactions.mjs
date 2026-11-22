@@ -125,6 +125,52 @@ check('3c.7 sendTyping reports false instead of pretending when no channel',
 check('3c.8 typing state is never persisted',
   !/chat_messages|chat_participants/.test(subTyping) && !/insert|upsert/.test(sendTyping))
 
+console.log('\n═══ 3d. Chat attachments ═══\n')
+
+const attach = methodBody('attachMedia')
+const resolveUrl = methodBody('resolveMediaUrl')
+const mig046 = read('supabase/migrations/046_chat_media_storage.sql')
+const chatMedia = read('src/utils/chatMedia.js')
+
+check('3d.1 attachMedia is no longer a fake success',
+  !/^\s*async attachMedia\(convId\) \{\s*return \{ convId \}/.test(repoCode),
+  'still returns { convId }')
+check('3d.2 it validates BEFORE uploading',
+  attach.indexOf('validateChatMediaFile') < attach.indexOf('.upload('))
+check('3d.3 it checks participation before spending bandwidth',
+  attach.indexOf('chat_participants') < attach.indexOf('.upload('))
+check('3d.4 it uploads to the chat bucket', /CHAT_MEDIA_BUCKET/.test(attach))
+check('3d.5 it inserts a chat_messages row',
+  /from\('chat_messages'\)/.test(attach) && /\.insert\(/.test(attach))
+check('3d.6 it cleans up orphaned bytes when the insert fails',
+  /remove\(\[path\]\)/.test(attach))
+check('3d.7 it returns a usable signed URL, not a bare path',
+  /resolveMediaUrl\(message\.media_url\)/.test(attach))
+check('3d.8 resolveMediaUrl signs private paths',
+  /createSignedUrl/.test(resolveUrl))
+check('3d.9 resolveMediaUrl passes absolute URLs through',
+  /\^https\?:/.test(resolveUrl))
+check('3d.10 a forbidden object resolves to null, not a broken URL',
+  /return null/.test(resolveUrl))
+
+check('3d.11 the validator rejects an unknown MIME type', /haikubaliki/.test(chatMedia))
+check('3d.12 the validator caps at the bucket limit',
+  /MAX_CHAT_MEDIA_BYTES = 52428800/.test(chatMedia))
+check('3d.13 mediaType values satisfy the CHECK constraint',
+  /'image'/.test(chatMedia) && /'video'/.test(chatMedia) &&
+  /'audio'/.test(chatMedia) && /'file'/.test(chatMedia))
+check('3d.14 it is not an empty stub', chatMedia.length > 1500)
+
+check('3d.15 bucket is created private', /FALSE,\s*\n?\s*52428800/.test(mig046))
+check('3d.16 bucket has a MIME allowlist', /allowed_mime_types/.test(mig046))
+check('3d.17 storage INSERT requires active participation',
+  /chat_media_insert_participant[\s\S]{0,300}chat_group_is_active/.test(mig046))
+check('3d.18 storage SELECT requires active participation',
+  /chat_media_select_participant[\s\S]{0,300}chat_group_is_active/.test(mig046))
+check('3d.19 no storage policy is unscoped for the bucket',
+  !/chat_media_(insert|select)_participant[\s\S]{0,120}USING \(true\)/.test(mig046))
+check('3d.20 rollback documented', /Rollback:/.test(mig046))
+
 console.log('\n═══ 4. Migration 045 shape ═══\n')
 
 check('4.1 table created', /CREATE TABLE IF NOT EXISTS public\.message_reactions/.test(mig))
@@ -156,6 +202,8 @@ console.log('\n═══ 5. Service surface ═══\n')
 check('5.1 chatService.reactToMessage forwards to the repository',
   /reactToMessage\(convId, msgId, reaction = 'heart'\)/.test(chatSvc) &&
   /chatRepository\.reactToMessage/.test(chatSvc))
+check('5.0 chatService.attachMedia forwards media through',
+  /attachMedia\(convId, media = \{\}\)/.test(chatSvc))
 for (const m of ['markThreadRead', 'listReadState', 'subscribeTyping', 'sendTyping']) {
   check(`5.x chatService exposes ${m}`, new RegExp(`\\b${m}\\(`).test(chatSvc))
 }
