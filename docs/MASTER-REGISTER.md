@@ -110,7 +110,7 @@ RLS is enabled **and forced**; `authenticated` holds SELECT/INSERT only.
 | Phase | Scope | Status |
 |---|---|---|
 | 3 | Post edit/delete/repost; comment replies/edit/delete | **DONE (repo)** — `updatePost`, `deletePost` (soft), `repost`, `updateComment`, `deleteComment` (soft) in the existing content repository; `addComment` now writes `parent_id`. Found and fixed a blocking defect (§4a). UI wiring for edit/delete still OPEN |
-| 4 | Message reactions, read receipts, typing indicators | **PARTIAL** — message reactions **DONE and tested** (§4b): real table, real repository, 11 DB behaviours verified. Read receipts, typing indicators, attachment validation, realtime consistency and reliable delivery remain OPEN |
+| 4 | Message reactions, read receipts, typing indicators | **PARTIAL** — reactions, read receipts and typing indicators **DONE and tested** (§4b). Remaining OPEN: attachment validation, realtime consistency across reconnects, reliable delivery guarantees |
 | 5 | Discover, spaces, moderation queue, private-account follow approvals | OPEN |
 | 6 | Business features | OPEN |
 | 7 | Offline queue, sync conflicts, LAN relay (BLE/Wi-Fi Direct are **not** implemented and must not be reported as working) | PARTIAL |
@@ -161,7 +161,18 @@ Phase 4 replaced both halves: migration `045` (table + four owner- and
 participant-scoped policies) and a real repository implementation with
 toggle semantics. `test-phase4-reactions.mjs` fails if the stub ever returns.
 
-Read receipts and typing indicators are still genuinely absent and stay OPEN.
+**Read receipts** were half-present: `last_read_at` was read for unread
+counts but only `markAllRead()` wrote it, so opening one thread never cleared
+its badge. `markThreadRead` / `listReadState` close that gap; the existing
+`participants_update_own` policy already permitted exactly this write.
+
+**Typing indicators** had no implementation of any kind. They use Supabase
+Realtime broadcast, not a table — persisting "is typing" would leave stale
+rows after every dropped connection. The code states its own limit: it is
+best-effort, not queued, and a stale indicator would be a lie.
+
+Still genuinely absent and OPEN: attachment validation, realtime consistency
+across reconnects, and delivery guarantees.
 
 ---
 
@@ -196,7 +207,7 @@ All commands run in this session on PostgreSQL-free code paths unless stated.
 |---|---|
 | `npm run smoke` | **546/546** — first reproducible green run |
 | `npm run build` | **PASS** (7.1 s) |
-| 19 `test:*` suites | **466 checks, 0 failures** |
+| 19 `test:*` suites | **487 checks, 0 failures** |
 | `supabase/verify/phase1-behaviour.mjs` | **34/34** — real PostgreSQL 17 + shim (recorded in Session 2; the local cluster does not persist between sessions) |
 | `supabase/verify/run-migrations.mjs` | 001–042 apply on a fresh DB; 039–042 idempotent |
 
@@ -247,3 +258,4 @@ real roles via `SET ROLE authenticated` with JWT claims.
 | `31ba37f` | Phase 3 — post & comment writes, `parent_id`, migration 044 |
 | `f41b182` | Register: Phase 2 and Phase 3 recorded, plus §3a and §4a |
 | `37a9ad3` | Phase 4 — real message reactions, migration 045 |
+| `95b20e5` | Phase 4 — read receipts + typing indicators |
