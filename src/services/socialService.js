@@ -18,19 +18,28 @@ async function requireUser(context) {
 
 /**
  * Tengeneza notification kwa target user.
- * Inatumia moja kwa moja Supabase — haihitaji service nyingine.
+ *
+ * SECURITY (audit P1-C1): the `notifications` table is no longer directly
+ * writable by API roles. All writes go through the `notify_user()` RPC, which
+ *   - derives actor_id from auth.uid() (a caller can no longer forge an actor),
+ *   - refuses self-notification,
+ *   - refuses targets that blocked the caller (and vice versa),
+ *   - whitelists the notification type and rate-limits to 40/hour per actor.
+ *
+ * The `actorId` argument is kept for call-site compatibility but is NOT sent:
+ * the server decides who the actor is.
  */
 async function createNotification(targetUserId, type, actorId, postId, title, body) {
   if (!targetUserId || !type || !title) return
   try {
-    await supabase.from('notifications').insert({
-      user_id: targetUserId,
-      type,
-      actor_id: actorId,
-      post_id: postId || null,
-      title,
-      body: body || null,
+    const { error } = await supabase.rpc('notify_user', {
+      p_target_user: targetUserId,
+      p_type: type,
+      p_title: title,
+      p_body: body || null,
+      p_post_id: postId || null,
     })
+    if (error) throw error
   } catch (err) {
     // Notification failure haiwezi kuzuia social action
     console.warn('[socialService] Notification imeshindikana:', err.message)
@@ -154,11 +163,14 @@ export async function acceptFriendRequest(friendshipId, requesterId) {
     .eq('addressee_id', user.id)
   if (error) throw new Error(`Kubali kulishindikana: ${error.message}`)
 
-  // Notification kwa mtumaji wa ombi
+  // Notification kwa mtumaji wa ombi.
+  // NB: the notifications.type CHECK constraint allows 'friend_accept',
+  // NOT 'friend_accepted' — the old value violated the constraint and this
+  // notification never actually persisted. Corrected here.
   const actorName = await getActorName(user.id)
   await createNotification(
     requesterId,
-    'friend_accepted',
+    'friend_accept',
     user.id,
     null,
     `${actorName} amekubali ombi lako la urafiki`,

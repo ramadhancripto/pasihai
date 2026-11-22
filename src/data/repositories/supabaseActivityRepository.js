@@ -168,25 +168,29 @@ export const supabaseActivityRepository = {
   },
 
   /* ── WRITE: Create notification (system/internal use) ──── */
+  /*
+   * SECURITY (audit P1-C1): `notifications` is no longer directly writable by
+   * API roles. Route through the hardened `notify_user()` RPC, which derives
+   * actor_id from auth.uid(), rejects self-notification and blocked pairs,
+   * whitelists the type and rate-limits per actor.
+   *
+   * The `actorId` parameter is retained for signature compatibility but is not
+   * transmitted — the server decides the actor from the session.
+   */
   async createNotification(userId, type, actorId, postId, title, body) {
     if (!userId || !type || !title || !isSupabaseLive || !supabase) return null
 
     try {
-      const { data: notification, error } = await supabase
-        .from('notifications')
-        .insert({
-          user_id: userId,
-          type,
-          actor_id: actorId,
-          post_id: postId,
-          title,
-          body: body || null,
-        })
-        .select('id')
-        .single()
+      const { data, error } = await supabase.rpc('notify_user', {
+        p_target_user: userId,
+        p_type: type,
+        p_title: title,
+        p_body: body || null,
+        p_post_id: postId || null,
+      })
 
       if (error) throw error
-      return { id: notification.id }
+      return { id: data }
     } catch (err) {
       handleError(err, 'createNotification')
       return null
