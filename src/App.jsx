@@ -18,8 +18,14 @@ import Contacts from './pages/Contacts.jsx'
 import Gundua from './pages/Gundua.jsx'
 import Spaces from './pages/Spaces.jsx'
 import PlaceholderPage from './pages/PlaceholderPage.jsx'
-import StyleGuide from './pages/StyleGuide.jsx'
-import LocalRelayLab from './pages/LocalRelayLab.jsx'
+/*
+ * Developer / diagnostic surfaces, both lazy for the same reason: a normal
+ * user never opens them. StyleGuide is reachable only with ?guide=1 and
+ * LocalRelayLab only through its own route, so neither belongs in the
+ * bundle that renders the feed.
+ */
+const StyleGuide = lazy(() => import('./pages/StyleGuide.jsx'))
+const LocalRelayLab = lazy(() => import('./pages/LocalRelayLab.jsx'))
 import {
   NotificationsPanel,
   ProfilePanel,
@@ -562,7 +568,11 @@ export default function App() {
   useChromeHide(route !== 'chat' && !guide)
 
   if (guide) {
-    return <StyleGuide onHome={() => goGuide(false)} />
+    return (
+      <Suspense fallback={<div className="psh-route-loading" role="status" aria-live="polite">Inapakia…</div>}>
+        <StyleGuide onHome={() => goGuide(false)} />
+      </Suspense>
+    )
   }
 
   const activeNav = NAV_ITEMS.find((n) => n.id === route) ?? (route === 'studio' ? { label: 'Creator Studio' } : null)
@@ -712,7 +722,9 @@ export default function App() {
 
         {visitedRoutes.has('relay-lab') ? (
           <div className="psh-route" data-route="relay-lab" hidden={route !== 'relay-lab'}>
-            <LocalRelayLab />
+            <Suspense fallback={<div className="psh-route-loading" role="status" aria-live="polite">Inapakia…</div>}>
+              <LocalRelayLab />
+            </Suspense>
           </div>
         ) : null}
       </main>
