@@ -12,6 +12,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { authService } from '../services/authService.js'
 import { isSupabaseLive } from './supabaseClient.js'
+import { localDb } from '../utils/localDatabase.js'
 
 /* ── Create Context ───────────────────────────────────────── */
 const AuthContext = createContext({
@@ -71,6 +72,32 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // Keep the offline database scoped to the current identity.
+  //
+  // Runs for EVERY identity transition, including ones we did not initiate
+  // (token expiry, sign-out in another tab, password recovery). On transition
+  // to signed-out we also wipe the departed user's cache so it cannot leak.
+  useEffect(() => {
+    let cancelled = false
+    const nextUserId = user?.id || null
+
+    async function syncScope() {
+      try {
+        if (!nextUserId) {
+          await localDb.clearCurrentUserData()
+          if (!cancelled) await localDb.setUser(null)
+          return
+        }
+        if (!cancelled) await localDb.setUser(nextUserId)
+      } catch (err) {
+        console.warn('[AuthContext] Local DB scope sync failed:', err?.message)
+      }
+    }
+
+    syncScope()
+    return () => { cancelled = true }
+  }, [user?.id])
+
   // Sign in
   const signIn = useCallback(async (email, password) => {
     const result = await authService.signIn(email, password)
@@ -94,10 +121,20 @@ export function AuthProvider({ children }) {
   }, [])
 
   // Sign out
+  //
+  // SECURITY (audit P1-C2): wipe the departing user's offline database before
+  // the session is dropped. Otherwise the next account on a shared device
+  // inherits this user's cached posts, messages and unsent outbox items.
   const signOut = useCallback(async () => {
     const result = await authService.signOut()
     if (result.error) {
       return { success: false, error: result.error }
+    }
+    try {
+      await localDb.clearCurrentUserData()
+      await localDb.setUser(null)
+    } catch (err) {
+      console.warn('[AuthContext] Local cache cleanup failed:', err?.message)
     }
     // Clear local state
     setUser(null)

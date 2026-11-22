@@ -19,8 +19,38 @@
 //   const posts = await localDb.posts.getAll()
 // ══════════════════════════════════════════════════════════════
 
-const DB_NAME = 'pasihai'
+/* ══════════════════════════════════════════════════════════════
+ * USER SCOPING (audit P1-C2 — CRITICAL)
+ *
+ * Before: every account on a device shared ONE IndexedDB database named
+ * `pasihai`. Nothing was ever cleared on sign-out. On a shared phone or
+ * browser profile, user B could read user A's cached posts, messages,
+ * profiles and unsent outbox items simply by logging in.
+ *
+ * Now: the database name is derived from the signed-in user id —
+ *   `pasihai:<userId>`  → one isolated database per account
+ *   `pasihai:device`    → signed-out / pre-auth scope (no user data)
+ *
+ * `localDb.setUser(userId)` is called by AuthContext whenever the session
+ * identity changes; it switches the active database and closes the previous
+ * one. `localDb.clearCurrentUserData()` wipes the departed user's cache on
+ * sign-out so nothing survives on a shared device.
+ *
+ * The legacy unscoped database (`pasihai`) is deleted the first time a user
+ * scope is established: its contents cannot be attributed to any account and
+ * keeping it would preserve exactly the cross-account leak this fixes.
+ * Everything in it is a cache of server data, so nothing authoritative is lost.
+ * ══════════════════════════════════════════════════════════════ */
+
+const DB_NAME_PREFIX = 'pasihai'
+const LEGACY_DB_NAME = 'pasihai'
 const DB_VERSION = 4 // v4: distribution manifests, chunks, transfer jobs
+
+let userScope = null // null → device scope (signed out)
+
+function dbNameFor(scope) {
+  return scope ? `${DB_NAME_PREFIX}:${scope}` : `${DB_NAME_PREFIX}:device`
+}
 
 /* ── Database instance ─────────────────────────────────────── */
 let db = null
@@ -104,6 +134,27 @@ const SCHEMA = {
   },
 }
 
+/**
+ * Futa database kwa jina, bila kosa ikiwa haipo.
+ * @param {string} name
+ * @returns {Promise<void>}
+ */
+function deleteDatabaseIfExists(name) {
+  if (typeof indexedDB === 'undefined') return Promise.resolve()
+  return new Promise((resolve) => {
+    let request
+    try {
+      request = indexedDB.deleteDatabase(name)
+    } catch {
+      resolve()
+      return
+    }
+    request.onsuccess = () => resolve()
+    request.onerror = () => resolve() // hakuna kitu cha kufanya — si data ya maana
+    request.onblocked = () => resolve()
+  })
+}
+
 /* ── Database wrapper ──────────────────────────────────────── */
 export const localDb = {
   /**
@@ -118,7 +169,7 @@ export const localDb = {
     }
     
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION)
+      const request = indexedDB.open(dbNameFor(userScope), DB_VERSION)
       
       request.onerror = () => {
         console.error('[LocalDB] Imeshindwa kufungua database:', request.error)
@@ -187,10 +238,61 @@ export const localDb = {
     this.close()
     
     return new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(DB_NAME)
+      const request = indexedDB.deleteDatabase(dbNameFor(userScope))
       request.onerror = () => reject(request.error)
       request.onsuccess = () => resolve()
     })
+  },
+
+  /* ── User scoping ────────────────────────────────────────── */
+
+  /**
+   * Badilisha scope ya database kwenda ya mtumiaji aliyepo.
+   * Huitwa na AuthContext kila session inapobadilika.
+   * @param {string|null} userId
+   * @returns {Promise<void>}
+   */
+  async setUser(userId) {
+    const next = userId || null
+    if (next === userScope) {
+      if (!isOpen && typeof indexedDB !== 'undefined') await this.open()
+      return
+    }
+
+    // Funga database ya mtumiaji aliyetoka kabla ya kubadilisha scope.
+    this.close()
+    userScope = next
+
+    if (typeof indexedDB === 'undefined') return
+
+    // Ondoa database ya zamani isiyokuwa na scope ya mtumiaji. Data yake ni
+    // cache ya server tu na haiwezi kuhusishwa na akaunti yoyote — kuiacha
+    // ndio chanzo hasa cha uvujaji kati ya akaunti.
+    await deleteDatabaseIfExists(LEGACY_DB_NAME)
+
+    await this.open()
+  },
+
+  /**
+   * Scope ya sasa ya database ('<userId>' au null kwa kifaa).
+   */
+  getScope() {
+    return userScope
+  },
+
+  /**
+   * Futa data YOTE ya mtumiaji aliyetoka (sign-out).
+   * Huitwa kabla ya kubadilisha scope kwenda `device`.
+   * @returns {Promise<void>}
+   */
+  async clearCurrentUserData() {
+    if (!userScope) return
+    try {
+      this.close()
+      await deleteDatabaseIfExists(dbNameFor(userScope))
+    } catch (err) {
+      console.warn('[LocalDB] Kushindwa kufuta cache ya mtumiaji:', err?.message)
+    }
   },
   
   /**
@@ -200,8 +302,9 @@ export const localDb = {
   getInfo() {
     return {
       isOpen,
-      name: DB_NAME,
+      name: dbNameFor(userScope),
       version: DB_VERSION,
+      scope: userScope,
     }
   },
   
