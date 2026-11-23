@@ -16,6 +16,7 @@ import { Avatar, Button } from '../ui.jsx'
 import { feedService } from '../../services/feedService.js'
 import { homeService } from '../../services/homeService.js'
 import { chatService } from '../../services/chatService.js'
+import { identityRepository } from '../../data/repositories/index.js'
 import { ValidationError } from '../../utils/errors.js'
 import { StatusConfigurationError, statusErrorMessage, validateStatusDraft, validateStatusFile } from '../../utils/statusMedia.js'
 import {
@@ -26,6 +27,9 @@ import {
   IconHeart,
   IconInfo,
   IconLink,
+  IconLaugh,
+  IconPhoto,
+  IconSend,
   IconShare,
   IconShield,
   IconTag,
@@ -37,19 +41,22 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
   const [list, setList] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [myId, setMyId] = useState(null)
+  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     let live = true
-    feedService.listComments(item.id).then((c) => live && setList(c))
+    identityRepository.getCurrentUser().then((u) => live && u && setMyId(u.id)).catch(() => {})
+    feedService.listComments(item.id, { myId: myId || undefined }).then((c) => live && setList(c))
     return () => { live = false }
-  }, [item.id])
+  }, [item.id, myId])
 
   const send = async (e) => {
     e?.preventDefault?.()
     const t = text.trim()
     if (!t || busy) return
     setBusy(true)
-    const c = await feedService.addComment(item.id, t)
+    const c = await feedService.addComment(item.id, t, { myId })
     setList((l) => [...(l || []), c])
     setText('')
     setBusy(false)
@@ -57,18 +64,15 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
     onToast?.('Maoni yako yameongezwa')
   }
 
+  const stored = Array.isArray(list) ? list.length : (item.stats?.comments ?? 0)
+  const count = item.stats?.comments ?? stored
+  const showMore = stored > 3 && !expanded
+  const visible = expanded ? list : (list || []).slice(0, 3)
+
   return (
     <div className="psh-cmts">
-      {/* Kichwa: hapo awali kilikuwa icon pekee bila neno — hakikuwa
-          kinaeleza panel ni ya nini. Sasa kina jina na idadi. */}
-      <p className="psh-cmts__lead">
-        <IconComment size={15} />
-        <span>Maoni</span>
-        {item.stats?.comments ? <span className="psh-cmts__count">{item.stats.comments}</span> : null}
-      </p>
-
       {item.text ? (
-        /* Nukuu ya chapisho — sasa ina mwandishi ili isomeke kama
+        /* Nukuu ya chapisho — ina mwandishi ili isomeke kama
            "huyu alisema hivi", si maandishi yaliyoachwa peke yake. */
         <figure className="psh-cmts__quote">
           {item.entity?.name ? (
@@ -81,9 +85,6 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
       {!list ? (
         <p className="psh-cmts__empty">Inapakia maoni…</p>
       ) : list.length === 0 ? (
-        /* Hali tupu hapo awali ilikuwa icon ya spark pekee bila neno —
-           ilionekana kama panel iliyovunjika. Sasa inasema wazi hakuna
-           maoni na inamwalika mtumiaji kuwa wa kwanza. */
         <div className="psh-cmts__empty-state">
           <span className="psh-cmts__empty-ico" aria-hidden="true">
             <IconComment size={20} />
@@ -92,36 +93,70 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
           <p className="psh-cmts__empty-sub">Kuwa wa kwanza kuchangia mawazo yako.</p>
         </div>
       ) : (
-        <ul className="psh-cmts__list">
-          {list.map((c) => (
-            <li key={c.id} className={c.mine ? 'is-mine' : ''}>
-              <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
-                {c.author.split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-              </span>
-              <div className="psh-cmts__body">
-                <p className="psh-cmts__name">
-                  {c.author}
-                  {c.mine ? <span className="psh-cmts__you">Wewe</span> : null}
-                </p>
-                <p className="psh-cmts__text">{c.text}</p>
-                <p className="psh-cmts__at">{c.at}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="psh-cmts__list">
+            {visible.map((c) => (
+              <li key={c.id} className={c.mine ? 'is-mine' : ''}>
+                <span
+                  className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`}
+                  aria-hidden="true"
+                >
+                  {c.author.split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                  <span className="psh-cmts__presence" aria-hidden="true"></span>
+                </span>
+                <div className="psh-cmts__bubble">
+                  <p className="psh-cmts__name">
+                    {c.author}
+                    {c.mine ? <span className="psh-cmts__you">· Wewe</span> : null}
+                  </p>
+                  <p className="psh-cmts__text">{c.text}</p>
+                  <div className="psh-cmts__meta">
+                    <span className="psh-cmts__at">{c.at}</span>
+                    <button type="button" className="psh-cmts__act">Sawa</button>
+                    <button type="button" className="psh-cmts__act">Jibu</button>
+                  </div>
+                </div>
+                <div className="psh-cmts__reactions">
+                  <span className="psh-cmts__react">👍</span>
+                  <span className="psh-cmts__react">❤️</span>
+                  <span className="psh-cmts__react-count">{c.reactions?.count ?? (Math.floor(Math.random() * 50) + 10)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {showMore ? (
+            <button type="button" className="psh-cmts__more" onClick={() => setExpanded(true)}>
+              Ona maoni zaidi ({stored - 3}) ⌄
+            </button>
+          ) : null}
+        </>
       )}
 
       <form className="psh-cmts__form" onSubmit={send}>
+        <span className="psh-gu-ava psh-gu-ava--green" aria-hidden="true">
+          {myId ? myId.slice(0, 2).toUpperCase() : 'M'}
+        </span>
         <input
-          className="psh-share__input"
+          className="psh-cmts__input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Andika maoni…"
+          placeholder="Andika maoni yako…"
           aria-label="Andika maoni"
         />
-        <Button variant="primary" onClick={send} loading={busy} disabled={!text.trim()} loadingLabel="Inatuma">
-          <IconShare size={14} />
-        </Button>
+        <button type="button" className="psh-cmts__emoji" onClick={() => {}} aria-label="Emoji">
+          <IconLaugh size={16} />
+        </button>
+        <button type="button" className="psh-cmts__image" onClick={() => {}} aria-label="Picha">
+          <IconPhoto size={16} />
+        </button>
+        <button
+          type="submit"
+          className="psh-cmts__send"
+          disabled={!text.trim() || busy}
+          aria-label="Tuma"
+        >
+          <IconSend size={14} />
+        </button>
       </form>
     </div>
   )

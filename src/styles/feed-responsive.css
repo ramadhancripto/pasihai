@@ -131,20 +131,13 @@
 }
 .psh-col--home .psh-status__item,
 .psh-col--home .psh-status__btn {
-  flex: 0 0 72px;
-  width: 72px;
-  min-width: 72px;
+  flex: 0 0 auto;
+  width: 100px;
 }
 .psh-col--home .psh-status__btn {
-  gap: 4px;
-}
-.psh-col--home .psh-status__card {
-  width: 72px;
-  height: 92px;
-  border-radius: 13px;
+  gap: 5px;
 }
 .psh-col--home .psh-status__name {
-  max-width: 72px;
   font-size: var(--fs-12);
 }
 

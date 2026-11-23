@@ -72,6 +72,51 @@ function statusStorageError(error, context) {
   return parseSupabaseError(error, context)
 }
 
+/* ── Comment normaliser ───────────────────────────────────────
+ * Supabase inarudisha `author` kama object {id,name,handle,avatarTone} na
+ * `userId`/`createdAt`. Panel hushuhudia `author` (string), `tone`, `at`
+ * (relational time) na `mine`. Normaliser hii inalinganisha shape za live
+ * na legacy mock data.
+ *─────────────────────────────────────────────────────────────*/
+function normaliseComment(c, myId) {
+  const authorObj = c.author || {}
+  const authorName = typeof c.author === 'string'
+    ? c.author
+    : (authorObj.name || authorObj.display_name || c.username || '')
+  const tone = typeof c.author === 'string'
+    ? 'green'
+    : (authorObj.avatarTone || authorObj.avatar_tone || 'green')
+  return {
+    id: c.id,
+    text: c.text,
+    userId: c.userId || c.author_id || authorObj.id,
+    parentId: c.parentId ?? c.parent_id ?? null,
+    createdAt: c.createdAt || c.created_at || null,
+    author: authorName,
+    tone,
+    at: relativeTimeAgo(c.createdAt || c.created_at),
+    mine: myId ? String(c.userId || c.author_id || authorObj.id || '') === String(myId) : false,
+  }
+}
+
+function relativeTimeAgo(iso) {
+  if (!iso) return ''
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    const now = new Date()
+    const minutes = Math.floor((now - d) / 60000)
+    if (minutes < 1) return 'sasa'
+    if (minutes < 60) return `${minutes}m`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours}h`
+    const days = Math.floor(hours / 24)
+    return `${days}j`
+  } catch {
+    return ''
+  }
+}
+
 function postStorageError(error, context) {
   if (error instanceof PASIHAIError) return error
   const message = typeof error?.message === 'string' ? error.message : String(error || '')
@@ -785,7 +830,7 @@ export const supabaseContentRepository = {
   },
 
   /* ── READ: List comments for a post ──────────────────────── */
-  async listComments(itemId) {
+  async listComments(itemId, { myId } = {}) {
     if (!isSupabaseLive || !supabase) {
       // Kama hakuna server, jaribu cache
       const cached = await contentCache.getComments(itemId)
@@ -809,19 +854,7 @@ export const supabaseContentRepository = {
 
       if (error) throw error
 
-      const comments = (data || []).map((c) => ({
-        id: c.id,
-        text: c.text,
-        userId: c.author_id,
-        parentId: c.parent_id,
-        createdAt: c.created_at,
-        author: c.author ? {
-          id: c.author.user_id,
-          name: c.author.display_name || c.author.username,
-          handle: `@${c.author.username}`,
-          avatarTone: c.author.avatar_tone || 'green',
-        } : null,
-      }))
+      const comments = (data || []).map((c) => normaliseComment(c, myId))
 
       // Hifadhi kwenye cache
       for (const comment of comments) {
@@ -932,7 +965,7 @@ export const supabaseContentRepository = {
       // Hifadhi kwenye cache
       await contentCache.cacheComment(result)
 
-      return result
+      return normaliseComment(result, user.id)
     } catch (err) {
       // Kama ni network error na sio syncMode, andika offline
       if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
