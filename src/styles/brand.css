@@ -221,28 +221,20 @@
 }
 
 /* ══════════════════════════════════════════════════════════════
-   NEMBO — SVG, inafuata theme
+   NEMBO — rangi MOJA kwa theme
    ══════════════════════════════════════════════════════════════
-   Alama ni SVG yenye `currentColor`, hivyo inachukua rangi ya muktadha
-   wake. Hakuna faili mbili, hakuna `filter`, hakuna madoadoa.
-   Kwenye dark mode kijani cha brand (#18a982) ni kizito dhidi ya
-   #10141a — tunaamua rangi kwa theme, si kwa kubadilisha picha.        */
-.psh-header__brand .psh-wordmark {
-  --wm-color: var(--c-green-700);
-}
+   Kanuni: alama na maandishi ya wordmark ni `currentColor` — kitu
+   KIMOJA. Awali brand.css ilikuwa inaweka rangi tofauti kwa alama
+   (#34e39b) na maandishi (--c-green) kwenye dark mode; matokeo ni
+   kijani mbili zinazoonekana kwenye nembo moja.
 
-:root[data-theme='dark'] .psh-wordmark,
-:root[data-theme='dark'] .psh-wordmark__mark {
-  color: var(--c-green);
-}
-:root[data-theme='dark'] .psh-wordmark__mark {
+   Sasa tunabadilisha `color` ya kontena pekee. Alama inafuata kwa
+   urithi.                                                               */
+:root[data-theme='dark'] .psh-wordmark {
   color: #34e39b;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .psh-wordmark {
-    color: var(--c-green);
-  }
-  :root:not([data-theme='light']) .psh-wordmark__mark {
     color: #34e39b;
   }
 }

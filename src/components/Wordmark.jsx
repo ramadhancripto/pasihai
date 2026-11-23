@@ -1,32 +1,43 @@
-// PASIHAI — Wordmark: alama ya "P" + jina "PasiHai"
+// ══════════════════════════════════════════════════════════════
+// PASIHAI — WORDMARK
 //
-// HADI 2026-11-22: wordmark ilikuwa PNG iliyochomwa rangi (900×291 px,
-// 138 KB) ikiwa na "counters" nyeupe zisizo na uwazi — kwenye dark mode
-// zilionekana kama madoadoa meuha. Pia ilikuwa na mawimbi na mtu
-// ndani ya herufi, ikifanya isisomeke kwa ukubwa mdogo.
+//   [P]asiHai        ← "P" ya alama NDIO herufi ya kwanza
 //
-// SASA: alama ni SVG (`Mark`) inayochukua `currentColor`, na jina ni
-// MAANDISHI ya font ya brand (Inter Tight 700). Faida:
-//   · inafuata theme (hakuna faili mbili, hakuna filter)
-//   · inasomeka kwa ukubwa wowote — 20px hadi 60px
-//   · ~1 KB badala ya 138 KB
-//   · jina linatafsiriwa/kunakiliwa kama maandishi
+// MUHIMU: awali nilikuwa nikiweka alama ("P") pamoja na neno KAMILI
+// "PasiHai" — matokeo yalikuwa "P PasiHai" (P mbili). Hilo lilikuwa
+// kosa la muundo, sio la mtindo.
 //
-// Nafasi: `gap` inalingana na urefu wa herufi (0.22em) ili "P" na "asiHai"
-// visikaribiane au kutengana kwa ukubwa tofauti.
+// Sasa: markup ni alama + "asiHai". Kwa msomaji wa skrini, `aria-label`
+// inasema "PasiHai" ili jina lisomeke mara moja, sio "P asiHai".
+//
+// NAFASI: `gap` ni negative kidogo. Herufi "P" ya alama ina upande
+// wake wa kulia tupu (bowl haigusi ncha), hivyo nafasi ya kawaida
+// ingeonekana kubwa. -0.06em inaunganisha herufi kama kwenye reference.
+//
+// RANGI: MOJA. Alama na maandishi vyote ni `currentColor` — hakuna
+// kijani cha pili. Hii ilikuwa kasoro ya awali (--c-green vs
+// --c-green-700 zikionekana pamoja).
+// ══════════════════════════════════════════════════════════════
 import Mark from './Mark.jsx'
 
-export default function Wordmark({ size = 30, className = '', showMark = true, label = 'PasiHai' }) {
+export default function Wordmark({
+  size = 30,
+  className = '',
+  showMark = true,
+  label = 'PasiHai',
+  title,
+}) {
+  // Neno linaonyeshwa bila "P" ya kwanza — alama ndiyo inaipa.
+  const rest = label.replace(/^P/i, '')
   return (
     <span
       className={`psh-wordmark ${className}`.trim()}
       style={{ '--wm-size': `${size}px` }}
+      role="img"
+      aria-label={title || label}
     >
-      {/* Alama: urefu unafuata `size` (canvas ya SVG). Upana unatokana na
-          viewBox (440:556 = 0.791). Bila kuipitisha hapa, SVG ilishikamana
-          na 24px ya default hata pale `--wm-size` ilipokuwa 120px. */}
-      {showMark ? <Mark size={size} className="psh-wordmark__mark" /> : null}
-      <span className="psh-wordmark__text">{label}</span>
+      {showMark ? <Mark size={size} className="psh-wordmark__mark" title="" /> : null}
+      <span className="psh-wordmark__text" aria-hidden="true">{rest}</span>
     </span>
   )
 }

@@ -16,8 +16,9 @@ export default function Mark({ size = 24, className = '', title = 'Pasihai', sty
       width={Math.round(size * 0.791)}
       height={size}
       style={{ flex: '0 0 auto', ...style }}
-      role="img"
-      aria-label={title}
+      role={title === '' ? undefined : 'img'}
+      aria-label={title || undefined}
+      aria-hidden={title === '' ? 'true' : undefined}
       focusable="false"
       style={style}
     >
