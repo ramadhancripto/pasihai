@@ -23,7 +23,6 @@ import { layoutFor } from '../../utils/mediaLayout.js'
 import {
   IconPersonAdd,
   IconFollow,
-  IconChat,
   IconCheck,
   IconGroup,
   IconConnect,
@@ -266,25 +265,37 @@ function SocialButtons({
     )
   }
 
-  /* Default: Person */
+  /* Default: Person
+     KITENDO KIMOJA tu kwenye kichwa cha chapisho.
+     TATIZO (2026-11-22): vitufe viwili ("Omba Urafiki" 108px +
+     "Ujumbe" 79px = 191px) havitoshi kando ya jina + pill kwenye
+     390px (nafasi iliyopo: 212px) — vilishuka mstari wa pili,
+     vichwa vikawa na mistari 3, na kadi zikaonekana "zimekaa
+     vibaya". Kwenye reference (FB/IG) kichwa cha chapisho hakina
+     vitufe kabisa; kinachofaa ni KITENDO KIMOJA cha msingi.
+     "Ujumbe" inabaki kupatikana kwenye wasifu na kwenye Chat —
+     haiondolewi kwenye bidhaa, inaondolewa kwenye kichwa hiki
+     chenye nafasi ndogo. */
   return (
     <div className="psh-feed-social psh-feed-social--inline">
       <button
         type="button"
         className={`psh-feed-social__btn psh-feed-social__btn--friend ${state.friendRequested ? 'is-active' : ''}`}
         disabled={!!busy}
+        aria-label={state.friendRequested ? 'Ombi limetumwa' : 'Omba Urafiki'}
         onClick={(e) => { e.stopPropagation(); act('friendRequested', onFriendRequest) }}
       >
-        {state.friendRequested ? <><IconCheck size={13} /> Ombi limetumwa</> : <><IconPersonAdd size={13} /> Omba Urafiki</>}
-      </button>
-      <button
-        type="button"
-        className="psh-feed-social__btn psh-feed-social__btn--msg"
-        disabled={!!busy}
-        aria-label="Ujumbe"
-        onClick={(e) => { e.stopPropagation(); onMessage?.() }}
-      >
-        <IconChat size={13} /> Ujumbe
+        {state.friendRequested ? (
+          <>
+            <IconCheck size={13} />
+            <span className="psh-feed-social__label">Limetumwa</span>
+          </>
+        ) : (
+          <>
+            <IconPersonAdd size={13} />
+            <span className="psh-feed-social__label">Omba Urafiki</span>
+          </>
+        )}
       </button>
     </div>
   )

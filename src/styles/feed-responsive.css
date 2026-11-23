@@ -92,14 +92,24 @@
   }
 }
 
-/* Desktop: mkondo pana — screen inatumika, si safu nyembamba katikati */
+/* Desktop: safu ya kusoma — sio upana wa skrini yote.
+   ──────────────────────────────────────────────────────────────
+   TATIZO (2026-11-22): upana wa 1080px ulifanya kadi kuwa 1032px
+   upana. Media haikuweza kujaza upana huo (vikomo vya urefu
+   vilisimama kwanza), hivyo kila chapisho kiliacha nafasi tupu
+   kubwa — na safu ya pili ya maandishi ilikuwa tupu kwa maelezo
+   ya mstari mmoja. Mtumiaji: "ziwe na uwiano mzuri na zikaa kwa
+   uzuri zaidi".
+   Sasa: safu ya kadi ni 720px (kawaida ya mitandao ya kijamii:
+   Twitter 600, Threads 640, Bluesky 600). Media inajaza safu
+   KAMILI, hakuna safu tupu, na kadi zote zinalingana. */
 @media (min-width: 1180px) {
   .psh-col--home {
-    max-width: 1080px;
+    max-width: 720px;
   }
   /* Header inafuata upana uleule ili brand na icons zisibaki katikati */
   .psh-header__inner {
-    max-width: 1080px;
+    max-width: 720px;
     padding-inline: var(--feed-gutter);
   }
 }
@@ -457,20 +467,27 @@ html[data-chrome='hidden'] .psh-htabs {
 }
 
 /* Grid: seli zinalingana, media inajaza seli (cover) */
+/* ── Grid ya gallery: uwiano unatoka kwa MEDIA, si kwa container ──
+   TATIZO (2026-11-22): container ilikuwa na `aspect-ratio` ya thamani
+   isiyo na uhusiano na picha, kisha seli zilipigwa `height: 100%`.
+   Gallery ya picha mbili 16:9 ikawa seli 333x377 (0.88:1) — picha
+   zikaonekana ndefu na tupu. Sasa seli ina uwiano wake halisi
+   (`--psh-ar` ya kila media) na container inajipanga yenyewe. */
 .psh-gallery--duo,
 .psh-gallery--trio,
 .psh-gallery--quad {
   display: grid;
   gap: 3px;
-  aspect-ratio: var(--psh-gallery-ar-w, 1.5) / 1;
 }
 .psh-gallery--duo,
 .psh-gallery--quad {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* Trio: seli ya kwanza inachukua safu mbili — safu zinalingana kwa
+   urefu ili picha ya kwanza isinyoshe gridi. */
 .psh-gallery--trio {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
 }
 .psh-gallery--trio .psh-gallery__cell:first-child {
   grid-row: span 2;
@@ -549,14 +566,16 @@ html[data-chrome='hidden'] .psh-htabs {
   background: var(--c-green);
 }
 
-/* Seli za grid zinajaza nafasi — media inajaza seli yake */
+/* Seli za grid: kila seli ina uwiano wake halisi; picha inajaza
+   seli kwa `cover` ili gridi isivunjike. `height: 100%` + `aspect-ratio:
+   auto` ziliondolewa — ndizo zilizofanya seli ziwe ndefu kupindukia. */
 .psh-feeditem__body
   :is(.psh-gallery--duo, .psh-gallery--trio, .psh-gallery--quad)
   .psh-media {
   width: 100%;
-  height: 100%;
+  height: auto;
   max-height: none;
-  aspect-ratio: auto;
+  aspect-ratio: var(--psh-ar, 4 / 3);
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -618,9 +637,9 @@ html[data-chrome='hidden'] .psh-htabs {
 }
 
 /* ══════════════════════════════════════════════════════════════
-   7. DESKTOP — post yenye media inatumia safu mbili
-   Media kubwa kushoto, caption + vitendo kulia. Post za maandishi
-   zinasalia safu moja yenye urefu mzuri wa kusoma.
+   7. DESKTOP — mpangilio MMOJA wa kadi (media juu, maandishi chini)
+   Safu mbili ziliondolewa 2026-11-22: hazikufaa tena kwa kuwa
+   maelezo ni mstari mmoja — safu ya maandishi ilibaki tupu.
    ══════════════════════════════════════════════════════════════ */
 
 @media (min-width: 1180px) {
@@ -632,85 +651,31 @@ html[data-chrome='hidden'] .psh-htabs {
     margin-right: 0;
   }
 
-  /* ── Chapisho lenye media: safu mbili ──
-     Media kushoto (sehemu kubwa ya kadi), maelezo + vitendo kulia.
-     Upana wa safu unatokana na UREFU WA MAELEZO halisi:
-       mafupi (≤200 herufi) → media 55%
-       marefu (>200)        → media 48% (maandishi yanahitaji nafasi) */
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body,
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body {
-    display: grid;
-    column-gap: 28px;
-    align-items: start;
+  /* ── Chapisho lenye media kwenye desktop ──
+     MAAMUZI (2026-11-22): safu mbili zimeondolewa.
+     Kwa nini: kipimo cha maelezo sasa ni MSTARI MMOJA. Safu ya pili
+     ya maandishi ilikuwa na mstari mmoja tu juu na nafasi tupu ya
+     mamia ya px chini yake — kadi ilionekana haijakamilika, na
+     mtumiaji alisema "zikaa vibaya". Safu mbili zilikuwa na maana
+     pale maelezo yalipokuwa marefu (mistari 3-4).
+     Sasa: mpangilio MMOJA kwa aina zote — media inajaza upana wa
+     kadi, maelezo chini yake, kama Facebook/Instagram/LinkedIn kwenye
+     skrini pana. Hakuna nafasi tupu, na kila kadi ina urefu unaotokana
+     na maudhui yake halisi. */
+  .psh-feeditem[data-has-media='true'] .psh-feeditem__body {
+    display: block;
   }
-  /* Safu ya media inapangwa kwa MWELEKEO HALISI wa media. Sababu:
-     media ya portrait (4:5) na ile ya landscape (16:9) zina upana
-     tofauti sana kwa urefu ule ule, hivyo safu moja ya 55% iliacha
-     nafasi tupu kwa portrait na kubana maandishi kwa landscape.
-     CE: `max-content`/`auto` hazikufaa — safu ilijikunja hadi upana wa
-     content (28px) kwa sababu media ina `width: min(...)` ndani ya grid.
-     Suluhisho: safu ya asilimia thabiti kwa kila mwelekeo, na media
-     inayojaza safu hiyo (max-width: 100%). Portrait anapata safu nyembamba
-     (hakuna tupu); landscape anapata safu pana zaidi. */
-  .psh-feeditem[data-has-media='true'][data-caption='short'][data-orient='portrait'] .psh-feeditem__body,
-  .psh-feeditem[data-has-media='true'][data-caption='long'][data-orient='portrait'] .psh-feeditem__body {
-    grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
-  }
-  .psh-feeditem[data-has-media='true'][data-caption='short'][data-orient='square'] .psh-feeditem__body,
-  .psh-feeditem[data-has-media='true'][data-caption='long'][data-orient='square'] .psh-feeditem__body {
-    grid-template-columns: minmax(0, 50%) minmax(0, 1fr);
-  }
-  .psh-feeditem[data-has-media='true'][data-caption='short'][data-orient='landscape'] .psh-feeditem__body,
-  .psh-feeditem[data-has-media='true'][data-caption='long'][data-orient='landscape'] .psh-feeditem__body {
-    grid-template-columns: minmax(0, 56%) minmax(0, 1fr);
-  }
-  /* Safu ya 2: maandishi · label · CTA */
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body > *,
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body > * {
-    grid-column: 2;
-    min-width: 0;
-  }
-  /* Safu ya 1: media (pamoja na ile iliyo ndani ya wrapper wa video/reel) */
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body > :is(.psh-feedmedia, .psh-video-wrap, .psh-reel--media),
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body > .psh-feeditem__video-tappable > :is(.psh-video-wrap, .psh-reel--media),
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body > :is(.psh-feedmedia, .psh-video-wrap, .psh-reel--media),
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body > .psh-feeditem__video-tappable > :is(.psh-video-wrap, .psh-reel--media) {
-    grid-column: 1;
-    grid-row: 1 / span 4;
-    margin: 0;
-    border-radius: var(--r-lg);
-    overflow: hidden;
-    align-self: start;
-  }
-  /* Maelezo ya reel yanapata pambizo lake ndani ya safu ya media */
-  .psh-feeditem[data-has-media='true'] .psh-feeditem__body > .psh-feeditem__video-tappable > .psh-reel--media > .psh-reel__meta {
-    padding: 10px 12px 0;
-  }
-  /* UKAGUZI: `align-items: center` ilifanya maandishi yasogee katikati ya
-     safu, ikionekana kama yameelea mbali na kichwa cha kadi. Maandishi
-     yanapaswa kuanza juu, sambamba na media. Tunatoa `align-items` na
-     kuacha gridi ya kawaida (`stretch`), ambayo inaweka kila kitu juu. */
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body,
-  .psh-feeditem[data-has-media='true'][data-caption='none'] .psh-feeditem__body {
-    align-items: start;
-  }
-  /* Media inajaza safu yake hadi kikomo cha urefu; ikiwa urefu umefikia
-     kikomo, upana hupungua ili UWIANO UHAKIKA (hakuna kunyoshwa). */
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body .psh-media,
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body .psh-media {
-    /* Media inajaza safu yake (100%), kisha vikomo vya urefu vinatumika.
-       Bila `width: 100%` ya ndani, media ilishikamana na `--psh-cap` na
-       kuacha tupu kubwa ndani ya safu. */
+  .psh-feeditem[data-has-media='true'] .psh-feeditem__body .psh-media {
     width: 100%;
     max-width: 100%;
-    max-height: var(--psh-cap);
-    margin-inline: auto;
+    margin-inline: 0;
   }
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body .psh-media--placeholder,
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body .psh-media--placeholder {
-    border-radius: var(--r-lg);
+  /* Maelezo ya reel: pambizo la kadi halihitajiki tena kwa kuwa media
+     haigusi kingo kwenye desktop. Bila hii, chip ya "Reel" ilikuwa na
+     indentation ya 20px zaidi kuliko avatar. */
+  .psh-feeditem__body > .psh-feeditem__video-tappable > .psh-reel--media > .psh-reel__meta {
+    padding: 12px 0 0;
   }
-
   /* Chapisho la media pekee (hakuna maandishi): media inachukua upana wote */
   .psh-feeditem[data-has-media='true'][data-caption='none'] .psh-feeditem__body {
     display: block;
@@ -863,11 +828,19 @@ html[data-chrome='hidden'] .psh-htabs {
   color: #fff;
 }
 /* Kidhibiti cha sauti cha reel: kiko kwenye meta (si juu ya media) */
+/* Kitufe cha sauti cha reel: kiwe PEMBENI ya maelezo, sio mstari wake
+   mwenyewe. Awali kilikuwa `display:flex` chenye upana kamili na
+   kikachukua safu nzima ya 34px chini ya maelezo — kadi ilionekana na
+   "msitari" tupu. Sasa ni inline, upande wa kulia wa chip ya Reel. */
 .psh-feed--large-post-feed .psh-video-controls--inline {
+  position: absolute;
+  top: 10px;
+  right: 0;
+  margin: 0;
+}
+/* Reel meta inahitaji `position: relative` kwa kitufe kilicho absolute */
+.psh-feed--large-post-feed .psh-reel__meta {
   position: relative;
-  right: auto;
-  bottom: auto;
-  margin-top: 6px;
 }
 .psh-feed--large-post-feed .psh-video-ctrl--reel {
   position: static;

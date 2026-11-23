@@ -19,7 +19,7 @@
 
 import { useRef, useState } from 'react'
 import { MediaFrame } from '../ui.jsx'
-import { galleryShape, mediaItemsOf, mediaAspect, orientationOf } from '../../utils/mediaLayout.js'
+import { galleryShape, mediaItemsOf, frameAspect, frameRatio } from '../../utils/mediaLayout.js'
 import { IconArrowRight, IconChevronLeft, IconPhoto, IconPlay } from '../icons.jsx'
 
 function Item({ media, fit, index, total, badge }) {
@@ -27,7 +27,7 @@ function Item({ media, fit, index, total, badge }) {
   return (
     <MediaFrame
       tone={media?.tone ?? 'green'}
-      ratio={media?.ratio ?? '4 / 3'}
+      ratio={frameRatio(media, isVideo ? 'video' : undefined)}
       caption={media?.caption}
       mediaUrl={media?.url}
       mediaType={media?.mediaType || 'image'}
@@ -126,11 +126,16 @@ export default function MediaGallery({ item }) {
     )
   }
 
-  const aspect = mediaAspect(items[0])
+  /* Uwiano wa gallery unatokana na media HALISI ya kwanza (si 1.5
+     iliyowekwa kwa mkono). Awali ilikuwa thamani mbili tupu (1 au 1.5)
+     bila uhusiano na media — gallery ya picha mbili 16:9 ilipata fremu
+     ya 1.5:1 na kila seli 0.74:1, ikionekana ndefu na tupu. Sasa
+     uwiano ni halisi: picha 16:9 → gallery 16:9. */
+  const aspect = frameAspect(items[0], 'image')
   return (
     <div
       className={`psh-gallery psh-gallery--${shape}`}
-      style={{ '--psh-gallery-ar-w': orientationOf(aspect) === 'portrait' ? 1 : 1.5 }}
+      style={{ '--psh-gallery-ar-w': Number(aspect.toFixed(4)) }}
     >
       {/* Badge ya idadi inaonekana MARA MOJA tu, kwenye seli ya mwisho
           (reference: "+3"). Awali kila seli ilikuwa na "1/2", "2/2". */}

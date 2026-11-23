@@ -234,36 +234,50 @@ export function Identity({
           </button>
           {user.verified ? <VERIFIED /> : null}
           {pill}
-          {action}
         </div>
         <div className="psh-ident__meta">
-          {rel ? (
-            <span className={`psh-ident__rel psh-ident__rel--${user.type}`}>{rel}</span>
-          ) : null}
-          {time ? (
-            <>
-              <span className="psh-ident__sep" aria-hidden="true">
-                ·
-              </span>
-              <span className="psh-ident__time">{time}</span>
-            </>
-          ) : null}
-          {showHandle && user.handle ? (
-            <>
-              <span className="psh-ident__sep" aria-hidden="true">
-                ·
-              </span>
-              <span className="psh-ident__time">{user.handle}</span>
-            </>
-          ) : null}
-          {subtitle ? (
-            <>
-              <span className="psh-ident__sep" aria-hidden="true">
-                ·
-              </span>
-              <span className="psh-ident__time">{subtitle}</span>
-            </>
-          ) : null}
+          {/* Kikundi kimoja kinachopungua kwa ellipsis: "uhusiano · muda".
+              Kila sehemu peke yake ikipungua, "Unafuatialia · saa 2"
+              inakuwa "Unafua… · s…". Kikundi kizima kinapungua pamoja. */}
+          <span className="psh-ident__metatext">
+            {rel ? (
+              <span className={`psh-ident__rel psh-ident__rel--${user.type}`}>{rel}</span>
+            ) : null}
+            {time ? (
+              <>
+                <span className="psh-ident__sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="psh-ident__time">{time}</span>
+              </>
+            ) : null}
+            {showHandle && user.handle ? (
+              <>
+                <span className="psh-ident__sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="psh-ident__time">{user.handle}</span>
+              </>
+            ) : null}
+            {subtitle ? (
+              <>
+                <span className="psh-ident__sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="psh-ident__time">{subtitle}</span>
+              </>
+            ) : null}
+          </span>
+          {/* Vitendo vya kijamii (Fuata · Jiunge · Omba Urafiki · Ujumbe)
+              ziko kwenye mstari wa METADATA, sio chini ya jina.
+              TATIZO (2026-11-22): zilipokuwa kwenye mstari wa jina,
+              zilishindwa kutoshea kando ya jina na pill, zikashuka
+              mstari wa pili — kichwa kikawa na mistari 3 kwa kadi
+              zilizo na vitendo (67px) na mistari 2 kwa zisizo na
+              vitendo (40px). Mpangilio usio sawa = "kadi zimekaa
+              vibaya". Sasa meta inasalia mstari mmoja, na vitendo
+              vinashuka mstari wake tu pale nafasi haitoshi. */}
+          {action ? <span className="psh-ident__action-inline">{action}</span> : null}
         </div>
       </div>
     </div>
@@ -296,6 +310,8 @@ export function defaultRelationship(user) {
    kikomo — hakuna letterbox tupu isiyo ya lazima.               */
 export function MediaFrame({
   tone = 'green',
+  // Default si sahihi kwa video; frameRatio() ndiyo inayopitisha uwiano
+  // halisi. Hii ni fallback ya mwisho tu ikiwa hakuna ratio kabisa.
   ratio = '4 / 3',
   icon,
   caption,
@@ -311,8 +327,42 @@ export function MediaFrame({
   sizes,
 }) {
   const hasMedia = Boolean(mediaUrl)
-  const aspect = mediaAspect({ ratio, width: sizes?.width, height: sizes?.height })
+
+  /* ── PLACEHOLDER: si faili, kwa hiyo uwiano wake ni wa kubuni ──
+     TATIZO (2026-11-22, aliripoti mtumiaji): "msitari uliosimama
+     mrefu unaonesha glyph juu yake na kuharibu muonekano".
+     `mapReel()` huweka ratio 4/5 kwa media yote ya reel — hata ile
+     isiyo na faili. Kwa hiyo kila reel ilikuwa fremu ya 4:5 yenye
+     urefu wa 464px (55svh kwenye simu) iliyo TUPU isipokuwa glyph
+     na kitufe cha play. Reel saba mfululizo = ukurasa mzima wa
+     mistari mirefu tupu.
+     Suluhisho: placeholder HAIWEZI kuwa na uwiano wa kubuni. Inapata
+     fremu fupi ya 16:9 (kama video kwenye reference) yenye glyph
+     na kitufe — mara faili likipopakiwa, uwiano halisi unachukua
+     nafasi yake. */
+  const PLACEHOLDER_RATIO = '16 / 9'
+
+  /* ── Kipimo cha faili HALISI (2026-11-22) ──────────────────
+     Metadata (media_meta.ratio / width / height) inaweza kuwa tupu,
+     isiyo sahihi, au ya kubuniwa (mapReel() huweka 4/5 kwa reel
+     zote). Kipimo cha kwanza kinatoka data; mara faili linapopakia
+     tunasoma vipimo vyake halisi na kurekebisha frame KIMOJA.
+     Matokeo: hakuna letterbox meusi juu/chini ya video, na video
+     "inayosimama" ndefu haitokei tena.
+     `corrected` ni ratio halisi iliyosomwa (au null kabla ya hapo). */
+  const [corrected, setCorrected] = useState(null)
+  const measured = hasMedia ? corrected || ratio : PLACEHOLDER_RATIO
+  const aspect = mediaAspect({ ratio: measured, width: sizes?.width, height: sizes?.height })
   const orient = orientation || orientationOf(aspect)
+  const handleIntrinsic = (w, h) => {
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return
+    const actual = w / h
+    const declared = mediaAspect({ ratio, width: sizes?.width, height: sizes?.height })
+    // Rekebisha tu kama tofauti ni kubwa vya kutosha kuonekana (5%),
+    // ili tusisababishe layout shift kwa makosa madogo ya metadata.
+    if (Math.abs(actual - declared) / declared < 0.05) return
+    setCorrected(`${w} / ${h}`)
+  }
   const orientClass =
     orient === ORIENT.LANDSCAPE
       ? 'psh-media--landscape'
@@ -325,8 +375,8 @@ export function MediaFrame({
         fit === 'cover' ? 'psh-media--cover' : ''
       } ${hasMedia ? 'psh-media--filled' : 'psh-media--placeholder'}`}
       style={{
-        aspectRatio: ratio,
-        '--psh-ar': ratio,
+        aspectRatio: measured,
+        '--psh-ar': measured,
         '--psh-ar-w': aspect,
       }}
       data-orient={orient}
@@ -344,10 +394,21 @@ export function MediaFrame({
             muted
             preload="metadata"
             poster={poster}
+            onLoadedMetadata={(e) =>
+              handleIntrinsic(e.currentTarget.videoWidth, e.currentTarget.videoHeight)
+            }
             aria-label={caption || 'Video ya chapisho'}
           />
         ) : (
-          <img className="psh-media__asset psh-media__asset--image" src={mediaUrl} alt={caption || 'Picha ya chapisho'} loading="lazy" />
+          <img
+            className="psh-media__asset psh-media__asset--image"
+            src={mediaUrl}
+            alt={caption || 'Picha ya chapisho'}
+            loading="lazy"
+            onLoad={(e) =>
+              handleIntrinsic(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+            }
+          />
         )
       ) : (
         <div className="psh-media__glyph" aria-hidden="true">{icon}</div>
