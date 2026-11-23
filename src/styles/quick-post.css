@@ -11,22 +11,22 @@
 
 .psh-qp__bar {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
 }
 
 .psh-qp__input {
   flex: 1;
   min-width: 0;
   resize: vertical;
-  min-height: 44px;
-  padding: 10px 14px;
+  min-height: 48px;
+  padding: 8px 12px;
   border: 1px solid var(--psh-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--psh-surface);
   color: var(--psh-text);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.4;
 }
 
@@ -36,6 +36,7 @@
 
 .psh-qp__input:focus-visible,
 .psh-qp__more:focus-visible,
+.psh-qp__attach:focus-visible,
 .psh-qp__chip:focus-visible,
 .psh-qp__field:focus-visible,
 .psh-qp__person:focus-visible,
@@ -46,8 +47,8 @@
 
 .psh-qp__more {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,6 +57,32 @@
   background: var(--psh-surface);
   color: var(--psh-text-secondary);
   cursor: pointer;
+}
+
+/* Kitufe cha attachment: fungua dock (Media / Reel / Live) na zana */
+.psh-qp__attach {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--psh-border);
+  border-radius: 12px;
+  background: var(--psh-surface);
+  color: var(--psh-text);
+  cursor: pointer;
+}
+.psh-qp__attach:hover { background: var(--psh-bg); }
+.psh-qp__attach[aria-expanded='true'] {
+  background: var(--psh-accent);
+  border-color: var(--psh-accent);
+  color: #fff;
+}
+
+/* Dock inavyosumbua (Media/Reel/Live) — imeondolewa kutoka kwenye mstari wa kuandika wa kawaida */
+.psh-qp__dock--collapsed {
+  display: none;
 }
 
 .psh-qp__more[aria-expanded='true'] {
