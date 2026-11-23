@@ -1307,59 +1307,85 @@
    (hakuna rangi mpya) na mfumo mmoja wa vitufe (.psh-btn).
    ══════════════════════════════════════════════════════════════ */
 
-/* ── Maoni ─────────────────────────────────────────────────── */
+/* ── Maoni (sheet ya chapisho) ─────────────────────────────────────────────────── */
 .psh-cmts {
   display: grid;
   gap: 12px;
 }
 
+/* Kichwa: "Maoni (N)" — imeandaliwa moja tu hapa (visual-v5 limeondolewa) */
 .psh-cmts__lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
-  font-size: var(--fs-12);
-  line-height: 1.5;
-  color: var(--t-2);
+  font-size: var(--fs-18);
+  font-weight: 600;
+  color: var(--t-1);
 }
 .psh-cmts__lead svg {
   color: var(--c-green);
-  vertical-align: -2px;
-  margin-right: 5px;
+  vertical-align: -1px;
+  margin-right: 6px;
 }
-.psh-cmts__lead b { color: var(--t-1); }
-
-/* Maandishi ya chapisho yenyewe (muktadha wa maoni) */
-.psh-cmts__post {
-  margin: 0;
-  padding: 11px 12px;
-  border-left: 3px solid var(--c-green-soft-2);
-  border-radius: 0 10px 10px 0;
-  background: var(--bg-subtle);
-  font-size: var(--fs-14);
-  line-height: 1.55;
-  color: var(--t-1);
+.psh-cmts__count {
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  background: var(--c-green-soft);
+  color: var(--c-green-700);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
 }
 
+/* Orodha: kila mradi ni mzugo mwenyewe — avatar | bubu | vipiko (kushotokea upande kuliko) */
 .psh-cmts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 10px;
 }
 .psh-cmts__list > li {
-  display: grid;
-  grid-template-columns: 34px 1fr;
+  display: flex;
+  align-items: flex-start;
   gap: 10px;
-  align-items: start;
 }
-.psh-cmts__list > li.is-mine .psh-cmts__body { background: var(--c-green-soft); }
-.psh-cmts__body {
+
+/* Picha ya ndogo ya mwenye maoni (+ nukta ya hali) */
+.psh-cmts .psh-gu-ava {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+.psh-cmts__presence {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--c-green);
+  border: 2px solid var(--bg);
+}
+
+/* Bubu: jina (bold) · maandishi · meta (wakati · Sawa · Jibu) */
+.psh-cmts__bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-radius: 12px;
   background: var(--bg-hover);
 }
+.psh-cmts__list > li.is-mine .psh-cmts__bubble { background: var(--c-green-soft); }
 .psh-cmts__name {
-  margin: 0 0 3px;
+  margin: 0;
   font-size: var(--fs-12);
   font-weight: var(--fw-6);
   color: var(--t-1);
@@ -1381,11 +1407,70 @@
   line-height: 1.5;
   color: var(--t-1);
 }
+.psh-cmts__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
 .psh-cmts__at {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: var(--fs-11);
   color: var(--t-3);
 }
+.psh-cmts__act {
+  background: none;
+  border: none;
+  color: var(--c-green-700);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+.psh-cmts__act:hover { text-decoration: underline; }
+
+/* Vipiko vya upande kuliko (like, enjoy, jibu…) + gharama */
+.psh-cmts__reactions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.psh-cmts__react {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-2);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.psh-cmts__react:hover { background: var(--bg-hover); }
+.psh-cmts__react-count {
+  font-size: var(--fs-12);
+  color: var(--t-2);
+}
+
+/* Expander: "Ona maoni zaidi (N) ⌄" — rangi ya jamiike */
+.psh-cmts__more {
+  margin: 2px 0 0;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--c-green-700);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+.psh-cmts__more:hover { text-decoration: underline; }
+
+/* Hali tupu (list haliijatikana au maoni bado hayakuwa) */
 .psh-cmts__empty {
   margin: 0;
   display: flex;
@@ -1396,17 +1481,17 @@
 }
 .psh-cmts__empty svg { color: var(--t-3); }
 
+/* Formu ya kuongeza maoni: avatar | input | emoji | picha | Tuma */
 .psh-cmts__form {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
+  display: flex;
   align-items: center;
-  padding-top: 4px;
+  gap: 8px;
+  padding-top: 8px;
 }
-.psh-share__input {
-  width: 100%;
+.psh-cmts__input {
+  flex: 1;
   min-height: 42px;
-  padding: 10px 14px;
+  padding: 0 14px;
   font: inherit;
   font-size: var(--fs-14);
   color: var(--t-1);
@@ -1414,12 +1499,49 @@
   border: 1px solid var(--line-2);
   border-radius: 999px;
 }
-.psh-share__input::placeholder { color: var(--t-3); }
-.psh-share__input:focus-visible {
+.psh-cmts__input::placeholder { color: var(--t-3); }
+.psh-cmts__input:focus-visible {
   outline: 2px solid var(--c-green);
   outline-offset: 1px;
   background: var(--bg);
 }
+.psh-cmts__emoji,
+.psh-cmts__image {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-2);
+  color: var(--t-1);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.psh-cmts__emoji:hover,
+.psh-cmts__image:hover { background: var(--bg-hover); }
+.psh-cmts__send {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--c-green);
+  border: none;
+  color: #fff;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.psh-cmts__send:disabled {
+  background: var(--line-2);
+  color: var(--t-3);
+  cursor: not-allowed;
+}
+.psh-cmts__send:hover:not(:disabled) { background: var(--c-green-700); }
 
 /* ── Kushiriki ─────────────────────────────────────────────── */
 .psh-share__lead {
@@ -2184,18 +2306,6 @@
 /* ══════════════════════════════════════════════════════════════
    MAONI — kichwa (Maoni (N)) na nukuu ya chapisho
    ══════════════════════════════════════════════════════════════ */
-.psh-cmts__lead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: var(--fs-18);
-  font-weight: 600;
-  color: var(--t-1);
-}
-.psh-cmts__lead svg {
-  color: var(--c-green);
-  vertical-align: -1px;
   margin-right: 6px;
 }
 .psh-cmts__count {
