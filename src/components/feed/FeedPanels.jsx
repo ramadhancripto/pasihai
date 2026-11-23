@@ -64,10 +64,48 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
     onToast?.('Maoni yako yameongezwa')
   }
 
-  const stored = Array.isArray(list) ? list.length : (item.stats?.comments ?? 0)
+  // ── Maoni ya maonekeo (demo) — tu kuonesha muonekano wa panel
+  // Ipitishwa tu wakati data halisi haipo; haiondokezi maoni halisi ya server.
+  const DEMO_COMMENTS = [
+    {
+      id: 'demo-1',
+      text: 'Afrika ni hazina kubwa sana. ❤️',
+      userId: 'demo-daniel',
+      author: 'Daniel Mollel',
+      tone: 'blue',
+      at: '2h',
+      mine: false,
+      reactions: { count: 247 },
+    },
+    {
+      id: 'demo-2',
+      text: 'Tujivunie historia yetu na utamaduni wetu. 🙏',
+      userId: 'demo-amina',
+      author: 'Amina Said',
+      tone: 'green',
+      at: '3h',
+      mine: false,
+      reactions: { count: 189 },
+    },
+    {
+      id: 'demo-3',
+      text: 'PasiHai ni jukwaa bora la maarifa. 👏',
+      userId: 'demo-james',
+      author: 'James Chacha',
+      tone: 'gold',
+      at: '3h',
+      mine: false,
+      reactions: { count: 132 },
+    },
+  ]
+
+  const realList = Array.isArray(list) ? list : null
+  const demo = realList && realList.length === 0 && !item.stats?.comments
+  const displayList = demo ? DEMO_COMMENTS : realList
+  const stored = item.stats?.comments ?? (displayList ? displayList.length : 0)
   const count = item.stats?.comments ?? stored
-  const showMore = stored > 3 && !expanded
-  const visible = expanded ? list : (list || []).slice(0, 3)
+  const showMore = stored > 3 && !expanded && !demo
+  const visible = expanded ? displayList : (displayList || []).slice(0, 3)
 
   return (
     <div className="psh-cmts">
@@ -84,7 +122,7 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
 
       {!list ? (
         <p className="psh-cmts__empty">Inapakia maoni…</p>
-      ) : list.length === 0 ? (
+      ) : (!realList && !demo) ? (
         <div className="psh-cmts__empty-state">
           <span className="psh-cmts__empty-ico" aria-hidden="true">
             <IconComment size={20} />
@@ -94,6 +132,11 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
         </div>
       ) : (
         <>
+          {demo ? (
+            <p className="psh-cmts__empty" style={{ fontSize: 11, color: 'var(--t-2)', marginBottom: 6 }}>
+              Maoni ya maonekeo (demo) — data halisi itatumika hapa
+            </p>
+          ) : null}
           <ul className="psh-cmts__list">
             {visible.map((c) => (
               <li key={c.id} className={c.mine ? 'is-mine' : ''}>
