@@ -131,11 +131,11 @@ function useClamped(lines = 1) {
   return [ref, clamped]
 }
 
-/* Maelezo: mstari MMOJA, kisha "Zaidi" (MAELEKEZO YA MTUMIAJI).
+/* Maelezo: mstari MMOJA, kisha "…zaidi" (MAELEKEZO YA MTUMIAJI).
    Mwongozo huu unatumika kwa skrini zote — hakuna mistari 3 kwenye
    desktop tena, kwani kadi zisizo na caption moja kwa moja zinaonekana
    tofauti kwa urefu na kuvuruga mtiririko. */
-function FeedText({ text }) {
+export function FeedText({ text }) {
   const [expanded, setExpanded] = useState(false)
   const [ref, clamped] = useClamped(1)
   if (!text) return null
@@ -170,7 +170,7 @@ function FeedText({ text }) {
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
         >
-          {expanded ? 'Fupi' : 'Zaidi'}
+          {expanded ? 'Fupisha' : '…zaidi'}
           <IconChevronDown
             size={13}
             className={`psh-feedtext__ctaChevron ${expanded ? 'psh-feedtext__ctaChevron--up' : ''}`}
@@ -556,7 +556,7 @@ export function ReelBody({ item }) {
             Reel
           </Chip>
         </span>
-        <p className="psh-reel__caption">{item.text}</p>
+        <FeedText text={item.text} />
         {media.views ? (
           <p className="psh-reel__views">
             <IconEye size={14} />
