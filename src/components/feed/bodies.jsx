@@ -141,7 +141,7 @@ export function FeedText({ text }) {
   if (!text) return null
   // Chapisho lenye muundo (Makala, Tangazo, Nukuu) lina envelope yenye marker.
   const structured = parseContent(text)
-  if (structured) return <StructuredPost content={structured} />
+  if (structured) return <StructuredPost content={structured} maxLines={1} />
 
   // Maandishi yanayozidi mistari 2 yanafungwa kwa CSS (line-clamp).
   // "Zaidi" inaonekana pale tu ambapo kuna kingi zaidi cha kuonyesha.
