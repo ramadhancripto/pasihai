@@ -5,53 +5,18 @@
    ══════════════════════════════════════════════════════════════ */
 
 /* ── Wordmark ─────────────────────────────────────────────── */
-/* Muundo: alama ya "P" (SVG) + jina kama MAANDISHI. Nafasi kati yao ni
-   `0.22em` ya ukubwa wa alama — hivyo inabaki sawa kwa ukubwa wowote
-   (20px header hadi 120px login) bila kupima pixel kwa pixel. */
-/* Muundo: alama ya "P" (SVG) + "asiHai" kama maandishi. Kwa pamoja ni
-   "PasiHai" — alama NDIO herufi ya kwanza, sio picha ya ziada.
- 
-   Nafasi: -0.07em. Upande wa kulia wa alama una nafasi tupu ya ndani
-   (bowl haigusi ncha), hivyo `gap` ya kawaida ingeonekana kama pengo
-   kubwa kati ya "P" na "a". Hii inaunganisha kama kwenye reference.
- 
-   RANGI: `color` MOJA. Alama inachukua `currentColor` — hakuna kijani
-   cha pili. (Awali alama ilikuwa --c-green na maandishi --c-green-700:
-   rangi mbili zikionekana pamoja.) */
 .psh-wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--wm-size, 30px) * -0.07);
-  font-family: var(--font-brand);
-  font-size: calc(var(--wm-size, 30px) * 0.84);
-  font-weight: 800;
-  letter-spacing: -0.025em;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.022em;
   line-height: 1;
   white-space: nowrap;
-  color: #1a8c50;
 }
-.psh-wordmark__mark {
-  flex: 0 0 auto;
-  color: inherit;
+.psh-wordmark__p {
+  color: var(--c-green);
 }
-.psh-wordmark__text {
-  /* "asiHai" — ondoa nafasi ya kawaida ya mwanzo ili "a" isikae mbali
-     na "P". */
-  display: inline-block;
-  margin-left: -0.02em;
-}
-.psh-logo--full {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.psh-logo__tagline {
-  font-family: var(--font-ui);
-  font-size: calc(var(--wm-size, 30px) * 0.30);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: none;
-  color: var(--t-2);
+.psh-wordmark__h {
+  color: var(--c-blue);
 }
 
 /* ── Icon button ──────────────────────────────────────────── */

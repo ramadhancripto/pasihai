@@ -20,9 +20,10 @@
 import { useRef, useState } from 'react'
 import { MediaFrame } from '../ui.jsx'
 import { galleryShape, mediaItemsOf, mediaAspect, orientationOf } from '../../utils/mediaLayout.js'
-import { IconArrowRight, IconChevronLeft } from '../icons.jsx'
+import { IconArrowRight, IconChevronLeft, IconPhoto, IconPlay } from '../icons.jsx'
 
-function Item({ media, fit, index, total }) {
+function Item({ media, fit, index, total, badge }) {
+  const isVideo = (media?.mediaType || 'image') === 'video'
   return (
     <MediaFrame
       tone={media?.tone ?? 'green'}
@@ -35,10 +36,17 @@ function Item({ media, fit, index, total }) {
       rounded={false}
       showCaption={false}
       sizes={{ width: media?.width, height: media?.height }}
+      /* Glyph: bila hii, seli za placeholder zinaonekana TUPU kabisa
+         (MediaFrame hu-render glyph tu ikiwa `icon` imepitishwa). */
+      icon={isVideo ? <IconPlay size={26} /> : <IconPhoto size={26} />}
       overlay={
-        total > 1 ? (
+        badge ? (
           <span className="psh-gallery__count" aria-hidden="true">
-            {index + 1}/{total}
+            {badge}
+          </span>
+        ) : isVideo ? (
+          <span className="psh-gallery__play" aria-hidden="true">
+            <IconPlay size={16} />
           </span>
         ) : null
       }
@@ -124,9 +132,17 @@ export default function MediaGallery({ item }) {
       className={`psh-gallery psh-gallery--${shape}`}
       style={{ '--psh-gallery-ar-w': orientationOf(aspect) === 'portrait' ? 1 : 1.5 }}
     >
+      {/* Badge ya idadi inaonekana MARA MOJA tu, kwenye seli ya mwisho
+          (reference: "+3"). Awali kila seli ilikuwa na "1/2", "2/2". */}
       {items.map((media, i) => (
         <div className="psh-gallery__cell" key={i}>
-          <Item media={media} fit="cover" index={i} total={items.length} />
+          <Item
+            media={media}
+            fit="cover"
+            index={i}
+            total={items.length}
+            badge={i === items.length - 1 && items.length > 2 ? `+${items.length - 1}` : null}
+          />
         </div>
       ))}
     </div>

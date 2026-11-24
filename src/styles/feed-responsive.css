@@ -831,26 +831,23 @@ html[data-chrome='hidden'] .psh-htabs {
    zinatumia tokens: --c-error kwa liked, --c-green-700 kwa saved.
    ══════════════════════════════════════════════════════════════ */
 
-.psh-feed--large-post-feed .psh-feedactions {
-  gap: 4px;
-  margin-top: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
+/* 2026-11-22: bar imekuwa grid ya tabaka mbili (muhtasari + vitendo).
+   Kanuni za margin/padding/gap zimehamia feed.css ili ziwe chanzo
+   kimoja. Hapa tunabakiza tu typography na hali za hover.          */
 .psh-feed--large-post-feed .psh-feedaction {
-  min-height: 40px;
-  padding: 8px 11px;
+  min-height: 48px; /* touch target: 44px ni kiwango cha chini, tunaweka 48 */
+  padding: 10px 6px;
   gap: 6px;
-  border-radius: var(--r-full);
-  color: var(--t-3);
+  border-radius: 0;
+  color: var(--t-2);
   font-size: var(--fs-13);
   font-weight: 600;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease),
     transform var(--dur-1) var(--ease);
 }
 .psh-feed--large-post-feed .psh-feedaction svg {
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
 }
 .psh-feed--large-post-feed .psh-feedaction span {
   color: var(--t-2);

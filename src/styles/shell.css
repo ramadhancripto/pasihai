@@ -175,8 +175,11 @@
 /* Desktop: nav inakuwa RAIL ya mlalo inayoelea katikati chini —
    si mobile iliyonyooshwa. */
 @media (min-width: 1024px) {
+  /* Nav ya desktop ni pill inayoelea kwa `bottom: 22px`. Padding ya awali
+     (nav-h + 56) haikutosha: kadi ya mwisho ilifunikwa nusu na nav.
+     Tunatoa nafasi ya nav-h + bottom offset + 40px ya kupumua. */
   .psh-main {
-    padding-bottom: calc(var(--nav-h) + 56px);
+    padding-bottom: calc(var(--nav-h) + 22px + 56px);
   }
   .psh-nav {
     left: 50%;

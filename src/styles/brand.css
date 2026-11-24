@@ -220,21 +220,16 @@
   .psh-splash { transition: none; }
 }
 
-/* ══════════════════════════════════════════════════════════════
-   NEMBO — rangi MOJA kwa theme
-   ══════════════════════════════════════════════════════════════
-   Kanuni: alama na maandishi ya wordmark ni `currentColor` — kitu
-   KIMOJA. Awali brand.css ilikuwa inaweka rangi tofauti kwa alama
-   (#34e39b) na maandishi (--c-green) kwenye dark mode; matokeo ni
-   kijani mbili zinazoonekana kwenye nembo moja.
-
-   Sasa tunabadilisha `color` ya kontena pekee. Alama inafuata kwa
-   urithi.                                                               */
-:root[data-theme='dark'] .psh-wordmark {
-  color: #34e39b;
+/* Nembo kwenye dark mode: kijani cha brand (#1e8a5f) ni kizito dhidi ya
+   #10141a. Tunaongeza mwangaza kidogo (si kubadilisha rangi) ili nembo
+   isomeke. Counters sasa ni uwazi (taz. Logo.jsx), hivyo hakuna madoadoa. */
+:root[data-theme='dark'] .psh-logo,
+:root[data-theme='dark'] .psh-wordmark img {
+  filter: brightness(1.5) saturate(1.1);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .psh-wordmark {
-    color: #34e39b;
+  :root:not([data-theme='light']) .psh-logo,
+  :root:not([data-theme='light']) .psh-wordmark img {
+    filter: brightness(1.5) saturate(1.1);
   }
 }

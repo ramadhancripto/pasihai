@@ -51,8 +51,6 @@
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Inter Tight', var(--font-ui);
-  /* Font ya JINA la brand pekee ("asiHai"). Sio font ya UI. */
-  --font-brand: 'Nunito', 'Inter Tight', var(--font-ui);
 
   --fs-11: 11px;
   --fs-12: 12px;

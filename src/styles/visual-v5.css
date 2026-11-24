@@ -262,38 +262,18 @@
   padding: 18px 0;
 }
 
-/* ── Feed: kadi, vitendo, poll, media ────────────────────── */
-.psh-feeditem {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  box-shadow: 0 2px 8px rgba(20, 60, 40, 0.05);
-}
+/* ── Feed: kadi, vitendo, poll, media ──────────────────────
+   KUMBUKA (2026-11-22): kanuni za .psh-feeditem, .psh-feedtext,
+   .psh-feedactions na .psh-feedaction zimeondolewa hapa. Zilikuwa
+   zinapindua feed.css (radius 22px, shadow, --pg-* rangi) na
+   kufanya post-card isiweze kubadilishwa kutoka layer moja.
+   Chanzo kimoja sasa ni src/styles/feed.css.                     */
 .psh-feeditem__label {
-  color: var(--pg-mute);
-}
-.psh-feedtext {
-  color: var(--pg-ink);
-}
-.psh-feedactions {
-  border-top: 1px solid var(--pg-line-soft, #eef4f1);
-}
-.psh-feedaction {
-  color: var(--pg-dark);
-  border-radius: 12px;
-  transition: background-color 160ms var(--pg-ease), color 160ms var(--pg-ease), transform 120ms var(--pg-ease);
-}
-.psh-feedaction:hover {
-  background: var(--pg-pale);
-}
-.psh-feedaction:active {
-  background: var(--pg-dark);
-  color: var(--t-1);
-  transform: scale(0.96);
+  color: var(--t-2);
 }
 .psh-feedaction--save[aria-pressed="true"],
 .psh-feedaction.is-active {
-  color: var(--pg-dark);
+  color: var(--c-green-700);
 }
 .psh-pollopt {
   background: var(--c-green-soft);

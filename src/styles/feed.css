@@ -41,12 +41,16 @@
 
 /* ── Chapisho (shell) — "card-lite" ───────────────────────────
    White surface + hairline border + radius 16. HAKUNA shadow kubwa,
-   hakuna gradient, hakuna glassmorphism (kanuni za PASIHAI).        */
+   hakuna gradient, hakuna glassmorphism (kanuni za PASIHAI).
+
+   Sanaa ya post-card (2026-11-22): padding ya juu/pembeni, HAKUNA
+   padding ya chini — "engagement bar" inagusa kingo na kufunga kadi.
+   Media inaondolewa kwenye padding kwa bleed (ona .psh-feeditem--media). */
 .psh-feeditem {
-  padding: var(--card-pad);
+  padding: var(--s-3) var(--s-4) 0;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--card-r);
+  border-radius: var(--r-lg);
   transition: border-color var(--dur-2) var(--ease);
 }
 @media (hover: hover) {
@@ -61,19 +65,64 @@
   gap: var(--s-3);
 }
 .psh-feeditem__body {
-  margin-top: 12px;
+  margin-top: var(--s-2);
 }
 .psh-feeditem__label {
-  margin-bottom: 8px;
+  margin-bottom: var(--s-2);
 }
 
-/* Maandishi ya chapisho */
+/* ── Bleed: media inagusa kingo za kadi ────────────────────
+   Card padding ni 12/16, kwa hiyo media inasogea pembeni kwa
+   negative margin sawa na padding hiyo. Hii inatoa muonekano wa
+   "full-bleed" wa picha/video kama kwenye reference.            */
+.psh-feeditem {
+  --psh-bleed-x: var(--s-4);
+}
+/* Bleed inatumika MARA MOJA tu. Awali `.psh-gallery` pia ilipata margin
+   hasi ingawa iko NDANI ya `.psh-feedmedia` — matokeo: bleed mara mbili
+   na gallery ilitoka nje ya kadi kwa 21px. Sasa ni mtoto wa moja kwa moja
+   wa __body pekee anayepata bleed; gallery iliyo ndani ya feedmedia
+   hairudii. */
+.psh-feeditem--media .psh-feeditem__body > .psh-feedmedia,
+.psh-feeditem--media .psh-feeditem__body > .psh-gallery {
+  margin-left: calc(var(--psh-bleed-x) * -1);
+  margin-right: calc(var(--psh-bleed-x) * -1);
+}
+.psh-feedmedia .psh-gallery {
+  margin-left: 0;
+  margin-right: 0;
+}
+.psh-feeditem--media .psh-feedmedia .psh-media,
+.psh-feeditem--media .psh-gallery .psh-media {
+  border-radius: 0;
+}
+/* Media ya mwisho kwenye kadi inagusa chini kabisa (hakuna padding) */
+.psh-feeditem--media .psh-feeditem__body > .psh-feedmedia:last-child {
+  margin-bottom: 0;
+}
+
+/* Maandishi ya chapisho — title/body hierarchy
+   Reference: mstari wa kwanza ni "title" yenye uzito (600), unaofuata
+   ni body yenye rangi laini kidogo. Hii inatoa hierarchy bila kuongeza
+   ukubwa mpya wa font (scale bado ni --fs-15).                        */
 .psh-feedtext {
   font-size: var(--fs-15);
-  line-height: 1.62;
+  line-height: 1.55;
   color: var(--t-1);
   white-space: pre-line;
   max-width: 62ch;
+}
+/* Mstari wa kwanza = title: nzito kidogo, hakuna rangi tofauti */
+.psh-feedtext__lead {
+  font-weight: 600;
+  color: var(--t-1);
+}
+/* Body inayofuata title: rangi laini kidogo */
+.psh-feedtext__rest {
+  color: var(--t-1);
+}
+.psh-feedtext--folded {
+  display: block;
 }
 .psh-feedtext__more {
   display: inline;
@@ -87,6 +136,50 @@
 }
 .psh-feedtext__more:hover {
   text-decoration: underline;
+}
+
+/* "Soma zaidi" pill — inaonekana chini ya maandishi yaliyokunjwa */
+/* "Soma zaidi" — kitufe kigumu cha kijani kama kwenye reference.
+   Eneo la kugusa linafikia 32px kwa urefu (padding 6 + 13px/1.4). */
+.psh-feedtext__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--s-2);
+  padding: 6px 14px;
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--c-green-solid);
+  color: var(--on-green);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.psh-feedtext__cta:hover {
+  background: var(--c-green-700);
+}
+/* Eneo la kugusa 44px bila kukuza kitufe kwa macho (WCAG 2.5.8) */
+.psh-feedtext__cta { position: relative; }
+.psh-feedtext__cta::after {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+  border-radius: inherit;
+}
+.psh-feedtext__cta:active {
+  transform: scale(0.98);
+}
+.psh-feedtext__cta:focus-visible {
+  outline: 2px solid var(--c-green-700);
+  outline-offset: 2px;
+}
+
+/* Hashtags — kijani, zinaonekana kama viungo */
+.psh-feedtext__tag {
+  color: var(--c-green-700);
+  font-weight: 500;
 }
 
 /* Video tappable area */
@@ -161,16 +254,29 @@
   box-shadow: var(--sh-2);
   padding-left: 3px;
 }
+/* Chip ya muda (0:31). Kasoro mbili zilizorekebishwa:
+   1. `color: var(--t-1)` ni karibu NYEUSI — maandishi yalikuwa meusi juu
+      ya background nyeusi (hayakusomeka kabisa).
+   2. `position: absolute` ilikuwa bila container yenye `position: relative`,
+      hivyo chip ilielea nje ya media (ilionekana juu ya kadi, upande wa
+      kushoto). Sasa MediaFrame ni containing block. */
 .psh-media__dur {
   position: absolute;
   right: 10px;
   bottom: 10px;
+  z-index: 2;
   padding: 3px 8px;
   font-size: var(--fs-12);
-  font-weight: 500;
-  color: var(--t-1);
-  background: rgba(23, 32, 29, 0.72);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(15, 21, 18, 0.78);
   border-radius: var(--r-xs);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.psh-media {
+  position: relative;
 }
 
 /* ── Sauti ────────────────────────────────────────────────── */
@@ -286,9 +392,15 @@
   font-variant-numeric: tabular-nums;
 }
 .psh-poll__foot {
-  margin-top: 8px;
+  margin: 8px 0 0;
   font-size: var(--fs-12);
-  color: var(--t-3);
+  color: var(--t-2);
+  /* Kadi haina padding ya chini; engagement bar inafuata, kwa hiyo
+     nafasi ya ziada chini ya poll ingeonekana kama shimo.          */
+  padding-bottom: 0;
+}
+.psh-poll__opts {
+  margin-bottom: 0;
 }
 
 /* ── Tangazo ──────────────────────────────────────────────── */
@@ -686,27 +798,117 @@
 }
 
 /* ── Actions ──────────────────────────────────────────────── */
+/* ── Engagement: tabaka MBILI (kama reference) ──────────────
+   Tabaka 1 — muhtasari: reactions (emoji + jumla) kushoto,
+              "N maoni · M hashiriki" kulia.
+   Tabaka 2 — vitendo: Penda · Maoni · Shiriki · Tuma, vyenye
+              lebo (si icon pekee) na vipatanisho vya wima.
+
+   Card haina padding ya chini, kwa hiyo tabaka hizi zinagusa
+   kingo na kufunga kadi kwa mstari mmoja ulio wazi.                */
 .psh-feedactions {
+  margin-top: var(--s-3);
+  padding-top: 0;
+  border-top: 1px solid var(--line);
+  /* Bleed hadi kingo za kadi — card padding ni --s-4 pembeni */
+  margin-left: calc(var(--psh-bleed-x, var(--s-4)) * -1);
+  margin-right: calc(var(--psh-bleed-x, var(--s-4)) * -1);
+}
+
+/* Tabaka 1 — muhtasari wa reactions */
+.psh-feedactions__summary {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-top: 12px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 8px var(--s-4);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-12);
+  color: var(--t-2);
+}
+.psh-feedactions__reactions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* Rundo la emoji za reactions (zinapishana kama kwenye apps kubwa) */
+.psh-reactionstack {
+  display: inline-flex;
+  align-items: center;
+}
+.psh-reactionstack__item {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: var(--bg);
+  border: 1.5px solid var(--bg);
+  line-height: 1;
+  margin-left: -5px;
+}
+/* Rangi za rundo: zinatumia tokens zilizopo, hakuna rangi mpya */
+.psh-reactionstack__item--clap {
+  color: var(--c-gold);
+}
+.psh-reactionstack__item svg {
+  width: 13px;
+  height: 13px;
+}
+.psh-reactionstack__item--heart {
+  color: var(--c-error);
+}
+.psh-reactionstack__item--laugh {
+  color: var(--c-gold);
+}
+.psh-reactionstack__item:first-child {
+  margin-left: 0;
+}
+.psh-feedactions__count {
+  font-weight: 600;
+  color: var(--t-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.psh-feedactions__meta {
+  color: var(--t-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 359px) {
+  .psh-feedactions__meta {
+    display: none; /* skrini ndogo sana: muhtasari uwe reactions pekee */
+  }
+}
+
+/* Tabaka 2 — vitendo vyenye lebo */
+.psh-feedactions__bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: stretch;
 }
 .psh-feedaction {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 7px 10px;
+  min-height: 44px;
+  padding: 8px 6px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 0;
   background: transparent;
   color: var(--t-2);
   font-size: var(--fs-13);
   font-weight: 500;
   cursor: pointer;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+/* Vipatanisho vya wima kati ya vitendo */
+.psh-feedaction + .psh-feedaction {
+  border-left: 1px solid var(--line);
 }
 .psh-feedaction:hover {
   background: var(--bg-hover);
@@ -721,20 +923,14 @@
 .psh-feedaction.is-liked:hover {
   background: var(--c-green-soft);
 }
-.psh-feedaction--save {
-  margin-left: auto;
-  padding: 7px 9px;
-}
 .psh-feedaction.is-saved {
   color: var(--c-blue-700);
 }
 .psh-feedaction.is-saved:hover {
   background: var(--c-blue-soft);
 }
-.psh-feedaction--more {
-  padding: 7px 8px;
-  margin-left: 2px;
-}
+/* Hifadhi na Zaidi zimehamia kwenye muhtasari/header; hakuna
+   margin-left:auto tena kwa sababu bar ni grid ya columns 4 sawa. */
 
 /* ── Hali tupu ────────────────────────────────────────────── */
 .psh-feed__empty {
@@ -1772,4 +1968,251 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* ── Post-card refinements (2026-11-22) ─────────────────────
+   Mabadiliko yanayohusiana na FeedText mpya na tools za header. */
+
+/* Vitufe vya hifadhi/menyu juu-kulia kwenye kichwa cha chapisho */
+.psh-feeditem__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-top: -4px;
+}
+.psh-icobtn--sm {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--t-2);
+}
+.psh-icobtn--sm:hover {
+  background: var(--bg-hover);
+  color: var(--t-1);
+}
+.psh-icobtn--sm.is-saved,
+.psh-icobtn--sm[aria-pressed="true"] {
+  color: var(--c-blue-700);
+}
+
+/* Mwili wa maandishi: <p> ndani ya .psh-feedtext */
+.psh-feedtext__body {
+  margin: 0;
+  font-size: var(--fs-15);
+  line-height: 1.55;
+}
+.psh-feedtext__ctaChevron {
+  transition: transform var(--dur-1) var(--ease);
+}
+.psh-feedtext__ctaChevron--up {
+  transform: rotate(180deg);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PLACEHOLDER YA MEDIA — isichukue nafasi ya picha halisi
+   ══════════════════════════════════════════════════════════════
+   Tatizo: chapisho lenye media bila faili (mock au upload iliyoshindikana)
+   lilikuwa linachukua 4:3 kamili (hadi 460px) likiwa tupu, na glyph
+   ndogo 0.22 opacity. Mtumiaji anadhani picha imeshindwa kupakia.
+
+   Suluhisho: placeholder inakuwa "strip" fupi yenye glyph + maelezo,
+   si mraba mtupu. Picha halisi (--filled) haigusi kanuni hizi.      */
+/* Strip hii ni kwa media MOJA ya kawaida iliyoachwa (picha/video).
+   Reel na video yenye overlay ya play zinahitaji frame yake HALISI —
+   awali zilipata min-height 96px tu na media ya 496x34 ilionekana
+   kama mstari mweusi. `:not()` inaweka strip kwenye nafasi yake. */
+.psh-feeditem :is(.psh-media--placeholder):not(.psh-media--portrait, .psh-media--square, .psh-media--landscape, .psh-reel--media *) {
+  aspect-ratio: auto !important;
+  width: 100%;
+  min-height: 96px;
+  max-height: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  background: var(--bg-subtle);
+  border-style: dashed;
+  border-color: var(--line-2);
+}
+.psh-feeditem .psh-media--placeholder .psh-media__glyph {
+  opacity: 0.55;
+  color: var(--t-3);
+}
+.psh-feeditem .psh-media--placeholder .psh-media__glyph svg {
+  width: 26px;
+  height: 26px;
+}
+/* Maelezo yanakaa kando ya glyph, si chini ya uso */
+.psh-feeditem .psh-media--placeholder .psh-media__caption {
+  position: static;
+  padding: 0;
+  background: transparent;
+  font-size: var(--fs-13);
+  color: var(--t-2);
+  text-align: left;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   GALLERY — placeholder ndani ya grid
+   ══════════════════════════════════════════════════════════════
+   Kanuni ya juu (`.psh-feeditem .psh-media--placeholder`) inafanya
+   placeholder kuwa STRIP ya 96px — hiyo ni sahihi kwa media MOJA,
+   lakini ndani ya grid seli zinahitaji kujaza tile yao. Bila hii,
+   seli zilionekana tupu (glyph 26px katikati ya tile kubwa).        */
+.psh-feeditem .psh-gallery .psh-media--placeholder {
+  aspect-ratio: var(--psh-ar) !important;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--s-3);
+}
+.psh-feeditem .psh-gallery .psh-media--placeholder .psh-media__glyph svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Tiles zote zilingane kwa mwanga — placeholder ya kwanza haipaswi
+   kuwa nyeupe zaidi kuliko nyingine. */
+.psh-feeditem .psh-gallery .psh-media--placeholder {
+  background: var(--bg-subtle);
+  border-style: solid;
+  border-color: var(--line);
+}
+
+/* Play overlay ndani ya seli ya gallery (video kwenye grid) */
+.psh-gallery__play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-full);
+  background: rgba(15, 21, 18, 0.6);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   VERIFIED — tick ndogo kando ya jina
+   ══════════════════════════════════════════════════════════════
+   `Identity` tayari ina-render badge ya verified (SVG yenye tick
+   nyeupe), lakini haikuwa na udhibiti wa ukubwa/nafasi kwenye
+   header ya kadi. Hapa tunaisaidia: 15px, haipungui, inakaa
+   kando ya jina bila kuvunja mstari.                             */
+.psh-feeditem__head .psh-ident__top > svg[aria-label="Imethibitishwa"] {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin-left: -1px;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   ENEO LA KUGUSA — vichwa vya UI (si kadi)
+   ══════════════════════════════════════════════════════════════
+   Ukaguzi wa 2026-11-22 ulibaini vitufe vidogo kwenye vichwa:
+   tabs 36px na icobtn 34–36px. WCAG 2.5.8 inahitaji 24px kwa
+   kiwango cha AA na 44px kwa AAA; tunalenga 44 kwa uzoefu wa
+   kidole. Tunapanua ENEO LA KUGUSA bila kukuza kitufe kwa macho
+   (pseudo-element), ili mpangilio usibadilike.                    */
+.psh-htab,
+.psh-icobtn,
+.psh-qp__more {
+  position: relative;
+}
+.psh-htab::after,
+.psh-icobtn::after,
+.psh-qp__more::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 0 50%;
+  translate: -50% -50%;
+  min-width: 44px;
+  min-height: 44px;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   MAONI — hali tupu
+   ══════════════════════════════════════════════════════════════
+   Hali tupu ilikuwa icon pekee katikati ya panel kubwa tupu, ikionekana
+   kama panel iliyovunjika. Sasa ina mduara wa icon, kichwa na maelezo —
+   inasoma kama "hakuna kitu hapa bado", si kosa.                      */
+.psh-cmts__empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--s-6) var(--s-4);
+  text-align: center;
+}
+.psh-cmts__empty-ico {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: var(--r-full);
+  background: var(--c-green-soft);
+  color: var(--c-green-700);
+}
+.psh-cmts__empty-title {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--t-1);
+}
+.psh-cmts__empty-sub {
+  font-size: var(--fs-13);
+  color: var(--t-2);
+  max-width: 30ch;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   MAONI — kichwa na nukuu ya chapisho
+   ══════════════════════════════════════════════════════════════ */
+.psh-cmts__lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--t-1);
+}
+.psh-cmts__count {
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  background: var(--c-green-soft);
+  color: var(--c-green-700);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.psh-cmts__quote {
+  margin: 0;
+  padding: 10px 12px 11px;
+  border-left: 3px solid var(--c-green-soft-2);
+  border-radius: 0 10px 10px 0;
+  background: var(--bg-subtle);
+}
+.psh-cmts__quote-by {
+  margin-bottom: 3px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--t-2);
+  letter-spacing: 0.01em;
+}
+.psh-cmts__quote .psh-cmts__post {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  color: var(--t-1);
 }
