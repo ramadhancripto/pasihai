@@ -29,7 +29,6 @@ import {
   IconLink,
   IconShare,
   IconShield,
-  IconSpark,
   IconTag,
 } from '../icons.jsx'
 
@@ -48,6 +47,52 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
     return () => { live = false }
   }, [item.id, myId])
 
+  const [expanded, setExpanded] = useState(false)
+
+  // ── Maoni ya maonekeo (demo) — tu kuonesha muonekano wa panel
+  // Ipitishwa tu wakati data halisi haipo; haiondokezi maoni halisi ya server.
+  // Hisabati zisizotengenezwa (reaction counts) zimitumwa kwa 0 — si data haleli.
+  const DEMO_COMMENTS = [
+    {
+      id: 'demo-1',
+      text: 'Afrika ni hazina kubwa sana. ❤️',
+      userId: 'demo-daniel',
+      author: 'Daniel Mollel',
+      tone: 'blue',
+      at: '2h',
+      mine: false,
+      reactions: { count: 0 },
+    },
+    {
+      id: 'demo-2',
+      text: 'Tujivunie historia yetu na utamaduni wetu. 🙏',
+      userId: 'demo-amina',
+      author: 'Amina Said',
+      tone: 'green',
+      at: '3h',
+      mine: false,
+      reactions: { count: 0 },
+    },
+    {
+      id: 'demo-3',
+      text: 'PasiHai ni jukwaa bora la maarifa. 👏',
+      userId: 'demo-james',
+      author: 'James Chacha',
+      tone: 'gold',
+      at: '3h',
+      mine: false,
+      reactions: { count: 0 },
+    },
+  ]
+
+  const realList = Array.isArray(list) ? list : null
+  const demo = realList && realList.length === 0 && !item.stats?.comments
+  const displayList = demo ? DEMO_COMMENTS : realList
+  const stored = item.stats?.comments ?? (displayList ? displayList.length : 0)
+  const count = item.stats?.comments ?? stored
+  const showMore = stored > 3 && !expanded && !demo
+  const visible = expanded ? displayList : (displayList || []).slice(0, 3)
+
   const send = async (e) => {
     e?.preventDefault?.()
     const t = text.trim()
@@ -65,34 +110,51 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
     <div className="psh-cmts">
       <p className="psh-cmts__lead">
         <IconComment size={15} />
+        {count > 0 ? <span className="psh-cmts__count">{count}</span> : null}
       </p>
 
       {item.text ? <p className="psh-cmts__post">{plainText(item.text)}</p> : null}
 
       {!list ? (
         <p className="psh-cmts__empty">Inapakia maoni…</p>
-      ) : list.length === 0 ? (
-        <p className="psh-cmts__empty">
-          <IconSpark size={16} />
-        </p>
+      ) : (!realList && !demo) ? (
+        <div className="psh-cmts__empty-state">
+          <span className="psh-cmts__empty-ico" aria-hidden="true">
+            <IconComment size={20} />
+          </span>
+          <p className="psh-cmts__empty-title">Bado hakuna maoni</p>
+          <p className="psh-cmts__empty-sub">Kuwa wa kwanza kuchangia mawazo yako.</p>
+        </div>
       ) : (
-        <ul className="psh-cmts__list">
-          {list.map((c) => (
-            <li key={c.id} className={c.mine ? 'is-mine' : ''}>
-              <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
-                {String(c.author).split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-              </span>
-              <div className="psh-cmts__body">
-                <p className="psh-cmts__name">
-                  {c.author}
-                  {c.mine ? <span className="psh-cmts__you">Wewe</span> : null}
-                </p>
-                <p className="psh-cmts__text">{c.text}</p>
-                <p className="psh-cmts__at">{c.at}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          {demo ? (
+            <p className="psh-cmts__empty" style={{ fontSize: 11, color: 'var(--t-2)', marginBottom: 6 }}>
+              Maoni ya maonekeo (demo) — data halisi itatumika hapa
+            </p>
+          ) : null}
+          <ul className="psh-cmts__list">
+            {visible.map((c) => (
+              <li key={c.id} className={c.mine ? 'is-mine' : ''}>
+                <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
+                  {String(c.author).split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                </span>
+                <div className="psh-cmts__body">
+                  <p className="psh-cmts__name">
+                    {c.author}
+                    {c.mine ? <span className="psh-cmts__you">Wewe</span> : null}
+                  </p>
+                  <p className="psh-cmts__text">{c.text}</p>
+                  <p className="psh-cmts__at">{c.at}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {showMore ? (
+            <button type="button" onClick={() => setExpanded(true)}>
+              Ona maoni zaidi ({stored - 3})
+            </button>
+          ) : null}
+        </>
       )}
 
       <form className="psh-cmts__form" onSubmit={send}>
