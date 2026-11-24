@@ -27,9 +27,20 @@
   --feed-gap: 10px;
   --feed-card-pad: 14px;
   --feed-card-radius: 16px;
-  --feed-cap-portrait: min(92vh, 700px);
-  --feed-cap-landscape: min(60vh, 460px);
-  --feed-cap-square: min(70vh, 520px);
+  /* Vikomo vya media. Kanuni: kimo kinategemea UCHU WA SKRINI (vh)
+     na hakina ruhusa kuzidi sehemu ya kadi inayoonekana. `svh` ni
+     salama kwenye simu (haijumuishwi address bar inayojificha) —
+     `vh` inasababisha media kuwa ndefu kuliko skrini halisi. */
+  /* Simu: media moja ISIZIDI nusu ya skrini. 55svh ni kubwa vya kutosha
+     kwa video ya portrait (4:5) lakini haifanyi chapisho kimoja kuchukua
+     skrini yote — tatizo lililokuwa 70% kwenye 320x568. */
+  --feed-cap-portrait: min(55svh, 520px);
+  --feed-cap-landscape: min(44svh, 380px);
+  --feed-cap-square: min(50svh, 460px);
+  /* Upana wa juu zaidi wa media: haizidi safu ya maandishi ya kadi.
+     Bila hii, media ya portrait kwenye kadi pana inaonekana ndogo na
+     ile ya landscape inaonekana kubwa kupindukia. */
+  --feed-media-max-w: 640px;
   --feed-text-measure: 66ch;
   /* Kadi za mkondo zinatumia kipimo kimoja — safu nyingine za CSS
      zinazotumia --card-pad/--card-r zinasalia sawa. */
@@ -42,9 +53,10 @@
     --feed-gutter: 18px;
     --feed-gap: 14px;
     --feed-card-pad: 18px;
-    --feed-cap-portrait: min(78vh, 640px);
-    --feed-cap-landscape: min(58vh, 500px);
-    --feed-cap-square: min(68vh, 540px);
+    --feed-cap-portrait: min(60svh, 560px);
+    --feed-cap-landscape: min(46svh, 400px);
+    --feed-cap-square: min(54svh, 480px);
+    --feed-media-max-w: 660px;
   }
 }
 
@@ -54,9 +66,10 @@
     --feed-gap: 16px;
     --feed-card-pad: 20px;
     --feed-card-radius: 18px;
-    --feed-cap-portrait: min(72vh, 620px);
-    --feed-cap-landscape: min(62vh, 560px);
-    --feed-cap-square: min(70vh, 560px);
+    --feed-cap-portrait: min(58svh, 560px);
+    --feed-cap-landscape: min(46svh, 400px);
+    --feed-cap-square: min(52svh, 470px);
+    --feed-media-max-w: 640px;
   }
 }
 
@@ -293,7 +306,9 @@ html[data-chrome='hidden'] .psh-htabs {
   .psh-media {
   --psh-cap: var(--feed-cap-landscape);
   aspect-ratio: var(--psh-ar, 4 / 3);
-  width: min(100%, calc(var(--psh-cap) * var(--psh-ar-w, 1.3333)));
+  /* Media haizidi: upana wa safu, kimo cha skrini, wala upana wa juu
+     uliowekwa kwa ajili ya usomaji. Vikomo vitatu, moja inayoshinda. */
+  width: min(100%, var(--feed-media-max-w), calc(var(--psh-cap) * var(--psh-ar-w, 1.3333)));
   max-height: var(--psh-cap);
   min-height: 0;
   margin-inline: auto;
@@ -376,8 +391,11 @@ html[data-chrome='hidden'] .psh-htabs {
   .psh-feed:where(:not(.psh-feed--vertical-slide, .psh-feed--horizontal-slide))
     .psh-feeditem__body
     .psh-media {
+    /* Hii ILIKUWA `width: 100%; max-height: none;` — ikafuta vikomo
+       vyote vya media kwenye simu, hivyo video ya 4:5 ilijaa skrini
+       (70% kwenye 320x568). Hapa ni ukubwa wa frame pekee; vikomo
+       vinafanywa hapa chini kwa kanuni moja. */
     width: 100%;
-    max-height: none;
     margin-inline: 0;
     border: 0;
     border-radius: 0;
@@ -385,8 +403,25 @@ html[data-chrome='hidden'] .psh-htabs {
   .psh-feed:where(:not(.psh-feed--vertical-slide, .psh-feed--horizontal-slide))
     .psh-feeditem__body
     .psh-media--portrait {
-    max-height: min(80vh, 640px);
-    aspect-ratio: var(--psh-ar, 3 / 4);
+    /* Uamuzi wa muundo: kwenye simu media YOTE inagusa kingo — upana
+       kamili, urefu unadhibitiwa. Awali portrait ilikuwa na upana wa
+       uwiano (250px kwenye skrini ya 320px) ikiacha nafasi zisizo sawa
+       kila upande, wakati landscape iligusa kingo. Sasa ni kanuni moja:
+       upana == safu, urefu == kikomo cha skrini.
+       Portrait haiwezi kuonyeshwa yote kwa uwiano wake ndani ya kikomo,
+       hivyo `cover` inakata juu/chini kidogo (kama video za TikTok/IG).
+       Picha NZIMA inaonekana kwenye lightbox (bonyeza). */
+    width: 100%;
+    height: min(var(--feed-cap-portrait), 55svh);
+    max-height: none;
+    margin-inline: 0;
+    aspect-ratio: auto;
+  }
+  .psh-feed:where(:not(.psh-feed--vertical-slide, .psh-feed--horizontal-slide))
+    .psh-feeditem__body
+    .psh-media--portrait
+    .psh-media__asset {
+    object-fit: cover;
   }
   .psh-feed:where(:not(.psh-feed--vertical-slide, .psh-feed--horizontal-slide))
     .psh-feeditem__body
@@ -608,11 +643,26 @@ html[data-chrome='hidden'] .psh-htabs {
     column-gap: 28px;
     align-items: start;
   }
-  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body {
-    grid-template-columns: minmax(0, 55%) minmax(0, 1fr);
+  /* Safu ya media inapangwa kwa MWELEKEO HALISI wa media. Sababu:
+     media ya portrait (4:5) na ile ya landscape (16:9) zina upana
+     tofauti sana kwa urefu ule ule, hivyo safu moja ya 55% iliacha
+     nafasi tupu kwa portrait na kubana maandishi kwa landscape.
+     CE: `max-content`/`auto` hazikufaa — safu ilijikunja hadi upana wa
+     content (28px) kwa sababu media ina `width: min(...)` ndani ya grid.
+     Suluhisho: safu ya asilimia thabiti kwa kila mwelekeo, na media
+     inayojaza safu hiyo (max-width: 100%). Portrait anapata safu nyembamba
+     (hakuna tupu); landscape anapata safu pana zaidi. */
+  .psh-feeditem[data-has-media='true'][data-caption='short'][data-orient='portrait'] .psh-feeditem__body,
+  .psh-feeditem[data-has-media='true'][data-caption='long'][data-orient='portrait'] .psh-feeditem__body {
+    grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
   }
-  .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body {
-    grid-template-columns: minmax(0, 48%) minmax(0, 1fr);
+  .psh-feeditem[data-has-media='true'][data-caption='short'][data-orient='square'] .psh-feeditem__body,
+  .psh-feeditem[data-has-media='true'][data-caption='long'][data-orient='square'] .psh-feeditem__body {
+    grid-template-columns: minmax(0, 50%) minmax(0, 1fr);
+  }
+  .psh-feeditem[data-has-media='true'][data-caption='short'][data-orient='landscape'] .psh-feeditem__body,
+  .psh-feeditem[data-has-media='true'][data-caption='long'][data-orient='landscape'] .psh-feeditem__body {
+    grid-template-columns: minmax(0, 56%) minmax(0, 1fr);
   }
   /* Safu ya 2: maandishi · label · CTA */
   .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body > *,
@@ -636,11 +686,23 @@ html[data-chrome='hidden'] .psh-htabs {
   .psh-feeditem[data-has-media='true'] .psh-feeditem__body > .psh-feeditem__video-tappable > .psh-reel--media > .psh-reel__meta {
     padding: 10px 12px 0;
   }
+  /* UKAGUZI: `align-items: center` ilifanya maandishi yasogee katikati ya
+     safu, ikionekana kama yameelea mbali na kichwa cha kadi. Maandishi
+     yanapaswa kuanza juu, sambamba na media. Tunatoa `align-items` na
+     kuacha gridi ya kawaida (`stretch`), ambayo inaweka kila kitu juu. */
+  .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body,
+  .psh-feeditem[data-has-media='true'][data-caption='none'] .psh-feeditem__body {
+    align-items: start;
+  }
   /* Media inajaza safu yake hadi kikomo cha urefu; ikiwa urefu umefikia
      kikomo, upana hupungua ili UWIANO UHAKIKA (hakuna kunyoshwa). */
   .psh-feeditem[data-has-media='true'][data-caption='short'] .psh-feeditem__body .psh-media,
   .psh-feeditem[data-has-media='true'][data-caption='long'] .psh-feeditem__body .psh-media {
-    width: min(100%, calc(var(--psh-cap) * var(--psh-ar-w, 1.3333)));
+    /* Media inajaza safu yake (100%), kisha vikomo vya urefu vinatumika.
+       Bila `width: 100%` ya ndani, media ilishikamana na `--psh-cap` na
+       kuacha tupu kubwa ndani ya safu. */
+    width: 100%;
+    max-width: 100%;
     max-height: var(--psh-cap);
     margin-inline: auto;
   }
