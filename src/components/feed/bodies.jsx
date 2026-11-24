@@ -135,7 +135,7 @@ function useClamped(lines = 1) {
    Mwongozo huu unatumika kwa skrini zote — hakuna mistari 3 kwenye
    desktop tena, kwani kadi zisizo na caption moja kwa moja zinaonekana
    tofauti kwa urefu na kuvuruga mtiririko. */
-function FeedText({ text }) {
+export function FeedText({ text }) {
   const [expanded, setExpanded] = useState(false)
   const [ref, clamped] = useClamped(1)
   if (!text) return null
