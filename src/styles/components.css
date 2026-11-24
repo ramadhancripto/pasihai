@@ -8,28 +8,37 @@
 /* Muundo: alama ya "P" (SVG) + jina kama MAANDISHI. Nafasi kati yao ni
    `0.22em` ya ukubwa wa alama — hivyo inabaki sawa kwa ukubwa wowote
    (20px header hadi 120px login) bila kupima pixel kwa pixel. */
+/* Muundo: alama ya "P" (SVG) + "asiHai" kama maandishi. Kwa pamoja ni
+   "PasiHai" — alama NDIO herufi ya kwanza, sio picha ya ziada.
+ 
+   Nafasi: -0.07em. Upande wa kulia wa alama una nafasi tupu ya ndani
+   (bowl haigusi ncha), hivyo `gap` ya kawaida ingeonekana kama pengo
+   kubwa kati ya "P" na "a". Hii inaunganisha kama kwenye reference.
+ 
+   RANGI: `color` MOJA. Alama inachukua `currentColor` — hakuna kijani
+   cha pili. (Awali alama ilikuwa --c-green na maandishi --c-green-700:
+   rangi mbili zikionekana pamoja.) */
 .psh-wordmark {
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--wm-size, 30px) * 0.16);
-  font-family: var(--font-display);
-  font-size: calc(var(--wm-size, 30px) * 0.82);
-  font-weight: 700;
-  letter-spacing: -0.028em;
+  gap: calc(var(--wm-size, 30px) * -0.07);
+  font-family: var(--font-brand);
+  font-size: calc(var(--wm-size, 30px) * 0.84);
+  font-weight: 800;
+  letter-spacing: -0.025em;
   line-height: 1;
   white-space: nowrap;
-  color: var(--c-green-700);
+  color: #1a8c50;
 }
 .psh-wordmark__mark {
   flex: 0 0 auto;
-  color: var(--c-green);
+  color: inherit;
 }
 .psh-wordmark__text {
-  /* "P" ya alama na "asiHai" ya maandishi hufanya "PasiHai" moja.
-     Herufi ya kwanza haihitaji kubadilishwa — inaonekana kama "P"
-     ya pamoja kwa sababu alama inakaa kwenye baseline. */
+  /* "asiHai" — ondoa nafasi ya kawaida ya mwanzo ili "a" isikae mbali
+     na "P". */
   display: inline-block;
-  transform: translateY(0.02em);
+  margin-left: -0.02em;
 }
 .psh-logo--full {
   display: inline-flex;
@@ -294,6 +303,118 @@
   color: var(--t-2);
   line-height: 1.4;
   flex-wrap: wrap;
+}
+/* Kichwa cha chapisho: vitendo vya kijamii viko mstari mmoja na
+   meta, upande wa kulia. Pale nafasi haitoshi (simu 320px), vinashuka
+   mstari wake — hakuna kinachokatwa. */
+/* Kichwa cha kadi ni MISTARI MIWILI kila wakati:
+     mstari 1 → jina · ✓ · pill
+     mstari 2 → uhusiano · muda ......... [kitendo]
+   TATIZO (2026-11-22) na suluhisho:
+     Kadi zenye kitendo zilikuwa mistari 3 (67px) na zisizo na kitendo
+     mistari 2 (40px) — kadi zilikaa vibaya. Sababu: "Unafuatialia ·
+     saa 2" (96px) + "Omba Urafiki" (108px) = 204px + gaps 15 = 219px,
+     lakini nafasi ni 212px → mstari mpya.
+   Sasa meta hairuhusiwi kuvunjika (`nowrap`); sehemu ya uhusiano/muda
+   inapungua kwa ellipsis ikiwa nafasi ni ndogo, na kitendo kinabaki
+   KAMILI (flex: 0 0 auto). Matokeo: mistari 2 kila mahali. */
+.psh-ident__action-inline {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 2px;
+}
+/* Lebo ya kitendo kwenye meta ni ndogo kwa makusudi: 11px + padding
+   finyu inatosha kwa "Omba Urafiki" (98px) kukaa mstari mmoja na
+   "Unafuatialia · saa 2" (96px) ndani ya 212px ya kichwa cha kadi. */
+.psh-ident__meta .psh-feed-social--inline .psh-feed-social__btn {
+  padding: 1px 6px;
+  font-size: var(--fs-11);
+  line-height: 1.6;
+}
+/* Meta isivunjike; sehemu ya maandishi inapungua kwa ellipsis */
+.psh-ident:has(.psh-ident__action-inline) .psh-ident__meta {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+/* Kikundi cha meta (uhusiano · muda) kinapungua KWA PUJO.
+   Bila hii, `flex` iligawanya nafasi kwa kila span — "Unafuatialia"
+   ikawa "Unafua…" na "saa 2" ikawa "s…". Sasa kikundi kizima
+   kinapungua pamoja, na kitendo kinabaki kamili. */
+/* Kikundi hiki ni BLOCK yenye ellipsis — `inline-flex` haitoi
+   text-overflow, ndiyo maana "saa 2" ilikatwa katikati bila "...".
+   Sasa kikundi kizima kinapungua kwa ellipsis moja safi. */
+.psh-ident__metatext {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psh-ident__metatext > * {
+  white-space: nowrap;
+}
+/* Mstari wa jina: hauvunjiki. Jina hupungua kwa ellipsis, pill
+   inabaki. Bila hii, jina refu + pill lilienda mstari wa pili na
+   kichwa kikawa mistari 3-4 kwenye 320px. */
+.psh-ident__top {
+  flex-wrap: nowrap;
+}
+.psh-ident__top .psh-ident__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psh-ident__top > svg,
+.psh-ident__top > .psh-chip {
+  flex: 0 0 auto;
+}
+
+/* Skrini ndogo sana (320–380px): leb ndefu "Omba Urafiki" inakaa
+   icon PEKEE yenye aria-label — nafasi ya meta inabaki ya kutosha
+   na mistari inasalia miwili. Lebo inarudi kwenye 390px+.
+   Kipimo: 320px → nafasi ya meta ni 212px; "Unafuatialia · saa 2"
+   96px + "Omba Urafiki" 108px = 204 + gaps 15 > 212 → ilikatwa
+   kuwa "U · s". */
+/* ══════════════════════════════════════════════════════════════
+   SKRINI NDOGO (320–380px) — kichwa kinarudi mistari 2
+   ══════════════════════════════════════════════════════════════
+   Kwenye 320px nafasi ya kichwa ni 212px. "Unafuatialia · saa 2"
+   (96px) + "Omba Urafiki" (98px) hazitoshi mstari mmoja — na
+   kuzibana kwa ellipsis kungefanya "Unafua…" bila muda.
+   Kwa hiyo kwenye skrini hizi kitendo kinarudi sehemu ya tatu,
+   mstari wake mwenyewe (kichwa = mistari 3 kwa kadi zenye kitendo).
+   Hii ni sahihi: nafasi ndogo = mpangilio unaobadilika, si
+   maandishi yanayokatwa. Kuanzia 390px (simu ya kawaida) ni
+   mistari 2 kila mahali. */
+@media (max-width: 380px) {
+  .psh-ident:has(.psh-ident__action-inline) .psh-ident__meta {
+    flex-wrap: wrap;
+  }
+  .psh-ident__metatext {
+    flex: 1 1 100%;
+  }
+  .psh-ident__action-inline {
+    margin-left: 0;
+    padding-left: 0;
+  }
+  .psh-ident__meta .psh-feed-social--inline .psh-feed-social__btn {
+    padding: 2px 8px;
+  }
+  /* Pill ya aina ya entity ("Mbunifu", "Channel") inafichwa kwenye
+     320–380px: badge ile ile ipo kwenye avatar, na nafasi yake
+     (72px) inahitajika kwa JINA — bila hii "Neema Beats" ikawa
+     "Neema…". Jina kamili ni muhimu kuliko lebo inayorudia badge. */
+  .psh-ident__top > .psh-chip {
+    display: none;
+  }
+}
+.psh-ident__action-inline .psh-feed-social--inline {
+  margin: 0;
 }
 .psh-ident__rel {
   font-weight: 500;

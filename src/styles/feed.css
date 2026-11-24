@@ -2224,35 +2224,27 @@
 }
 
 /* ══════════════════════════════════════════════════════════════
-   MAANDISHI — kufunga kwa mistari 2
+   MAANDISHI — kufunga kwa MSTARI MMOJA
    ══════════════════════════════════════════════════════════════
-   MAELEKEZO YA MTUMIAJI: maelezo yanayozidi mstari mmoja (au nusu)
-   yafungwe, "Zaidi" ionekane kufungua.
+   MAELEKEZO YA MTUMIAJI (mara mbili): "nilikua naomba msitari wa
+   kwanza tu mmoja wa maelezo kisha ... zaidi au ... more ili
+   kutoharibu muonekan wa UI — uwe na maelezo mengi kwa anaye taka
+   kusoma taarifa au maelezo, kama Facebook au Instagram."
 
-   Tunachagua mistari 2, sio 1: mstari mmoja hukata mawazo katikati
-   na hufanya kila chapisho kifanane — hakuna mtu anayeweza kuamua
-   kama anahitaji kufungua. Mistari 2 inatoa muktadha wa kutosha
-   (takriban maneno 20-26 kwenye 390px) na "Zaidi" inabaki wazi.
+   Kwa hiyo: mstari MMOJA kila mahali. "Zaidi" inafungua maelezo
+   yote. Hii inafanya kadi zote zilingane kwa urefu — muonekano
+   safi wa mtiririko, bila mstari mmoja kuwa mrefu kuliko mwingine.
 
    `-webkit-line-clamp` ni njia pekee inayofunga kwa MISTARI halisi
    na kuweka ellipsis mahali sahihi. Inasaidiwa na vivinjari vyote
    vikuu (Chrome, Safari, Firefox 68+, Edge).
-   Ukaguzi wa JS (useClamped) unaamua kama kitufe kinaonekana.  */
+   Ukaguzi wa JS (useClamped) unaamua kama "Zaidi" inaonekana.  */
 .psh-feedtext__body--clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
   overflow: hidden;
-}
-
-/* Kwenye skrini pana mistari ni mirefu — mistari 3 inatosha kwa
-   muktadha sawa na mistari 2 kwenye simu. */
-@media (min-width: 1024px) {
-  .psh-feedtext__body--clamped {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-  }
 }
 
 /* ══════════════════════════════════════════════════════════════

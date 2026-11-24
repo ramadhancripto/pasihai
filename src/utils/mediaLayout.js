@@ -126,16 +126,109 @@ export function captionLengthOf(item) {
   return text.length >= CAPTION_LONG_AT ? 'long' : text.length > 0 ? 'short' : 'none'
 }
 
+/* ══════════════════════════════════════════════════════════════
+   FRAME YA MEDIA — uwiano unatoka kwa FAILI, si kwa kubuni
+   ──────────────────────────────────────────────────────────────
+   TATIZO (2026-11-22): video zilizoonyeshwa vibaya baada ya
+   kurekebisha zile za awali.
+
+   Chanzo halisi: `media.ratio` na `media.width/height` si vyanzo
+   viwili vya ukweli sawa.
+     · `mapReel()` huweka `ratio: '4 / 5'` kwa REEL ZOTE — hata
+       zile zenye video ya 16:9. `mediaAspect()` inapendelea
+       width/height (sahihi) KWA ORIENTATION, lakini MediaFrame
+       inaweka `aspect-ratio: ratio` kwenye CSS — kwa hiyo frame
+       ilikuwa 4:5 wakati video ni 16:9 → `object-fit: contain`
+       ikaacha mapengo meusi juu/chini (au kando) na kadi
+       ikaonekana "imesimama" na nafasi tupu.
+     · Video bila metadata yoyote ilipata fallback 4 / 3 — 9:16
+       ikawa mraba, tena na mapengo.
+
+   SULUHISHO: uwiano mmoja tu unaotumika kwenye frame.
+     1. width/height halisi (media_meta ya upload) — wa kuaminiwa zaidi
+     2. `media.ratio` ikiwa ni sahihi kwa mwelekeo WAKE (k.m. '4 / 5'
+        kwa portrait, '16 / 9' kwa landscape)
+     3. Video: hakuna kipimo → 16 / 9 (kawaida ya video, si 4 / 3)
+        Picha: hakuna kipimo → 4 / 3
+     4. Kwa hayo yote, kama `ratio` inapingana na width/height kwa
+        zaidi ya 12%, width/height inashinda (data halisi ya faili).
+   ══════════════════════════════════════════════════════════════ */
+
+export const FALLBACK_RATIO_VIDEO = '16 / 9'
+export const FALLBACK_RATIO_IMAGE = '4 / 3'
+
+function isVideoMedia(media, kind) {
+  return media?.mediaType === 'video' || kind === 'video' || kind === 'reel'
+}
+
+/* ── Uwiano mmoja sahihi kwa media (string 'w / h') ────────── */
+export function frameRatio(media, kind) {
+  const isVideo = isVideoMedia(media, kind)
+  const fallback = isVideo ? FALLBACK_RATIO_VIDEO : FALLBACK_RATIO_IMAGE
+
+  const width = Number(media?.width)
+  const height = Number(media?.height)
+  const hasPixels = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+  const declared = parseRatio(media?.ratio)
+
+  if (!hasPixels) {
+    // Hakuna kipimo halisi: tumia ratio iliyowekwa kama ni ya maana,
+    // vinginevyo fallback ya aina ya media.
+    if (declared && declared > 0.2 && declared < 5) return formatRatio(declared)
+    return fallback
+  }
+
+  const actual = width / height
+  if (!declared) return formatRatio(actual)
+
+  // Tumia ratio iliyowekwa pale tu inapokubaliana na faili (10%).
+  const drift = Math.abs(declared - actual) / actual
+  return drift <= 0.12 ? formatRatio(declared) : formatRatio(actual)
+}
+
+function formatRatio(n) {
+  if (!Number.isFinite(n) || n <= 0) return FALLBACK_RATIO_IMAGE
+  // Ratios za kawaida: tumia namba safi zinazosomeka
+  const common = [
+    [16 / 9, '16 / 9'],
+    [9 / 16, '9 / 16'],
+    [4 / 3, '4 / 3'],
+    [3 / 4, '3 / 4'],
+    [1, '1 / 1'],
+    [4 / 5, '4 / 5'],
+    [5 / 4, '5 / 4'],
+    [3 / 2, '3 / 2'],
+    [2 / 3, '2 / 3'],
+    [1.91, '1.91 / 1'],
+  ]
+  for (const [value, label] of common) {
+    if (Math.abs(n - value) / value < 0.02) return label
+  }
+  return `${Number(n.toFixed(4))} / 1`
+}
+
+/* ── Uwiano wa FRAME kama namba ────────────────────────────────
+   Ni ile ile inayotumika kwenye `<MediaFrame>`, ili `data-orient`
+   ya kadi isipingane na fremu inayoonekana. Kadi yenye placeholder
+   (hakuna faili) inaonekana kwa 16:9 — kwa hiyo mwelekeo wake ni
+   landscape, si portrait ya metadata ya kubuni. */
+export function frameAspect(media, kind) {
+  if (!media?.url) return 16 / 9 // placeholder (angalia MediaFrame)
+  return mediaAspect(media)
+}
+
 /* ── Muhtasari mmoja wa mpangilio wa item (unatumiwa na UI) ── */
 export function layoutFor(item) {
   const items = mediaItemsOf(item)
   const media = items[0] || null
-  const aspect = mediaAspect(media)
+  const aspect = frameAspect(media, item?.kind)
+  // Uwiano unaotumika kwenye frame: mmoja tu, kutoka frameRatio().
+  const ratio = frameRatio(media, item?.kind)
   return {
     postType: postTypeOf(item),
     orientation: orientationOf(aspect),
     aspect,
-    aspectCss: media?.ratio || aspectToCss(aspect),
+    aspectCss: ratio,
     aspectNumber: Number(aspect.toFixed(4)),
     mediaCount: items.length,
     galleryShape: galleryShape(items.length),
