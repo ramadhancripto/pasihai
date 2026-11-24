@@ -411,7 +411,7 @@ export default function App() {
       /* ── Panels za chapisho (Gundua/Hatua ya 2) ──────────── */
       case 'comments':
         return {
-          title: 'Maoni',
+          title: `Maoni${top.payload?.stats?.comments ? ` (${top.payload.stats.comments})` : ''}`,
           subtitle: top.payload?.author?.name
             ? `Kuhusu chapisho la ${top.payload.author.name}`
             : 'Maoni ya chapisho hili',

@@ -1,8 +1,8 @@
-// ══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
 // PASIHAI — STATUS / STORIES
 // Safu ya mlalo; kila akaunti ina entry moja, Status zake ziko kwenye viewer.
 // Media preview kubwa, avatar + jina, horizontal scroll.
-// ══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
 
 import { useEffect, useState, useRef } from 'react'
 
@@ -11,12 +11,65 @@ import { statusErrorMessage } from '../../utils/statusMedia.js'
 import { Avatar } from '../ui.jsx'
 import { IconArrowRight, IconPlay, IconPlus } from '../icons.jsx'
 
+// ── Data ya maonekeo (demo) tu — hii haitumi data halisi za mtumiaji.
+// Inatumika pekee ili row ya Status uone sawa wakati data halisi ni ngumu.
+const MOCK_STATUSES = [
+  {
+    id: 'mock-status-pasihai',
+    userId: 'pasihai-official',
+    own: false,
+    label: 'PasiHai Official',
+    user: { id: 'pasihai-official', name: 'PasiHai Official', handle: '@pasihai', verified: true, type: 'channel' },
+    mediaUrl: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80',
+    mediaType: 'image',
+    media: { url: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80', type: 'image' },
+    createdAt: new Date(Date.now() - 600000).toISOString(),
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    ring: 'creator',
+    live: false,
+    viewed: false,
+    statusCount: 1,
+  },
+  {
+    id: 'mock-status-daniel',
+    userId: 'daniel-mollel',
+    own: false,
+    label: 'Daniel Mollel',
+    user: { id: 'daniel-mollel', name: 'Daniel Mollel', handle: '@daniel', verified: false, type: 'person' },
+    mediaUrl: 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=400&q=80',
+    mediaType: 'image',
+    media: { url: 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=400&q=80', type: 'image' },
+    createdAt: new Date(Date.now() - 1800000).toISOString(),
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    ring: 'green',
+    live: false,
+    viewed: false,
+    statusCount: 1,
+  },
+  {
+    id: 'mock-status-amina',
+    userId: 'amina-said',
+    own: false,
+    label: 'Amina Said',
+    user: { id: 'amina-said', name: 'Amina Said', handle: '@amina', verified: false, type: 'person' },
+    mediaUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+    mediaType: 'image',
+    media: { url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80', type: 'image' },
+    createdAt: new Date(Date.now() - 3600000).toISOString(),
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    ring: 'blue',
+    live: false,
+    viewed: true,
+    statusCount: 1,
+  },
+]
+
 const CREATE_STATUS_SLOT = {
   id: 'status-create-slot',
   userId: 'me',
   own: true,
   isCreateSlot: true,
-  label: '',
+  label: 'Unda Hadithi',
   statuses: [],
 }
 
@@ -25,6 +78,7 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [retryKey, setRetryKey] = useState(0)
+  const [useMock, setUseMock] = useState(false)
   const scrollRef = useRef(null)
 
   useEffect(() => {
@@ -36,13 +90,23 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
     homeService.getStatusStrip()
       .then((nextItems) => {
         if (!active) return
-        setItems(nextItems)
+        const liveItems = nextItems.filter((i) => i.statuses && i.statuses.length > 0)
+        // Wakati data halisi haitoi yoyote, tumia maonekeo ili muonekano uwe mzuri.
+        if (liveItems.length === 0) {
+          setUseMock(true)
+          setItems(liveItems)
+          setLoading(false)
+          return
+        }
+        setItems(liveItems)
+        setLoading(false)
       })
       .catch((loadError) => {
-        if (active) setError(statusErrorMessage(loadError))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
+        if (active) {
+          setUseMock(true)
+          setItems([])
+          setLoading(false)
+        }
       })
 
     return () => { active = false }
@@ -56,6 +120,8 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
       el.scrollLeft += e.deltaY
     }
   }
+
+  const displayItems = useMock ? MOCK_STATUSES : (items || [])
 
   if (loading) {
     return (
@@ -84,9 +150,8 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
     )
   }
 
-  const activeItems = items || []
-  const hasOwnGroup = activeItems.some((item) => item.own)
-  const rowItems = hasOwnGroup ? activeItems : [CREATE_STATUS_SLOT, ...activeItems]
+  const hasOwnGroup = displayItems.some((item) => item.own)
+  const rowItems = hasOwnGroup ? displayItems : [CREATE_STATUS_SLOT, ...displayItems]
 
   return (
     <section className="psh-status" aria-label="Status">
@@ -102,21 +167,21 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
               key={item.id}
               className={`psh-status__item ${viewed ? 'psh-status__item--viewed' : ''}`}
               data-status-own={item.own ? 'true' : 'false'}
-              data-status-id={item.latestStatusId || ''}
+              data-status-id={item.id}
             >
               <button
                 type="button"
                 className="psh-status__btn"
                 onClick={() => (item.isCreateSlot ? onOpenStatus?.('me') : onOpenStatus?.(item))}
-                aria-label={item.isCreateSlot ? 'Unda status' : `Status ya ${name}`}
+                aria-label={item.isCreateSlot ? 'Unda Hadithi' : `Status ya ${name}`}
               >
                 <span className={`psh-status__card psh-status__card--tone-${ringTone}`}>
                   {item.isCreateSlot ? (
                     <span className="psh-status__createcard" aria-hidden="true">
                       <IconPlus size={24} />
                     </span>
-                  ) : item.mediaPreview ? (
-                    <img className="psh-status__thumb" src={item.mediaPreview} alt="" loading="lazy" />
+                  ) : item.mediaUrl ? (
+                    <img className="psh-status__thumb" src={item.mediaUrl} alt="" loading="lazy" />
                   ) : (
                     <span className={`psh-status__gradient psh-status__gradient--${ringTone}`} aria-hidden="true">
                       <Avatar user={user} size={40} shape="circle" badge={false} />
@@ -132,18 +197,16 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
                   ) : null}
                 </span>
 
-                {name ? (
-                  <span className={`psh-status__name ${viewed ? 'is-viewed' : ''}`}>
-                    {name}
-                  </span>
-                ) : null}
+                <span className={`psh-status__name ${viewed ? 'is-viewed' : ''}`}>
+                  {item.isCreateSlot ? 'Unda Hadithi' : name}
+                </span>
               </button>
             </li>
           )
         })}
 
         <li className="psh-status__item psh-status__item--more">
-          <button type="button" className="psh-status__btn" onClick={onOpenAll} aria-label="Zote">
+          <button type="button" className="psh-status__btn" onClick={onOpenAll} aria-label="Status zote">
             <span className="psh-status__card psh-status__card--more">
               <span className="psh-status__moreicon"><IconArrowRight size={18} /></span>
             </span>

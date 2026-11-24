@@ -272,12 +272,12 @@ export const feedService = {
     return contentRepository.listSaved()
   },
 
-  async listComments(itemId) {
-    return contentRepository.listComments(itemId)
+  async listComments(itemId, { myId } = {}) {
+    return contentRepository.listComments(itemId, { myId })
   },
 
-  async addComment(itemId, text) {
-    return contentRepository.addComment(itemId, text)
+  async addComment(itemId, text, options = {}) {
+    return contentRepository.addComment(itemId, text, options)
   },
 
   async hidePost(itemId) {

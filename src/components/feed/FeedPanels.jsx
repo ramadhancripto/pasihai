@@ -16,6 +16,7 @@ import { Avatar, Button } from '../ui.jsx'
 import { feedService } from '../../services/feedService.js'
 import { homeService } from '../../services/homeService.js'
 import { chatService } from '../../services/chatService.js'
+import { identityRepository } from '../../data/repositories/index.js'
 import { ValidationError } from '../../utils/errors.js'
 import { StatusConfigurationError, statusErrorMessage, validateStatusDraft, validateStatusFile } from '../../utils/statusMedia.js'
 import {
@@ -38,19 +39,21 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
   const [list, setList] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [myId, setMyId] = useState(null)
 
   useEffect(() => {
     let live = true
-    feedService.listComments(item.id).then((c) => live && setList(c))
+    identityRepository.getCurrentUser().then((u) => live && u && setMyId(u.id)).catch(() => {})
+    feedService.listComments(item.id, { myId: myId || undefined }).then((c) => live && setList(c))
     return () => { live = false }
-  }, [item.id])
+  }, [item.id, myId])
 
   const send = async (e) => {
     e?.preventDefault?.()
     const t = text.trim()
     if (!t || busy) return
     setBusy(true)
-    const c = await feedService.addComment(item.id, t)
+    const c = await feedService.addComment(item.id, t, { myId })
     setList((l) => [...(l || []), c])
     setText('')
     setBusy(false)
@@ -77,7 +80,7 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
           {list.map((c) => (
             <li key={c.id} className={c.mine ? 'is-mine' : ''}>
               <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
-                {c.author.split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                {String(c.author).split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
               </span>
               <div className="psh-cmts__body">
                 <p className="psh-cmts__name">
