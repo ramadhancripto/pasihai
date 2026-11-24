@@ -139,33 +139,39 @@
 }
 
 /* "Soma zaidi" pill — inaonekana chini ya maandishi yaliyokunjwa */
-/* "Soma zaidi" — kitufe kigumu cha kijani kama kwenye reference.
-   Eneo la kugusa linafikia 32px kwa urefu (padding 6 + 13px/1.4). */
+/* "Zaidi" — kiungo cha maandishi (si pill kubwa).
+   MAELEKEZO YA MTUMIAJI: maelezo yanayozidi mstari mmoja yafungwe, na
+   "More" ionekane. Kwenye reference "More" ni neno dogo la kijani chini
+   ya maandishi — halishindani na maudhui. Pill kubwa ilikuwa ya "Soma
+   zaidi" ya awali; hiyo ilikuwa kama kitufe cha CTA, sio kiendelezi. */
 .psh-feedtext__cta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-top: var(--s-2);
-  padding: 6px 14px;
-  min-height: 32px;
+  gap: 3px;
+  margin-top: 2px;
+  margin-left: -2px;
+  padding: 2px 4px;
   border: 0;
-  border-radius: var(--r-full);
-  background: var(--c-green-solid);
-  color: var(--on-green);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--c-green-700);
   font-size: var(--fs-13);
   font-weight: 600;
+  line-height: 1.4;
   cursor: pointer;
   transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
 .psh-feedtext__cta:hover {
-  background: var(--c-green-700);
+  background: var(--c-green-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* Eneo la kugusa 44px bila kukuza kitufe kwa macho (WCAG 2.5.8) */
 .psh-feedtext__cta { position: relative; }
 .psh-feedtext__cta::after {
   content: '';
   position: absolute;
-  inset: -6px -4px;
+  inset: -10px -6px;
   border-radius: inherit;
 }
 .psh-feedtext__cta:active {
@@ -2215,4 +2221,87 @@
   background: transparent;
   border-radius: 0;
   color: var(--t-1);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   MAANDISHI — kufunga kwa mistari 2
+   ══════════════════════════════════════════════════════════════
+   MAELEKEZO YA MTUMIAJI: maelezo yanayozidi mstari mmoja (au nusu)
+   yafungwe, "Zaidi" ionekane kufungua.
+
+   Tunachagua mistari 2, sio 1: mstari mmoja hukata mawazo katikati
+   na hufanya kila chapisho kifanane — hakuna mtu anayeweza kuamua
+   kama anahitaji kufungua. Mistari 2 inatoa muktadha wa kutosha
+   (takriban maneno 20-26 kwenye 390px) na "Zaidi" inabaki wazi.
+
+   `-webkit-line-clamp` ni njia pekee inayofunga kwa MISTARI halisi
+   na kuweka ellipsis mahali sahihi. Inasaidiwa na vivinjari vyote
+   vikuu (Chrome, Safari, Firefox 68+, Edge).
+   Ukaguzi wa JS (useClamped) unaamua kama kitufe kinaonekana.  */
+.psh-feedtext__body--clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Kwenye skrini pana mistari ni mirefu — mistari 3 inatosha kwa
+   muktadha sawa na mistari 2 kwenye simu. */
+@media (min-width: 1024px) {
+  .psh-feedtext__body--clamped {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   SHIRIKI (repost) vs TUMA — hali tofauti
+   ══════════════════════════════════════════════════════════════
+   Vitufe viwili vinaonekana sawa kwa macho lakini hufanya mambo
+   tofauti kabisa. Hali ya repost lazima ionekane — mtumiaji
+   anahitaji kujua kama ameshirikisha upya au la.
+
+   Rangi: kijani cha brand (--c-green-700). Sio --c-blue kwa sababu
+   bluu ni ya "channel/entity"; kijani ni ya vitendo vya mtumiaji
+   (saved, active).                                                        */
+.psh-feedaction.is-reposted {
+  color: var(--c-green-700);
+  font-weight: 600;
+}
+.psh-feedaction.is-reposted svg {
+  color: var(--c-green-700);
+}
+/* Icon isikazwe hadi upana 0 pale lebo inapokuwa ndefu.
+   Bila hii, `flex` inagawanya nafasi na SVG (18px) inabaki 0×18 —
+   kitufe kinaonekana bila icon kabisa. */
+.psh-feedaction svg {
+  flex: 0 0 auto;
+}
+.psh-feedaction span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psh-feedaction.is-reposted:hover {
+  background: var(--c-green-soft);
+}
+
+/* Lebo ya hali ("Umeshiriki") ni ndefu kuliko "Shiriki" kwenye safu
+   ile ile ya 91px. Tunapunguza font kwa hali hii PEKEE na kufuta nafasi
+   ya icon kidogo — hivyo lebo inatoshea bila kukatwa, na saizi ya herufi
+   ya vitufe vingine haibadiliki. */
+.psh-feedaction.is-reposted {
+  gap: 3px;
+  padding-inline: 2px;
+}
+.psh-feedaction.is-reposted span {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.psh-feedaction.is-reposted svg {
+  width: 16px;
+  height: 16px;
 }

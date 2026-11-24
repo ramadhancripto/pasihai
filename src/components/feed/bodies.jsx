@@ -12,7 +12,7 @@ import StructuredPost from '../studio/StructuredPost.jsx'
 //   poll · announcement · liveActivity · reel
 // ══════════════════════════════════════════════════════════════
 
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVideoAutoplay } from '../../hooks/useVideoAutoplay.js'
 import { MediaFrame, Waveform, Chip, Avatar } from '../ui.jsx'
 import MediaGallery from './MediaGallery.jsx'
@@ -37,11 +37,18 @@ import {
 } from '../icons.jsx'
 
 /* ── Prima: maandishi ya chapisho ─────────────────────────── */
-// Kizingiti cha kufunga maandishi. Kilikuwa 280 — lakini post ndefu zaidi
-// kwenye data ni herufi 143, kwa hiyo "Soma zaidi" HAIKUTHIBITIKA KAMWE.
-// 120 inalingana na takriban mistari 3 ya maandishi kwenye 390px na
-// inafanya kipengele kionekane (kama kwenye reference).
-const TEXT_TRUNCATE_LIMIT = 120
+// Kizingiti cha kufunga maandishi.
+//
+// MAELEKEZO YA MTUMIAJI (2026-11-22): "maelezo kama ni mengi, kuzidi
+// nusu mstari au mstari mmoja, kuwe na More button".
+//
+// Kwa hiyo tunapima MSTARI, sio herufi. Herufi hazilingani na mistari —
+// "M" 10 ni ndefu kuliko "i" 30. Kipimo cha kuaminika ni urefu wa
+// maandishi dhidi ya upana wa safu, na hilo linapimwa kwa CSS
+// (`-webkit-line-clamp: 2` + kipimo cha JS). Hapa tunatumia kizingiti
+// cha herufi kama kiolezo cha haraka — linalotosha kwa data ya sasa,
+// na linatumika tu kama "inawezekana kuwa ndefu". Ukaguzi halisi wa
+// mistari unafanywa na `useClamped()` hapa chini.
 
 /* Hashtags na @mentions zinapaswa kuonekana tofauti. Hadi sasa
    zilikuwa maandishi tupu. Tunazigawa kwa regex moja — hakuna
@@ -81,32 +88,68 @@ function splitLead(text) {
   return [text.slice(0, idx), text.slice(idx + 1)]
 }
 
-// Kukata kwa herufi kunaweza kuvunja neno katikati. Tunatafuta nafasi ya
-// mwisho ndani ya kizingiti; kama hakuna (neno moja refu), tunakata kama ilivyo.
-function cutAtWord(text, limit) {
-  const slice = text.slice(0, limit)
-  const cut = slice.lastIndexOf(' ')
-  const out = cut > limit * 0.6 ? slice.slice(0, cut) : slice
-  // Ondoa alama ya mwisho ili "…" isikae juu ya koma: "Niambie,…"
-  return out.replace(/[\s,;:\-–—]+$/, '')
+/* Kipimo cha mistari: hufunga maandishi kwa mistari 2 na kuonyesha
+   "Zaidi" pale tu yanapozidi. Kipimo ni HALISI (scrollHeight vs
+   clientHeight), sio makisio ya herufi — kwa hiyo maandishi mafupi
+   hayapati kitufe kabisa, na yale marefu hulipata kila wakati.  */
+function useClamped(lines = 2) {
+  const ref = useRef(null)
+  const [clamped, setClamped] = useState(false)
+  const measure = () => {
+    const el = ref.current
+    if (!el) return
+    // `scrollHeight > clientHeight` HAIKUFAA: kama line-clamp haijawekwa
+    // (class inaongezwa na hali hii hii) hakuna clientHeight iliyofungwa,
+    // kwa hiyo sh na ch ni sawa kila wakati na kitufe hakitokei.
+    // Tunapima urefu KAMILI dhidi ya mistari inayoruhusiwa:
+    //   limit = lines × lineHeight
+    const cs = getComputedStyle(el)
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.55
+    setClamped(el.scrollHeight > lh * lines + 2)
+  }
+  // Pima mara ya kwanza, kisha baada ya font kupakia (font inabadilisha
+  // urefu wa mistari) na baada ya fremu mbili za mpangilio.
+  useLayoutEffect(measure, [])
+  useEffect(() => {
+    measure()
+    const t1 = setTimeout(measure, 120)
+    const t2 = setTimeout(measure, 600)
+    if (document.fonts?.ready) document.fonts.ready.then(measure).catch(() => {})
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, clamped]
 }
 
 function FeedText({ text }) {
   const [expanded, setExpanded] = useState(false)
+  const [ref, clamped] = useClamped()
   if (!text) return null
   // Chapisho lenye muundo (Makala, Tangazo, Nukuu) lina envelope yenye marker.
   const structured = parseContent(text)
   if (structured) return <StructuredPost content={structured} />
 
-  // Kukata kwa herufi kunaweza kuvunja neno katikati ("...tume|furahi").
-  // Tunakata kwenye mpaka wa neno wa mwisho ndani ya kizingiti.
-  const needsTruncate = text.length > TEXT_TRUNCATE_LIMIT && !expanded
-  const shown = needsTruncate ? cutAtWord(text, TEXT_TRUNCATE_LIMIT) : text
-  const [lead, rest] = splitLead(shown)
+  // Maandishi yanayozidi mistari 2 yanafungwa kwa CSS (line-clamp).
+  // "Zaidi" inaonekana pale tu ambapo kuna kingi zaidi cha kuonyesha.
+  const folded = !expanded && clamped
+  const [lead, rest] = splitLead(text)
 
   return (
-    <div className={`psh-feedtext ${needsTruncate ? 'psh-feedtext--folded' : ''}`}>
-      <p className="psh-feedtext__body">
+    <div className={`psh-feedtext ${expanded ? 'psh-feedtext--expanded' : ''}`}>
+      <p
+        ref={ref}
+        className={`psh-feedtext__body ${folded ? 'psh-feedtext__body--clamped' : ''}`}
+      >
         <span className="psh-feedtext__lead">{inlineTokens(lead)}</span>
         {rest ? (
           <>
@@ -114,28 +157,20 @@ function FeedText({ text }) {
             <span className="psh-feedtext__rest">{inlineTokens(rest)}</span>
           </>
         ) : null}
-        {needsTruncate ? <span aria-hidden="true">…</span> : null}
       </p>
 
-      {needsTruncate ? (
+      {clamped ? (
         <button
           type="button"
           className="psh-feedtext__cta"
-          onClick={() => setExpanded(true)}
-          aria-expanded={false}
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
         >
-          Soma zaidi
-          <IconChevronDown size={13} />
-        </button>
-      ) : text.length > TEXT_TRUNCATE_LIMIT ? (
-        <button
-          type="button"
-          className="psh-feedtext__cta"
-          onClick={() => setExpanded(false)}
-          aria-expanded
-        >
-          Fupi
-          <IconChevronDown size={13} className="psh-feedtext__ctaChevron psh-feedtext__ctaChevron--up" />
+          {expanded ? 'Fupi' : 'Zaidi'}
+          <IconChevronDown
+            size={13}
+            className={`psh-feedtext__ctaChevron ${expanded ? 'psh-feedtext__ctaChevron--up' : ''}`}
+          />
         </button>
       ) : null}
     </div>

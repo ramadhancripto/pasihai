@@ -37,6 +37,7 @@ const session = {
   joined: {},        // { liveId: true }
   saved: [],        // [{ id, kind, text, author, at }] — mpya kwanza
   comments: {},     // { itemId: [{ id, author, tone, text, at, mine }] }
+  reposted: {},     // { postId: true } — nani ameshirikisha upya
   myPosts: [],      // feed items za mtumiaji (zinaonekana juu ya mkondo)
   hidden: [],       // ids zilizofichwa kutoka mkondo
   reported: [],     // [{ id, reason, at }]
@@ -157,6 +158,27 @@ export const mockContentRepository = {
   async toggleLike(id) {
     session.liked[id] = !session.liked[id]
     return { id, liked: !!session.liked[id] }
+  },
+
+  /* ── Kushirikisha upya (repost) ─────────────────────────────
+     Repost ni KITENDO tofauti na "tuma kiungo". Hapa:
+       · chapisho jipya linaundwa likirejea asilia
+       · `media_meta.repost_of` ndiyo kiungo (kama Supabase repo)
+     Mock hii ni ya kikao cha mtumiaji mmoja — hakuna data ya wengine
+     inayobadilishwa.                                                 */
+  async repost(postId) {
+    if (!postId) throw new ValidationError('Chapisho halijulikani.')
+    if (session.reposted[postId]) {
+      // Bonyeza mara ya pili = ondoa
+      delete session.reposted[postId]
+      return { id: postId, reposted: false }
+    }
+    session.reposted[postId] = true
+    return { id: postId, reposted: true }
+  },
+
+  async isReposted(postId) {
+    return Boolean(session.reposted[postId])
   },
 
   /* ── Maoni (Comments) ────────────────────────────────────── */

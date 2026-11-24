@@ -898,7 +898,9 @@ html[data-chrome='hidden'] .psh-htabs {
    kimoja. Hapa tunabakiza tu typography na hali za hover.          */
 .psh-feed--large-post-feed .psh-feedaction {
   min-height: 48px; /* touch target: 44px ni kiwango cha chini, tunaweka 48 */
-  padding: 10px 6px;
+  /* Padding ya nyuma ilikuwa 10px 6px — haikutosha kwa lebo ndefu
+     ("Umeshiriki" inahitaji 80px; ilipata 75px na kukatwa "..."). */
+  padding: 10px 2px;
   gap: 6px;
   border-radius: 0;
   color: var(--t-2);
@@ -962,7 +964,10 @@ html[data-chrome='hidden'] .psh-htabs {
     gap: 2px;
   }
   .psh-feed--large-post-feed .psh-feedaction {
-    padding: 8px 8px;
+    /* Padding ndogo kwa wima kwa sababu safu ni nyembamba (91px kwenye
+       390). Ilikuwa 8px 8px — ikatosha kwa "Shiriki" lakini "Umeshiriki"
+       (hali ya repost) ilikatwa. Sasa nafasi ya lebo ni ~83px. */
+    padding: 10px 4px;
     gap: 5px;
   }
   .psh-feed--large-post-feed .psh-feedaction--save,

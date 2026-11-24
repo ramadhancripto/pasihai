@@ -63,10 +63,13 @@ export default function FeedList({
   /* ── Vitendo vya chapisho (halisi — hali ya kikao) ──────── */
   const [busy, setBusy] = useState(false)
   const act = async (fn) => {
-    if (busy) return
+    if (busy) return undefined
     setBusy(true)
     try {
-      await fn()
+      // RUDISHA thamani ya fn: vitendo vingine (repost) vinahitaji
+      // kujua matokeo ili kubadilisha hali ya kitufe. Bila `return`,
+      // vitufe vilikuwa vikibonyezwa bila kubadilika kabisa.
+      return await fn()
     } finally {
       setBusy(false)
     }
@@ -83,6 +86,25 @@ export default function FeedList({
       onToast?.(res.saved ? 'Kimehifadhiwa — kinaonekana kwenye Zilizohifadhiwa' : 'Kimeondolewa kwenye zilizohifadhiwa')
       refresh()
     })
+  /* SHIRIKI (repost) — tofauti na TUMA.
+     Repost huunda chapisho JIPYA kinachorejea kwenye asilia
+     (`media_meta.repost_of`); Tuma hutuma kiungo kwenye Chat.
+     Hapa tunashughulikia repost pekee; Tuma inafungua panel ya
+     kushiriki kama ilivyokuwa.                                        */
+  const repost = (item) =>
+    act(async () => {
+      try {
+        const res = await feedService.repost(item.id)
+        onToast?.('Umeshirikisha upya kwenye ukurasa wako')
+        // Rejesha { reposted: true } ili kitufe kionyeshe hali
+        return { reposted: true, ...res }
+      } catch (error) {
+        const message = error?.message || 'Kushirikisha upya kumeshindikana.'
+        onToast?.(message)
+        return { reposted: false, error: message }
+      }
+    })
+
   const vote = (itemId, optionId) =>
     act(async () => {
       await feedService.votePoll(itemId, optionId)
@@ -241,7 +263,7 @@ export default function FeedList({
           <p className="psh-feed__emptyText">
             {spaceId
               ? `Wanachama wa ${spaceLabel || 'nafasi hii'} hawajachapisha kitu bado — wewe waweza kuanza.`
-              : 'Jaribu kichujio kingine, au tab nyingine — Mchanganyiko ina kila kitu.'}
+              : 'Hakuna chapisho halisi hapa bado. Chapisha kwanza, au subiri maudhui kutoka kwa watu unaowafuata.'}
           </p>
         </div>
       ) : (
@@ -258,6 +280,7 @@ export default function FeedList({
               onOpenLive={(it) => onOpenPanel?.({ type: 'live', payload: it })}
               onOpenComments={(it) => onOpenPanel?.({ type: 'comments', payload: it })}
               onOpenShare={(it) => onOpenPanel?.({ type: 'share', payload: it })}
+              onOpenRepost={repost}
               onOpenMenu={(it) => onOpenPanel?.({ type: 'postmenu', payload: it })}
               onCta={openCta}
               onOpenVideo={(it) => {
