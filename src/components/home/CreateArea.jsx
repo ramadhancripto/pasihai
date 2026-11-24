@@ -63,8 +63,9 @@ export default function CreateArea({ onCreate, onPosted, onToast, prompt = 'Nini
   const [tagDraft, setTagDraft] = useState('')
   const [mentionQuery, setMentionQuery] = useState('')
   const [file, setFile] = useState(null) // { file, kind: 'photo'|'reel', mediaType, previewUrl }
-  const [status, setStatus] = useState(IDLE)
-  const [saving, setSaving] = useState(false)
+const [status, setStatus] = useState(IDLE)
+const [saving, setSaving] = useState(false)
+const [dockOpen, setDockOpen] = useState(false)
   // Muundo wa makala (More → Muundo). Body = maandishi ya typing bar.
   const [articleOn, setArticleOn] = useState(false)
   const [article, setArticle] = useState(() => createContent('article'))
@@ -234,11 +235,11 @@ export default function CreateArea({ onCreate, onPosted, onToast, prompt = 'Nini
     <section className="psh-createbar psh-qp" aria-label="Chapisho la haraka">
       {/* ── Typing bar ── */}
       <div className="psh-qp__bar">
-        <Avatar user={me} size={40} />
+        <Avatar user={me} size={32} />
         <textarea
           ref={textRef}
           className="psh-qp__input"
-          rows={2}
+          rows={1}
           value={text}
           placeholder={prompt}
           aria-label="Andika chapisho"
@@ -252,6 +253,15 @@ export default function CreateArea({ onCreate, onPosted, onToast, prompt = 'Nini
           onClick={rememberSelection}
           onKeyDown={onKeyDown}
         />
+        <button
+          type="button"
+          className="psh-qp__attach"
+          aria-label="Ongeza picha au video"
+          aria-expanded={dockOpen}
+          onClick={() => setDockOpen((open) => !open)}
+        >
+          <IconPhoto size={16} />
+        </button>
         <button
           type="button"
           className="psh-qp__more"
@@ -421,7 +431,8 @@ export default function CreateArea({ onCreate, onPosted, onToast, prompt = 'Nini
       ) : null}
 
       {/* ── Dock ya asili: (+) juu ya mstari wa block · Media · Reel · Live ── */}
-      <div className="psh-createbar__dock">
+      {dockOpen ? (
+        <div className="psh-createbar__dock">
         <button
           type="button"
           className="psh-createbar__plus"
@@ -488,6 +499,7 @@ export default function CreateArea({ onCreate, onPosted, onToast, prompt = 'Nini
           onChange={(event) => chooseFile(event, 'reel')}
         />
       </div>
+      ) : null}
 
       {canPublish || saving ? (
         <div className="psh-qp__publishrow">

@@ -15,7 +15,7 @@ import { Chip } from '../components/ui.jsx'
 import { homeService } from '../services/homeService.js'
 import { settingsService } from '../services/settingsService.js'
 import useAsyncData from '../hooks/useAsyncData.js'
-import { IconEye, IconSearchSmall } from '../components/icons.jsx'
+import { IconSearchSmall } from '../components/icons.jsx'
 
 export default function Home({
   homeTab,
@@ -42,8 +42,6 @@ export default function Home({
   const activeTab = nav?.tabs.find((t) => t.id === homeTab) || nav?.tabs[0]
   const activeFilter = nav?.filters.find((f) => f.id === filter) || nav?.filters[0]
   const activeMode = modes?.find((m) => m.id === viewMode) || modes?.[0]
-  const stripReady = Boolean(activeTab && activeFilter && activeMode)
-
   return (
     <div className="psh-col psh-col--home">
       <StatusRow
@@ -77,14 +75,6 @@ export default function Home({
         onPosted={() => onRefreshFeed?.()}
         onToast={onToast}
       />
-
-      {stripReady ? (
-        <div className="psh-strip">
-          <button type="button" className="psh-strip__mode" onClick={onOpenViewMode}>
-            <IconEye size={14} />
-          </button>
-        </div>
-      ) : null}
 
       <FeedList
         tab={homeTab}
