@@ -10,11 +10,10 @@
    (20px header hadi 120px login) bila kupima pixel kwa pixel. */
 /* Muundo: alama ya "P" (SVG) + "asiHai" kama maandishi. Kwa pamoja ni
    "PasiHai" — alama NDIO herufi ya kwanza, sio picha ya ziada.
- 
    Nafasi: -0.07em. Upande wa kulia wa alama una nafasi tupu ya ndani
    (bowl haigusi ncha), hivyo `gap` ya kawaida ingeonekana kama pengo
    kubwa kati ya "P" na "a". Hii inaunganisha kama kwenye reference.
- 
+
    RANGI: `color` MOJA. Alama inachukua `currentColor` — hakuna kijani
    cha pili. (Awali alama ilikuwa --c-green na maandishi --c-green-700:
    rangi mbili zikionekana pamoja.) */
