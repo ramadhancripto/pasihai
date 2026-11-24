@@ -5,7 +5,7 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#10b981",
+  "theme_color": "#1a8c50",
   "orientation": "portrait",
   "icons": [
     {
@@ -19,9 +19,18 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ],
-  "categories": ["social", "productivity"],
+  "categories": [
+    "social",
+    "productivity"
+  ],
   "lang": "sw",
   "dir": "ltr"
 }

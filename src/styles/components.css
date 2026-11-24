@@ -5,18 +5,53 @@
    ══════════════════════════════════════════════════════════════ */
 
 /* ── Wordmark ─────────────────────────────────────────────── */
+/* Muundo: alama ya "P" (SVG) + jina kama MAANDISHI. Nafasi kati yao ni
+   `0.22em` ya ukubwa wa alama — hivyo inabaki sawa kwa ukubwa wowote
+   (20px header hadi 120px login) bila kupima pixel kwa pixel. */
+/* Muundo: alama ya "P" (SVG) + "asiHai" kama maandishi. Kwa pamoja ni
+   "PasiHai" — alama NDIO herufi ya kwanza, sio picha ya ziada.
+ 
+   Nafasi: -0.07em. Upande wa kulia wa alama una nafasi tupu ya ndani
+   (bowl haigusi ncha), hivyo `gap` ya kawaida ingeonekana kama pengo
+   kubwa kati ya "P" na "a". Hii inaunganisha kama kwenye reference.
+ 
+   RANGI: `color` MOJA. Alama inachukua `currentColor` — hakuna kijani
+   cha pili. (Awali alama ilikuwa --c-green na maandishi --c-green-700:
+   rangi mbili zikionekana pamoja.) */
 .psh-wordmark {
-  font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: -0.022em;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--wm-size, 30px) * -0.07);
+  font-family: var(--font-brand);
+  font-size: calc(var(--wm-size, 30px) * 0.84);
+  font-weight: 800;
+  letter-spacing: -0.025em;
   line-height: 1;
   white-space: nowrap;
+  color: #1a8c50;
 }
-.psh-wordmark__p {
-  color: var(--c-green);
+.psh-wordmark__mark {
+  flex: 0 0 auto;
+  color: inherit;
 }
-.psh-wordmark__h {
-  color: var(--c-blue);
+.psh-wordmark__text {
+  /* "asiHai" — ondoa nafasi ya kawaida ya mwanzo ili "a" isikae mbali
+     na "P". */
+  display: inline-block;
+  margin-left: -0.02em;
+}
+.psh-logo--full {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.psh-logo__tagline {
+  font-family: var(--font-ui);
+  font-size: calc(var(--wm-size, 30px) * 0.30);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: none;
+  color: var(--t-2);
 }
 
 /* ── Icon button ──────────────────────────────────────────── */
@@ -323,17 +358,22 @@
   background: linear-gradient(to top, rgba(23, 32, 29, 0.34), rgba(23, 32, 29, 0));
   pointer-events: none;
 }
+/* Chip ya muda juu ya media. `color` ILIKUWA --t-1 (karibu nyeusi) juu ya
+   background nyeusi — maandishi hayakusomeka. Sasa ni nyeupe. */
 .psh-media__dur {
   position: absolute;
   right: 8px;
   bottom: 8px;
+  z-index: 2;
   padding: 2px 7px;
   border-radius: var(--r-xs);
-  background: rgba(23, 32, 29, 0.72);
-  color: var(--t-1);
+  background: rgba(15, 21, 18, 0.78);
+  color: #fff;
   font-size: var(--fs-11);
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
 }
 .psh-media__views {
   position: absolute;

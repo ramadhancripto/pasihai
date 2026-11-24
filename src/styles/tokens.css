@@ -15,6 +15,12 @@
   --c-green-soft: #eaf8f3;
   --c-green-soft-2: #dcf1e8;
 
+  /* Rangi ya maandishi/ikoni JUU ya kijani kigumu (chips, CTA).
+     Light: #0f7a61 + #fff = 5.6:1 ✓   Dark: #27e199 + #06231a = 9.4:1 ✓
+     --c-green-solid ni background ya chip; --on-green ni maudhui yake. */
+  --c-green-solid: #0f7a61;
+  --on-green: #ffffff;
+
   --c-blue: #3b82f6;
   --c-blue-600: #2f6fe0;
   --c-blue-700: #1d4ed8;
@@ -45,6 +51,8 @@
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Inter Tight', var(--font-ui);
+  /* Font ya JINA la brand pekee ("asiHai"). Sio font ya UI. */
+  --font-brand: 'Nunito', 'Inter Tight', var(--font-ui);
 
   --fs-11: 11px;
   --fs-12: 12px;
@@ -146,6 +154,8 @@
     --c-green-700: #00d68f;
     --c-green-soft: rgba(68, 243, 169, 0.12);
     --c-green-soft-2: rgba(68, 243, 169, 0.08);
+    --c-green-solid: #27e199;
+    --on-green: #06231a;
 
     --c-blue: #98cbff;
     --c-blue-600: #689bff;
@@ -220,6 +230,8 @@
   --c-green-700: #00d68f;
   --c-green-soft: rgba(68, 243, 169, 0.12);
   --c-green-soft-2: rgba(68, 243, 169, 0.08);
+  --c-green-solid: #27e199;
+  --on-green: #06231a;
 
   --c-blue: #98cbff;
   --c-blue-600: #689bff;

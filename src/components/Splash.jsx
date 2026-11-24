@@ -1,7 +1,11 @@
-// PASIHAI — Splash: logo kamili yenye "Stay Connected" kwa sekunde chache
-// app inapofunguliwa, kisha inatoweka kwa fade. Inaheshimu reduced-motion.
+// PASIHAI — Splash: nembo kamili inayoonekana kwa sekunde chache app
+// inapofunguliwa, kisha inatoweka kwa fade. Inaheshimu reduced-motion.
+//
+// IMEREKEBISHWA (2026-11-22): ilikuwa ikitumia `pasihai-full.png`
+// (PNG ya zamani yenye mawimbi + mtu, 143 KB). Sasa inatumia `Logo`
+// ya `full` — SVG + maandishi, rangi moja, inayofuata theme.
 import { useEffect, useState } from 'react'
-import fullSrc from '../assets/logo/pasihai-full.png'
+import Logo from './Logo.jsx'
 
 const SHOW_MS = 1500
 const FADE_MS = 400
@@ -20,7 +24,7 @@ export default function Splash({ children }) {
     <>
       {phase !== 'done' ? (
         <div className={`psh-splash ${phase === 'fade' ? 'is-fading' : ''}`} aria-hidden="true">
-          <img className="psh-splash__logo" src={fullSrc} alt="" draggable="false" />
+          <Logo variant="full" height={64} className="psh-splash__logo" />
         </div>
       ) : null}
       {children}
