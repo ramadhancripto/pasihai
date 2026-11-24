@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVideoAutoplay } from '../../hooks/useVideoAutoplay.js'
 import { MediaFrame, Waveform, Chip, Avatar } from '../ui.jsx'
 import MediaGallery from './MediaGallery.jsx'
-import { mediaItemsOf } from '../../utils/mediaLayout.js'
+import { mediaItemsOf, frameRatio } from '../../utils/mediaLayout.js'
 import {
   IconPlay,
   IconPhoto,
@@ -92,7 +92,7 @@ function splitLead(text) {
    "Zaidi" pale tu yanapozidi. Kipimo ni HALISI (scrollHeight vs
    clientHeight), sio makisio ya herufi — kwa hiyo maandishi mafupi
    hayapati kitufe kabisa, na yale marefu hulipata kila wakati.  */
-function useClamped(lines = 2) {
+function useClamped(lines = 1) {
   const ref = useRef(null)
   const [clamped, setClamped] = useState(false)
   const measure = () => {
@@ -131,9 +131,13 @@ function useClamped(lines = 2) {
   return [ref, clamped]
 }
 
-function FeedText({ text }) {
+/* Maelezo: mstari MMOJA, kisha "…zaidi" (MAELEKEZO YA MTUMIAJI).
+   Mwongozo huu unatumika kwa skrini zote — hakuna mistari 3 kwenye
+   desktop tena, kwani kadi zisizo na caption moja kwa moja zinaonekana
+   tofauti kwa urefu na kuvuruga mtiririko. */
+export function FeedText({ text }) {
   const [expanded, setExpanded] = useState(false)
-  const [ref, clamped] = useClamped()
+  const [ref, clamped] = useClamped(1)
   if (!text) return null
   // Chapisho lenye muundo (Makala, Tangazo, Nukuu) lina envelope yenye marker.
   const structured = parseContent(text)
@@ -166,7 +170,7 @@ function FeedText({ text }) {
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
         >
-          {expanded ? 'Fupi' : 'Zaidi'}
+          {expanded ? 'Fupisha' : '…zaidi'}
           <IconChevronDown
             size={13}
             className={`psh-feedtext__ctaChevron ${expanded ? 'psh-feedtext__ctaChevron--up' : ''}`}
@@ -191,10 +195,15 @@ function MediaWithOverlay({ media, tone, icon, rounded = true, fit = 'contain', 
   const Glyph = !hasUrl ? (isVideo ? Icon : IconPhoto) : null
   const placeholderIcon = Glyph ? <Glyph size={26} /> : null
   const playOverlay = showPlay && !hasUrl && Icon && isVideo
+  /* Uwiano wa frame unatoka frameRatio() — chanzo KIMOJA. Awali hapa
+     ilitumika `media.ratio ?? '4 / 3'`, ambayo ilipingana na width/height
+     halisi: reel yenye video 16:9 ilipata frame 4:5 (mapengo meusi
+     juu/chini), na video 9:16 isiyo na metadata ilipata 4:3. */
+  const ratio = frameRatio(media, videoHint ? 'video' : undefined)
   return (
     <MediaFrame
       tone={media?.tone ?? 'green'}
-      ratio={media?.ratio ?? '4 / 3'}
+      ratio={ratio}
       caption={media?.caption}
       rounded={rounded}
       showCaption={!Icon}
@@ -547,7 +556,7 @@ export function ReelBody({ item }) {
             Reel
           </Chip>
         </span>
-        <p className="psh-reel__caption">{item.text}</p>
+        <FeedText text={item.text} />
         {media.views ? (
           <p className="psh-reel__views">
             <IconEye size={14} />

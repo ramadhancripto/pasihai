@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { Avatar, Button } from '../ui.jsx'
+import { FeedText } from './bodies.jsx'
 import { feedService } from '../../services/feedService.js'
 import { chatService } from '../../services/chatService.js'
 import { ValidationError } from '../../utils/errors.js'
@@ -258,7 +259,7 @@ export function StatusComposerPanel({ onToast, onClose, onCreated }) {
               sehemu ya chini ya canvas (margin-top:auto) — kama viewer. */}
           <div className="psh-story__bottom">
             <div className="psh-story__caption psh-story__caption--card">
-              {text.trim() ? <p>{text.trim()}</p> : <p className="is-muted">Status bila maandishi</p>}
+              {text.trim() ? <FeedText text={text.trim()} /> : <p className="is-muted">Status bila maandishi</p>}
             </div>
             <div className="psh-story__badge">
               <IconEye size={14} />
@@ -762,7 +763,7 @@ export function StatusViewerPanel({ group, onToast, onChanged, onClose, onAdd })
           <div className="psh-stv__bottom">
             {status.text?.trim() ? (
               <div className="psh-story__caption psh-story__caption--card">
-                <p>{status.text.trim()}</p>
+                <FeedText text={status.text.trim()} />
               </div>
             ) : null}
 
