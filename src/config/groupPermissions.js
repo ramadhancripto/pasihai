@@ -94,6 +94,10 @@ export function groupCan({ role = null, status = 'active', kind = 'group', group
   const whoReply = settings?.whoCanReply ?? 'all'
   const whoReact = settings?.whoCanReact ?? 'all'
   const ann = settings?.announcementSenders ?? 'owner_admins'
+  /* Universal Group Creation Stage 6: stage_config (043) */
+  const stage = settings?.stageConfig || null
+  const chatEnabled = stage?.chat?.chatEnabled !== false
+  const mediaPolicy = stage?.chat?.mediaPolicy || 'all'
 
   if (role === 'owner') return true
   if (!groupRoleMax(role, action)) return false
@@ -103,14 +107,21 @@ export function groupCan({ role = null, status = 'active', kind = 'group', group
   }
 
   if (action === 'send_message' || action === 'send_media') {
+    /* Chat kuzimwa → hauwezi kutuma ujumbe wala media (Owner ana uwezo
+       wa kurekebisha mpangilio — si kutuma wakati kimezimwa). */
+    if (!chatEnabled) return false
+    if (action === 'send_media' && mediaPolicy === 'text') return false
     if (groupType === 'announcement') {
       return ann === 'owner_admins' && role === 'admin'
     }
     if (whoReply === 'admins') return role === 'admin'
+    if (whoReply === 'admins_moderators') return role === 'admin' || role === 'moderator'
     return true
   }
 
   if (action === 'react_to_message') {
+    if (!chatEnabled) return false
+    if (whoReact === 'none') return false
     if (whoReact === 'admins') return role === 'admin'
     return true
   }

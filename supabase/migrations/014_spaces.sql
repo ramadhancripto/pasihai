@@ -15,7 +15,7 @@ CREATE TABLE spaces (
                 CHECK (char_length(slug) >= 3 AND char_length(slug) <= 50
                        AND slug ~ '^[a-z0-9-]+$'),
   name        TEXT NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
-  type        TEXT NOT NULL CHECK (type IN ('hub', 'community', 'channel')),
+  type        TEXT NOT NULL CHECK (type IN ('community', 'channel')), /* 037: Hubs imeondolewa */
   description TEXT CHECK (char_length(description) <= 1000),
   creator_id  UUID NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
   visibility  TEXT NOT NULL DEFAULT 'public'

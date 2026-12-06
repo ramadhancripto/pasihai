@@ -62,6 +62,11 @@ function mapPost(post) {
     ageMinutes: post.ageMinutes,
     text: post.text ?? '',
     label: post.label ?? (isProduct ? 'Bidhaa' : isEvent ? 'Tukio' : undefined),
+    /* Hatua 2 (workspace): status ya chapisho inapita bila kubadilisha feed */
+    status: post.status,
+    scheduledFor: post.scheduledFor,
+    identityMode: post.identityMode,
+    spaceId: post.spaceId,
     media: post.media,
     /* HADI 2026-11-22 mapper hii ilikuwa inatupa `mediaItems`, kwa hiyo
        MediaGallery (grid ya picha 2+/carousel) HAIKUWEZA KUTEKELEZWA

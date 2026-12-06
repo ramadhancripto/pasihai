@@ -43,7 +43,7 @@ CREATE TABLE profiles (
                   CHECK (char_length(display_name) >= 1 AND char_length(display_name) <= 60),
   entity_type   TEXT NOT NULL DEFAULT 'person'
                   CHECK (entity_type IN (
-                    'person','channel','hub','community','business','creator')),
+                    'person','channel','community','business','creator')), /* 037 */
   avatar_url    TEXT,
   avatar_tone   TEXT NOT NULL DEFAULT 'green'
                   CHECK (avatar_tone IN (
@@ -1306,7 +1306,7 @@ CREATE TABLE spaces (
                 CHECK (char_length(slug) >= 3 AND char_length(slug) <= 50
                        AND slug ~ '^[a-z0-9-]+$'),
   name        TEXT NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
-  type        TEXT NOT NULL CHECK (type IN ('hub', 'community', 'channel')),
+  type        TEXT NOT NULL CHECK (type IN ('community', 'channel')), /* 037 */
   description TEXT CHECK (char_length(description) <= 1000),
   creator_id  UUID NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
   visibility  TEXT NOT NULL DEFAULT 'public'

@@ -49,6 +49,7 @@ import {
   IconRefresh,
   IconSettings,
   IconCheck,
+  IconLock,
   IconPlus,
   IconPhoto,
   IconVideo,
@@ -65,6 +66,7 @@ import {
   IconDatabase,
   IconSwap,
 } from '../components/icons.jsx'
+import { followOutcome } from '../utils/followResult.js'
 
 /* ── Moon/Sun icons ──────────────────────────────────────── */
 const IconMoon = ({ size = 20 }) => (
@@ -112,6 +114,7 @@ export function NotificationsPanel({ onOpenProfile, onToast }) {
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   // Kuchuja (scope) na kuunganisha na entity ni kazi ya service.
+  useEffect(() => notificationService.subscribe(() => setVersion((v) => v + 1)), [])
   const list = useAsyncData(() => notificationService.list({ scope }), [scope, version])
   const unread = useAsyncData(() => notificationService.countUnread(), [version])
 
@@ -119,18 +122,27 @@ export function NotificationsPanel({ onOpenProfile, onToast }) {
 
   const markAll = async () => {
     setBusy(true)
-    await notificationService.markAllRead()
-    setVersion((v) => v + 1)
-    setBusy(false)
-    onToast?.('Taarifa zote zimewekwa kama zilizosomwa')
+    try {
+      await notificationService.markAllRead()
+      setVersion((v) => v + 1)
+      onToast?.('Taarifa zote zimewekwa kama zilizosomwa')
+    } catch {
+      onToast?.('Imeshindikana kuweka taarifa kama zilizosomwa. Jaribu tena.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const openOne = async (n) => {
     if (n.unread) {
-      await notificationService.markRead(n.id)
-      setVersion((v) => v + 1)
+      try {
+        await notificationService.markRead(n.id)
+        setVersion((v) => v + 1)
+      } catch {
+        onToast?.('Imeshindikana kuweka taarifa kama imesomwa.')
+      }
     }
-    onOpenProfile?.(n.userId)
+    if (n.userId) onOpenProfile?.(n.userId)
   }
 
   return (
@@ -222,6 +234,88 @@ const FC_VIEWS = [
   { id: 'friends', label: 'Marafiki' },
   { id: 'suggest', label: 'Watu unaoweza kuwajua' },
 ]
+
+/* ── Profile → Connections → Follow Requests (067/069) ─────────────
+   Orodha inatoka DB (follows.status='pending' kwa ajili yangu). Kukubali/kukataa
+   kunathibitishwa na DB (`ok`), kisha orodha inasomwa upya — hakuna hali ya kubuni. */
+export function FollowRequestsSection({ onToast }) {
+  const [version, setVersion] = useState(0)
+  const [busyId, setBusyId] = useState(null)
+  const requests = useAsyncData(() => gunduaService.listFollowRequests(), [version])
+  if (!requests) return null
+  const respond = async (r, accept) => {
+    setBusyId(r.id)
+    try {
+      const res = await gunduaService.respondFollowRequest(r.id, accept)
+      onToast?.(res?.ok
+        ? (accept ? `Umemkubali ${r.name} kukufuata` : `Ombi la ${r.name} limekataliwa`)
+        : 'Haikuwezekana kujibu ombi. Jaribu tena.')
+    } finally {
+      setBusyId(null)
+      setVersion((v) => v + 1)
+    }
+  }
+  return (
+    <section className="psh-profile__section" aria-labelledby="psh-follow-requests-h" data-testid="follow-requests">
+      <h3 id="psh-follow-requests-h" className="psh-panelstack__h">Maombi ya kufuata ({requests.length})</h3>
+      {requests.length === 0 ? (
+        <p className="psh-empty">Hakuna maombi ya kufuata yanayosubiri.</p>
+      ) : (
+        <ul className="psh-list">
+          {requests.map((r) => (
+            <li key={r.id} className="psh-list__row" data-testid="follow-request">
+              <span>
+                <b>{r.name}</b> <small>{r.handle}</small>
+              </span>
+              <span>
+                <Button size="sm" loading={busyId === r.id} onClick={() => respond(r, true)}>Kubali</Button>{' '}
+                <Button size="sm" variant="quiet" disabled={busyId === r.id} onClick={() => respond(r, false)}>Kataa</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/* ── Profile → Settings → Privacy (067 is_private, 070 read_receipts) ──
+   Kila switch inaonyesha thamani iliyohifadhiwa kwenye DB; baada ya kubadilisha
+   thamani inasomwa upya kutoka DB (si kutoka kwenye click). */
+export function PrivacySettingsSection({ onToast }) {
+  const [version, setVersion] = useState(0)
+  const [busy, setBusy] = useState(null)
+  const settings = useAsyncData(() => gunduaService.getPrivacySettings(), [version])
+  if (!settings) return null
+  const toggle = async (key, fn, onMsg, offMsg) => {
+    setBusy(key)
+    try {
+      const next = !settings[key]
+      const res = await fn(next)
+      onToast?.(res?.ok ? (next ? onMsg : offMsg) : 'Mpangilio haukuhifadhiwa. Jaribu tena.')
+    } finally {
+      setBusy(null)
+      setVersion((v) => v + 1)
+    }
+  }
+  return (
+    <section className="psh-profile__section" aria-labelledby="psh-privacy-h" data-testid="privacy-settings">
+      <h3 id="psh-privacy-h" className="psh-panelstack__h">Mipangilio · Faragha</h3>
+      <label className="psh-switch">
+        <input type="checkbox" role="switch" aria-label="Akaunti binafsi" checked={settings.isPrivate} disabled={busy === 'isPrivate'}
+          onChange={() => toggle('isPrivate', (v) => gunduaService.setAccountPrivate(v),
+            'Akaunti yako sasa ni binafsi — wafuasi wapya wanahitaji idhini yako', 'Akaunti yako sasa ni ya wazi')} />
+        <span>Akaunti binafsi — wanaotaka kukufuata wanatuma ombi</span>
+      </label>
+      <label className="psh-switch">
+        <input type="checkbox" role="switch" aria-label="Risiti za kusoma" checked={settings.readReceipts} disabled={busy === 'readReceipts'}
+          onChange={() => toggle('readReceipts', (v) => gunduaService.setReadReceipts(v),
+            'Risiti za kusoma zimewashwa', 'Risiti za kusoma zimezimwa — wengine hawataona ulichosoma, nawe hutaona chao')} />
+        <span>Risiti za kusoma (✓✓ ya buluu) — ukizima, huoni za wengine pia</span>
+      </label>
+    </section>
+  )
+}
 
 export function FriendsConnections({ onToast }) {
   const [view, setView] = useState(null)
@@ -421,6 +515,8 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
       </ul>
 
       {isMe ? <FriendsConnections onToast={onToast} /> : null}
+      {isMe ? <FollowRequestsSection onToast={onToast} /> : null}
+      {isMe ? <PrivacySettingsSection onToast={onToast} /> : null}
 
       {/* Kumbuka: mtumiaji wa kawaida anaweza kuwa na followers 0.
           UI haionyeshi hii kama tatizo — inaonyesha aina mbalimbali za uhusiano. */}
@@ -544,14 +640,11 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
                 const wasDone = acted || myRel === done
                 const res = await feedService.toggleFollow(userId, !wasDone)
                 setBusy(null)
-                setActed(res.following)
+                const out = followOutcome(res, user.name, `${done}:`)
+                if (out.ok) setActed(out.following)
                 setVersion((v) => v + 1)
-                onInteract?.(userId, res.following ? 'follow' : 'unfollow')
-                onToast?.(
-                  res.following
-                    ? `${done}: ${user.name}`
-                    : `Umekoma kufuata ${user.name}`,
-                )
+                if (out.ok) onInteract?.(userId, out.following ? 'follow' : 'unfollow')
+                onToast?.(out.message)
               }}
             />
             {action?.secondary ? (
@@ -716,12 +809,20 @@ export const CREATE_ITEMS = [
 /* Aina za Space — kitu kimoja kinachoundwa kutoka Home au Spaces (§40).
    Groups HAZIPO hapa: vikundi ni vya Chat. */
 export const CREATE_SPACE_ITEMS = [
-  { id: 'hub', label: 'Hub', Icon: IconHub },
   { id: 'community', label: 'Jumuiya', Icon: IconGlobe },
   { id: 'channel', label: 'Channel', Icon: IconMegaphone },
+  { id: 'private-channel', label: 'Private Channel', Icon: IconLock, hint: 'Jamii ya binafsi · hatua 8' },
 ]
 
-export function CreatePanel({ onToast, onCompose, onStatus, onLive, onCreateSpace, onStudio }) {
+export function CreatePanel({
+  onToast,
+  onCompose,
+  onStatus,
+  onLive,
+  onCreateSpace,
+  onCreatePrivateChannel,
+  onStudio,
+}) {
   return (
     <div className="psh-create">
       <p className="psh-create__lead">
@@ -757,7 +858,15 @@ export function CreatePanel({ onToast, onCompose, onStatus, onLive, onCreateSpac
         <ul className="psh-create__grid psh-create__grid--spaces">
           {CREATE_SPACE_ITEMS.map(({ id, label, Icon, hint }) => (
             <li key={id}>
-              <button type="button" className="psh-create__item" onClick={() => onCreateSpace?.(id)}>
+              <button
+                type="button"
+                className="psh-create__item"
+                onClick={() =>
+                  id === 'private-channel'
+                    ? onCreatePrivateChannel?.()
+                    : onCreateSpace?.(id)
+                }
+              >
                 <span className="psh-create__icon">
                   <Icon size={22} />
                 </span>
@@ -799,7 +908,9 @@ function formatComposerMediaSize(bytes) {
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose, onPosted }) {
+export function ComposerPanel({ kind: initialKind = 'text', spaceId = null, onToast, onClose, onPosted, scheduleIntent = false }) {
+  /* C2: aina MOJA inabadilika ndani ya composer uliopo (hakuna composer mpya) */
+  const [kind, setKind] = useState(initialKind)
   const meta = COMPOSE_KINDS[kind] || COMPOSE_KINDS.text
   const [text, setText] = useState('')
   const [options, setOptions] = useState(['', ''])
@@ -808,9 +919,46 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
   const [previewUrl, setPreviewUrl] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  /* Hatua 5: utambulisho (Personal/Channel/Hidden) — private channel pekee */
+  const [identity, setIdentity] = useState('personal')
+  const [identityFor, setIdentityFor] = useState(null)
+  /* Hati ya kuchapisha (Jumuiya): all | approval | admins */
+  const [rights, setRights] = useState(null)
+  /* C2: ratiba — rekodi tu (scheduledFor), hakuna timer ya kivinjari */
+  const [schedOpen, setSchedOpen] = useState(!!scheduleIntent)
+  const [schedAt, setSchedAt] = useState('')
   const imageInputId = useId()
   const videoInputId = useId()
   const view = useAsyncData(() => systemService.getDeliveryOptions(), [])
+
+  useEffect(() => {
+    if (!spaceId) {
+      setRights(null)
+      return undefined
+    }
+    let alive = true
+    spacesService
+      .getPostingRights(spaceId)
+      .then((r) => {
+        if (alive) setRights(r)
+      })
+      .catch(() => {})
+    spacesService
+      .getChannel(spaceId)
+      .then(async (ch) => {
+        /* C2: utambulisho (Binafsi/Chaneli/Siri) kwa CHANNEL YOTE — si kibinafsi pekee */
+        if (!alive || ch?.missing) return
+        const idn = await spacesService.getIdentity(spaceId)
+        if (alive) {
+          setIdentityFor(spaceId)
+          setIdentity(idn?.mode || 'personal')
+        }
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [spaceId])
 
   useEffect(() => {
     if (!file) {
@@ -866,8 +1014,15 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
     setError('')
   }
 
+  /* C2: kizuizi cha aina zilizoruhusiwa (publicConfig.formats) */
+  const formatsBlocked = !!(
+    rights?.formats?.length &&
+    spaceId &&
+    !rights.formats.includes(kind)
+  )
+
   const submit = async () => {
-    if (!ready || busy) return
+    if (!ready || busy || rights?.blocked || formatsBlocked) return
     setBusy(true)
     setError('')
     const caption = text.trim()
@@ -880,6 +1035,9 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
         mediaType: mediaType || undefined,
         options: isPoll ? filled : undefined,
         spaceId: spaceId || undefined,
+        identityMode: identityFor ? identity : undefined,
+        status: schedAt && spaceId ? 'scheduled' : rights?.needsApproval ? 'pending' : undefined,
+        scheduledFor: schedAt && spaceId ? schedAt : undefined,
       })
       if (!post?.id) {
         throw new Error('Chapisho halijahifadhiwa: mfumo haukurudisha kitambulisho cha post.')
@@ -887,7 +1045,7 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
 
       let delivery = null
       let deliveryWarning = false
-      if (selected?.id) {
+      if (selected?.id && !(schedAt && spaceId)) {
         try {
           const short = caption.slice(0, 42)
           delivery = await systemService.queueFromDelivery(
@@ -902,15 +1060,47 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
 
       onPosted?.(post)
       onToast?.(
-        deliveryWarning
-          ? 'Chapisho limehifadhiwa; hali ya delivery haikupatikana.'
-          : delivery?.queued
-            ? `${selected.label}: kimeundwa — kiko kwenye foleni (Waiting for sync)`
-            : `${selected?.label || 'Chapisho'}: limehifadhiwa na linaonekana kwenye mkondo`,
+        schedAt && spaceId
+          ? `Kimepangwa: ${schedAt} (rekodi tu — hakuna kipima muda cha kivinjari)`
+          : rights?.needsApproval
+          ? 'Chapisho: kimepangwa kwa kaguzi ya wenyeji (hali: Inasubiri kaguzi)'
+          : deliveryWarning
+            ? 'Chapisho limehifadhiwa; hali ya delivery haikupatikana.'
+            : delivery?.queued
+              ? `${selected.label}: kimeundwa — kiko kwenye foleni (Waiting for sync)`
+              : `${selected?.label || 'Chapisho'}: limehifadhiwa na linaonekana kwenye mkondo`,
       )
       onClose?.()
     } catch (submitError) {
       setError(postMediaErrorMessage(submitError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /* C2: Hifadhi Rasimu — status 'draft' kwenye layer uliopo (hakuna engine mpya) */
+  const saveDraft = async () => {
+    if (busy || rights?.blocked || formatsBlocked) return
+    const caption = text.trim()
+    if (!caption && !isPoll) {
+      setError('Andika maandishi ya rasimu kwanza.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await feedService.createPost({
+        kind,
+        text: caption,
+        options: isPoll ? filled : undefined,
+        spaceId: spaceId || undefined,
+        identityMode: identityFor ? identity : undefined,
+        status: 'draft',
+      })
+      onToast?.(file ? 'Rasimu imehifadhiwa (maandishi pekee — media haijaunganishwa na rasimu bado)' : 'Rasimu imehifadhiwa')
+      onClose?.()
+    } catch (draftError) {
+      setError(postMediaErrorMessage(draftError))
     } finally {
       setBusy(false)
     }
@@ -932,6 +1122,32 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
       <p className="psh-compose__kind">
         {meta.label} · {meta.hint}
       </p>
+
+      {/* C2: aina zilizoruhusiwa kwa channel hii (publicConfig.formats) */}
+      {spaceId && rights?.formats?.length ? (
+        <div className="psh-wsp__chips psh-compose__formats" role="radiogroup" aria-label="Aina za uchapishaji zilizoruhusiwa">
+          <span className="psh-compose__formatsLbl">Aina:</span>
+          {rights.formats
+            .filter((f) => COMPOSE_KINDS[f])
+            .map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={kind === f}
+                className={`psh-spth__tab ${kind === f ? 'is-active' : ''}`}
+                onClick={() => setKind(f)}
+              >
+                {COMPOSE_KINDS[f].label}
+              </button>
+            ))}
+        </div>
+      ) : null}
+      {formatsBlocked ? (
+        <p className="psh-compose-hint" data-rights="blocked" role="alert">
+          Aina “{meta.label}” hairuhusiwa kwenye channel hii. Chagua aina iliyo orodhani.
+        </p>
+      ) : null}
 
       <label className="psh-compose">
         <span className="u-sr">Maandishi ya chapisho</span>
@@ -1065,6 +1281,34 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
         </>
       ) : null}
 
+      {spaceId && rights?.canPublish ? (
+        <section className="psh-compose__sched" aria-label="Ratiba ya uchapishaji">
+          <h3 className="psh-panelstack__h">Ratiba ya uchapishaji</h3>
+          <label className="psh-compose__schedRow">
+            <input
+              type="checkbox"
+              checked={schedOpen}
+              onChange={(e) => setSchedOpen(e.target.checked)}
+              disabled={busy}
+            />
+            <span>Panga uchapishaji (rekodi — hakuna kipima muda cha kivinjari)</span>
+          </label>
+          {schedOpen ? (
+            <label className="psh-compose__schedRow">
+              <span className="u-sr">Tarehe na saa</span>
+              <input
+                type="datetime-local"
+                className="psh-field__input"
+                value={schedAt}
+                onChange={(e) => setSchedAt(e.target.value)}
+                disabled={busy}
+                aria-label="Tarehe na saa za uchapishaji"
+              />
+            </label>
+          ) : null}
+        </section>
+      ) : null}
+
       <h3 className="psh-panelstack__h">Uwasilishaji (delivery)</h3>
       <ul className="psh-checkrows psh-checkrows--tight">
         {view.options.map((o) => (
@@ -1086,11 +1330,50 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
         kigezo cha aina ya post.
       </p>
 
+      {identityFor ? (
+        <div className="psh-wsp__chips" role="radiogroup" aria-label="Chapisha kama">
+          <span className="psh-wsset__id" style={{ marginRight: 4 }}>
+            <b>Chapisha kama</b>
+          </span>
+          {[
+            { id: 'personal', label: 'Binafsi' },
+            { id: 'channel', label: 'Chaneli' },
+            { id: 'hidden', label: 'Siri' },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={identity === m.id}
+              aria-label={`Chapisha kama: ${m.label}`}
+              className={`psh-spth__tab ${identity === m.id ? 'is-active' : ''}`}
+              onClick={() => setIdentity(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {rights?.blocked ? (
+        <p className="psh-compose-hint" data-rights="blocked" role="status">
+          Sheria ya jumuiya (C · Wenyeji pekee): wanachama hawachapishi hapa. Unaweza kusoma tu.
+        </p>
+      ) : rights?.needsApproval ? (
+        <p className="psh-compose-hint" data-rights="approval" role="status">
+          Sheria ya jumuiya (B · Kukaguliwa): chapisho litakaguliwa na wenyeji kabla ya kuonekana kwenye jumuiya.
+        </p>
+      ) : null}
+
       <div className="psh-panelstack__toolbar">
         <span className="psh-panelstack__count">
-          {queuedNow ? (
+          {queuedNow && !(schedAt && spaceId) ? (
             <>
               <IconTimer size={14} /> Itasubiri sync
+            </>
+          ) : schedAt && spaceId ? (
+            <>
+              <IconTimer size={14} /> Ratiba: {schedAt.replace('T', ' ')}
             </>
           ) : (
             <>
@@ -1098,14 +1381,33 @@ export function ComposerPanel({ kind = 'text', spaceId = null, onToast, onClose,
             </>
           )}
         </span>
+        {spaceId ? (
+          <Button
+            variant="quiet"
+            disabled={busy || rights?.blocked || formatsBlocked}
+            onClick={saveDraft}
+          >
+            Hifadhi Rasimu
+          </Button>
+        ) : null}
         <Button
           variant="primary"
           loading={busy}
           loadingLabel="Inatuma…"
-          disabled={!ready}
+          disabled={!ready || rights?.blocked || formatsBlocked}
           onClick={submit}
         >
-          {queuedNow ? 'Chapisha — itasubiri sync' : 'Chapisha'}
+          {rights?.blocked
+            ? 'Huna ruhusa ya kuchapisha'
+            : formatsBlocked
+              ? 'Aina hairuhusiwa'
+              : schedAt && spaceId
+                ? 'Panga uchapishaji'
+                : rights?.needsApproval
+                  ? 'Wasilisha kwa kaguzi'
+                  : queuedNow
+                    ? 'Chapisha — itasubiri sync'
+                    : 'Chapisha'}
         </Button>
       </div>
     </div>

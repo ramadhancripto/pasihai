@@ -1,15 +1,19 @@
 // ══════════════════════════════════════════════════════════════
-// PASIHAI — FEED ACTIONS (post-card, tabaka mbili)
+// PASIHAI — FEED ACTIONS (post-card, sehemu moja ya engagement)
 //
-// Muundo (kama reference ya design):
+// Muundo (compact — kama reference ya design):
 //
-//   👍❤️😂  8.5K                    620 maoni · 1.2K hashiriki
 //   ─────────────────────────────────────────────────────────
-//   [♡ Penda]  [💬 Maoni]  [↻ Shiriki]  [↗ Tuma]
+//   [♡]  [💬]  [↻]  [↗]  [🔖]          ← ICONS pekee, safu 5
+//   Jina: maandishi ya maoni ya mwisho…        Ona maoni (620)
 //
-// Tabaka 1 = muhtasari wa jamii (reactions + hesabu za maoni/share).
-// Tabaka 2 = vitendo 4 vyenye lebo, kila kimoja 44px kwa ajili ya
-//             touch target (WCAG 2.5.5).
+// (Muhtasari wa reaction UMEONDOLEWA kwa maombi ya mtumiaji — reaction
+//  zinaonyeshwa FLOATING juu ya media kwenye `psh-media__react`,
+//  Insta-style. Hapa chini kubaki: vitufe vya ICON: Penda · Maoni ·
+//  Shirikisha · Tuma · Hifadhi — safu5 + 44px touch target (WCAG
+//  2.5.5); aria-label + title. Chini yao: comment preview (maoni ya
+//  mwisho YALIYOPAKIWA + "Ona maoni (N)") — data halisi kutoka
+//  feedService, hakuna maoni yaliyobuniwa.)
 //
 // Hali zote zinahifadhiwa kwa feedService → contentRepository.
 // Hakuna rangi mpya; kila kitu kinatumia tokens za PASIHAI.
@@ -21,24 +25,10 @@ import {
   IconComment,
   IconRepost,
   IconSend,
-  IconLaugh,
-  IconClap,
+  IconBookmark,
 } from '../icons.jsx'
 import { formatCount } from '../../utils/format.js'
-
-/* Aina za reaction zinazojitokeza kwenye muhtasari.
-   Data ya sasa hailipi reaction kwa aina, kwa hiyo tunaonyesha rundo
-   linalowakilisha "jamii ilipenda" — hesabu halisi inabaki `reactions`.
-
-   Tunatumia ICONS za SVG, si emoji: emoji hutegemea font ya mfumo na
-   inaonekana kama boksi kwenye vifaa visivyo na font ya emoji (na
-   kwenye screenshots za CI). Icons zina rangi za brand na ni thabiti
-   kwenye theme zote mbili.                                          */
-const REACTION_STACK = [
-  { Icon: IconClap, tone: 'clap' },
-  { Icon: IconHeart, tone: 'heart' },
-  { Icon: IconLaugh, tone: 'laugh' },
-]
+import { feedService } from '../../services/feedService.js'
 
 export default function FeedActions({
   item,
@@ -52,17 +42,36 @@ export default function FeedActions({
   onReposted,
   onToggleSave,
   onOpenMenu,
+  /* Hatua 4: vifungo vya engagement vinavyofichwa (ON-OFF za channel) */
+  hide = [],
 }) {
   const [busy, setBusy] = useState(false)
   const [count, setCount] = useState(stats.comments ?? 0)
   const [reposted, setReposted] = useState(Boolean(item.reposted))
+  /* Comment preview: maoni ya mwisho YALIYOPAKIWA (session/mock — data
+     halisi, si iliyobuniwa). Idadi inatoka stats.comments (backend). */
+  const [lastComment, setLastComment] = useState(null)
 
   useEffect(() => {
     setCount(stats.comments ?? 0)
   }, [stats.comments, item.id])
 
-  const reactions = (stats.reactions ?? 0) + (liked ? 1 : 0)
-  const shares = stats.shares ?? 0
+  useEffect(() => {
+    let alive = true
+    if ((stats.comments ?? 0) <= 0) {
+      setLastComment(null)
+      return undefined
+    }
+    feedService
+      .listComments(item.id)
+      .then((list) => {
+        if (alive) setLastComment(list?.length ? list[list.length - 1] : null)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [item.id, stats.comments])
 
   const click = async (fn) => {
     if (busy) return
@@ -93,43 +102,17 @@ export default function FeedActions({
     onReposted?.(res)
   }
 
-  /* Muhtasari hauna maana kama reactions, maoni na shares zote ni 0 */
-  const hasSummary = reactions > 0 || count > 0 || shares > 0
-
   return (
     <div className="psh-feedactions">
-      {hasSummary ? (
-        <div className="psh-feedactions__summary">
-          <span className="psh-feedactions__reactions">
-            {reactions > 0 ? (
-              <>
-                <span className="psh-reactionstack" aria-hidden="true">
-                  {REACTION_STACK.map(({ Icon, tone }) => (
-                    <span
-                      className={`psh-reactionstack__item psh-reactionstack__item--${tone}`}
-                      key={tone}
-                    >
-                      <Icon size={13} />
-                    </span>
-                  ))}
-                </span>
-                <span className="psh-feedactions__count">
-                  {formatCount(reactions)}
-                  <span className="u-sr"> reactions</span>
-                </span>
-              </>
-            ) : null}
-          </span>
+      {/* (Muhtasari wa reaction umeondolewa — reaction zinaonekana
+          FLOATING juu ya media: `.psh-media__react` kwenye bodies.jsx) */}
 
-          <span className="psh-feedactions__meta">
-            {count > 0 ? `${formatCount(count)} maoni` : null}
-            {count > 0 && shares > 0 ? ' · ' : null}
-            {shares > 0 ? `${formatCount(shares)} hashiriki` : null}
-          </span>
-        </div>
-      ) : null}
-
+      {/* ICONS TUNGE: maneno yameondolewa — kila kitufe ni ICON MOJA +
+          aria-label/title. Grid ya safu 5 (Penda · Maoni · Shirikisha ·
+          Tuma · Hifadhi) = sauti 44px+ kwa kidole (WCAG 2.5.5),
+          rangi/aria-pressed zinonyesha hali. */}
       <div className="psh-feedactions__bar">
+        {!hide.includes('reactions') ? (
         <button
           type="button"
           className={`psh-feedaction ${liked ? 'is-liked' : ''}`}
@@ -137,24 +120,29 @@ export default function FeedActions({
           disabled={busy}
           onClick={() => click(onToggleLike)}
           aria-label={liked ? 'Ondoa kupenda' : 'Penda'}
+          title={liked ? 'Ondoa kupenda' : 'Penda'}
         >
-          <IconHeart size={18} filled={liked} />
-          <span>Penda</span>
+          <IconHeart size={19} filled={liked} />
         </button>
+        ) : null}
 
+        {!hide.includes('comments') ? (
         <button
           type="button"
           className="psh-feedaction"
           disabled={busy}
           onClick={() => click(onOpenComments)}
           aria-label={`Maoni${count > 0 ? ` (${count})` : ''}`}
+          title="Maoni"
         >
-          <IconComment size={18} />
-          <span>Maoni</span>
+          <IconComment size={19} />
         </button>
+        ) : null}
 
         {/* SHIRIKI = kushirikisha upya (repost). Rangi na aria-pressed
             zinaonyesha hali; ni kitendo tofauti na Tuma. */}
+        {!hide.includes('sharing') ? (
+        <>
         <button
           type="button"
           className={`psh-feedaction ${reposted ? 'is-reposted' : ''}`}
@@ -164,8 +152,7 @@ export default function FeedActions({
           aria-label={reposted ? 'Ondoa kushirikisha upya' : 'Shirikisha upya kwenye ukurasa wangu'}
           title={reposted ? 'Umeshirikisha upya' : 'Shirikisha upya (repost)'}
         >
-          <IconRepost size={18} />
-          <span>{reposted ? 'Umeshiriki' : 'Shiriki'}</span>
+          <IconRepost size={19} />
         </button>
 
         {/* TUMA = kutuma kiungo kwa mtu kupitia Chat */}
@@ -177,10 +164,47 @@ export default function FeedActions({
           aria-label="Tuma chapisho kwa mtu"
           title="Tuma kwa mtu"
         >
-          <IconSend size={18} />
-          <span>Tuma</span>
+          <IconSend size={19} />
+        </button>
+        </>
+        ) : null}
+
+        {/* HIFADHI = ilikuwa juu kwenye kichwa; sasa iko kwenye row
+            moja ya engagement (Penda · Maoni · Shiriki · Hifadhi). */}
+        <button
+          type="button"
+          className={`psh-feedaction ${saved ? 'is-saved' : ''}`}
+          aria-pressed={saved}
+          disabled={busy}
+          onClick={() => click(onToggleSave)}
+          aria-label={saved ? 'Ondoa kwenye zilizohifadhiwa' : 'Hifadhi'}
+          title={saved ? 'Ondoa kwenye zilizohifadhiwa' : 'Hifadhi'}
+        >
+          <IconBookmark size={19} filled={saved} />
         </button>
       </div>
+
+      {/* COMMENT PREVIEW — karibu na vitufe vya engagement (mstari mmoja):
+          maoni ya mwisho yaliyopakiwa + "Ona maoni (N)" — hubonyeza
+          hufungua panel ya maoni iliyopo (utendaji uliopo haubadiliki). */}
+      {count > 0 ? (
+        <button
+          type="button"
+          className="psh-feedactions__cpreview"
+          onClick={() => click(onOpenComments)}
+          aria-label={`Ona maoni ${count}`}
+        >
+          {lastComment ? (
+            <span className="psh-feedactions__cpreview-line">
+              <span className="psh-feedactions__cpreview-name">{lastComment.author}</span>
+              <span className="psh-feedactions__cpreview-text">{lastComment.text}</span>
+            </span>
+          ) : null}
+          <span className="psh-feedactions__cpreview-more">
+            Ona maoni ({formatCount(count)})
+          </span>
+        </button>
+      ) : null}
     </div>
   )
 }

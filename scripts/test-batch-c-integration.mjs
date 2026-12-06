@@ -269,7 +269,7 @@ console.log('')
 console.log('── 9. Repository Offline Integration ──')
 
 // Simulate offline mode
-globalThis.navigator = { onLine: false }
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true, writable: true })
 
 const { supabaseContentRepository } = await import('../src/data/repositories/supabaseContentRepository.js')
 

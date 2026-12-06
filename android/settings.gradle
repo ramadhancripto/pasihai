@@ -2,4 +2,13 @@ include ':app'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 
+include ':pasihai-bluetooth'
+project(':pasihai-bluetooth').projectDir = new File('./plugins/bluetooth')
+
+include ':pasihai-wifidirect'
+project(':pasihai-wifidirect').projectDir = new File('./plugins/wifidirect')
+
+include ':pasihai-security'
+project(':pasihai-security').projectDir = new File('./plugins/security')
+
 apply from: 'capacitor.settings.gradle'

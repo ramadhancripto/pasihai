@@ -152,7 +152,7 @@ export default function StyleGuide({ onHome }) {
         </p>
         <div className="psh-grow">
           {directory && me
-            ? ['friend', 'channel', 'hub', 'business', 'creator', 'you'].map((t) => {
+            ? ['friend', 'channel', 'community', 'business', 'creator', 'you'].map((t) => {
                 const u =
                   t === 'you'
                     ? me

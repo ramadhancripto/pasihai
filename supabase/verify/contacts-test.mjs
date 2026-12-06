@@ -252,6 +252,8 @@ check('8  Save Contact haifanyi mtu kuwa friend',
   `friendships=${friendsAfterSave.rows[0].n}, state=${stateForC.rows[0].s}`)
 
 /* ── 9. Kufuta contact hakuondoi chat history ──────────────── */
+// 055: block inazuia ujumbe wa DM hata kwa server; ondoa block ya 10a kabla ya kujaribu historia.
+await db.query(`DELETE FROM public.blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)`, [A, B])
 const msg = await db.query(`
   INSERT INTO public.chat_messages (conversation_id, sender_id, text) VALUES ($1,$2,'Habari ya kudumu') RETURNING id`,
   [dmId, A])

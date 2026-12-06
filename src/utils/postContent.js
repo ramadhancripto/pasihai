@@ -60,7 +60,11 @@ export const HEADING_SIZES = ['md', 'lg', 'xl']
 export const BODY_SIZES = ['sm', 'md', 'lg']
 export const CONCLUSION_SIZES = ['sm', 'md', 'lg']
 
-/** Palette salama: rangi za maandishi. Kila moja inapaswa kusomeka kwenye background za BACKGROUNDS. */
+/** Palette salama: rangi za maandishi. Kila moja inapaswa kusomeka (WCAG AA ≥ 4.5) kwenye
+ *  background za BACKGROUNDS. Ukaguzi 2026-11-28: coral/orange/amber/sky/teal zilikuwa chini ya
+ *  4.5 — zimekolezwa kidogo (rangi ile ile). `onDark`: rangi ya nyuso za giza tu (k.m. hali ya
+ *  giza bila background); picker haiitoi kwenye background nyepesi. Funguo hazibadiliki, kwa
+ *  hiyo post zilizohifadhiwa zinaendelea kufanya kazi. */
 export const PALETTE = {
   ink: { label: 'Nyeusi', hex: '#1b1f1d' },
   green: { label: 'Kijani', hex: '#0f7a5c' },
@@ -69,17 +73,17 @@ export const PALETTE = {
   clay: { label: 'Udongo', hex: '#9a4a2c' },
   slate: { label: 'Kijivu', hex: '#3e4a46' },
   red: { label: 'Nyekundu', hex: '#c53030' },
-  orange: { label: 'Machungwa', hex: '#c05621' },
+  orange: { label: 'Machungwa', hex: '#b2501f' },
   gold: { label: 'Dhahabu', hex: '#975a16' },
-  teal: { label: 'Tiroli', hex: '#2c7a7b' },
+  teal: { label: 'Tiroli', hex: '#2a7576' },
   navy: { label: 'Bahari', hex: '#2a4365' },
   rose: { label: 'Waridi', hex: '#b83280' },
   forest: { label: 'Msimiti', hex: '#276749' },
-  coral: { label: 'Koroli', hex: '#e53e3e' },
-  amber: { label: 'Ambari', hex: '#b7791f' },
-  sky: { label: 'Anga', hex: '#3182ce' },
+  coral: { label: 'Koroli', hex: '#c83636' },
+  amber: { label: 'Ambari', hex: '#8f5f18' },
+  sky: { label: 'Anga', hex: '#2869a8' },
   charcoal: { label: 'Makaa', hex: '#2d3748' },
-  white: { label: 'Nyeupe', hex: '#ffffff' },
+  white: { label: 'Nyeupe', hex: '#ffffff', onDark: true },
 }
 
 /** Backgrounds salama (hex tu). `none` = hakuna background. */
@@ -88,6 +92,12 @@ export const BACKGROUNDS = {
   mint: { label: 'Mint', hex: '#e7f7f1' },
   sky: { label: 'Bluu nyepesi', hex: '#e9f0fd' },
   cream: { label: 'Krimu', hex: '#fbf4e0' },
+}
+
+/** Rangi za maandishi zinazofaa kuchaguliwa kwa background hii (rangi za `onDark` hazitolewi kwenye background nyepesi). */
+export function paletteKeysFor(background) {
+  const light = Boolean(BACKGROUNDS[background]?.hex)
+  return Object.keys(PALETTE).filter((k) => !(light && PALETTE[k].onDark))
 }
 
 export const ALIGNS = ['left', 'center']

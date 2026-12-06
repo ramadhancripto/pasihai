@@ -60,6 +60,22 @@ export const mockIdentityRepository = {
     return Object.values(users).map(withRelationship)
   },
 
+  /* Ukaguzi wa uniqueness wa channel username (Private Channel · Page1).
+     Mock data ni ya kudumu hapa — exact match kwenye handle/username. */
+  async findUserByUsername(username) {
+    const u = String(username || '')
+      .toLowerCase()
+      .replace(/^@+/, '')
+    if (!u) return null
+    const hit = Object.values(users).find((x) => {
+      const h = (x.handle || '').toLowerCase().replace(/^@+/, '')
+      const un = String(x.username || '').toLowerCase()
+      return h === u || (un && un === u)
+    })
+    if (!hit) return null
+    return { id: hit.id, name: hit.name || '', handle: hit.handle || '' }
+  },
+
   async searchUsers(query, limit = 8) {
     const q = (query || '').toLowerCase()
     if (!q) return []

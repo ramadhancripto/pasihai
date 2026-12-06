@@ -23,6 +23,7 @@ import FeedItem from './FeedItem.jsx'
 import VideoReelViewer from '../video/VideoReelViewer.jsx'
 import { Avatar, EntityAction } from '../ui.jsx'
 import { IconInfo, IconSpark, IconArrowRight, IconCheck } from '../icons.jsx'
+import { followOutcome } from '../../utils/followResult.js'
 
 /* Hali za vikao vya Live (zile zile za feedService: live · upcoming · replay) */
 const LIVE_SEGMENTS = [
@@ -46,6 +47,8 @@ export default function FeedList({
   onOpenChat,
   feedVersion = 0,
   feedMode = 'large-post-feed',
+  /* Hatua 4: engagement za channel (ON-OFF) — ndani ya Space pekee */
+  engagement = null,
 }) {
   const feed = useAsyncData(
     () =>
@@ -76,8 +79,12 @@ export default function FeedList({
   }
   const toggleLike = (item) =>
     act(async () => {
-      const res = await feedService.toggleLike(item.id)
-      onToast?.(res.liked ? 'Umependa chapisho' : 'Umeondoa kupenda')
+      try {
+        const res = await feedService.toggleLike(item.id, { spaceId: item.spaceId })
+        onToast?.(res?.liked ? 'Umependa chapisho' : 'Umeondoa kupenda')
+      } catch (error) {
+        onToast?.(error?.message || 'Huwezi kupenda chapisho hili')
+      }
       refresh()
     })
   const toggleSave = (item) =>
@@ -95,7 +102,9 @@ export default function FeedList({
     act(async () => {
       try {
         const res = await feedService.repost(item.id)
-        onToast?.('Umeshirikisha upya kwenye ukurasa wako')
+        onToast?.(item.visibility === 'private' || item.spaceId
+          ? 'Imeshirikiwa ndani ya channel. Hii haifanyi chapisho kuwa la umma.'
+          : 'Umeshirikisha upya kwenye ukurasa wako')
         // Rejesha { reposted: true } ili kitufe kionyeshe hali
         return { reposted: true, ...res }
       } catch (error) {
@@ -120,8 +129,9 @@ export default function FeedList({
     try {
       const { followUser } = await import('../../services/socialService.js')
       const result = await followUser(entity.id)
-      setSocialState((s) => ({ ...s, [entity.id]: { ...s[entity.id], following: result.following } }))
-      onToast?.(result.following ? 'Umeanza kufuata' : 'Umeacha kufuata')
+      const out = followOutcome(result, entity.name)
+      setSocialState((s) => ({ ...s, [entity.id]: { ...s[entity.id], following: out.following, requested: out.requested } }))
+      onToast?.(out.message)
       refresh()
     } catch (e) {
       onToast?.('Imeshindikana kufuata')
@@ -268,10 +278,20 @@ export default function FeedList({
         </div>
       ) : (
         <div className="psh-feed__items">
-          {items.map((item) => (
+          {items.map((raw) => {
+            const item = engagement ? { ...raw, engagement } : raw
+            const hideActions = engagement
+              ? [
+                  engagement.reactions === false ? 'reactions' : null,
+                  engagement.comments === false ? 'comments' : null,
+                  engagement.sharing === false ? 'sharing' : null,
+                ].filter(Boolean)
+              : []
+            return (
             <FeedItem
               key={item.id}
               item={item}
+              hideActions={hideActions}
               onOpenProfile={onOpenProfile}
               onToast={onToast}
               onToggleLike={toggleLike}
@@ -284,8 +304,9 @@ export default function FeedList({
               onOpenMenu={(it) => onOpenPanel?.({ type: 'postmenu', payload: it })}
               onCta={openCta}
               onOpenVideo={(it) => {
-                const videoItems = items.filter((x) => x.kind === 'video' || x.kind === 'reel')
-                const idx = videoItems.findIndex((x) => x.id === it.id)
+                /* Fullscreen view = post ZOTE za listeni (si video pekee);
+                   anza kwenye post iliyobonyezwa. */
+                const idx = items.findIndex((x) => x.id === it.id)
                 setReelIndex(idx >= 0 ? idx : 0)
               }}
               onFollow={handleFollow}
@@ -293,7 +314,8 @@ export default function FeedList({
               onMessage={handleMessage}
               socialState={socialState}
             />
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -342,11 +364,7 @@ export default function FeedList({
                       setFollowBusy(channel.id)
                       try {
                         const res = await feedService.toggleFollow(channel.id, !on)
-                        onToast?.(
-                          res.following
-                            ? `Unafuata ${channel.name}`
-                            : `Umekoma kufuata ${channel.name}`,
-                        )
+                        onToast?.(followOutcome(res, channel.name).message)
                         refresh()
                       } finally {
                         setFollowBusy(null)
@@ -360,19 +378,28 @@ export default function FeedList({
         </section>
       ) : null}
 
-      {/* ── Video Reel Viewer ──────────────────────────────── */}
+      {/* ── Fullscreen Viewer (post zote: text · picha · video) ── */}
       {reelIndex !== null && (
         <VideoReelViewer
-          items={items.filter((it) => it.kind === 'video' || it.kind === 'reel')}
+          items={items}
           startIndex={reelIndex}
           onClose={() => setReelIndex(null)}
-          onLike={toggleLike}
-          onComment={(it) => onOpenPanel?.({ type: 'comments', payload: it })}
-          onShare={(it) => onOpenPanel?.({ type: 'share', payload: it })}
+          onLike={engagement?.reactions === false ? undefined : toggleLike}
+          onComment={engagement?.comments === false ? undefined : (it) => onOpenPanel?.({ type: 'comments', payload: it })}
+          onShare={engagement?.sharing === false ? undefined : (it) => onOpenPanel?.({ type: 'share', payload: it })}
           onRepost={(it) => onToast?.('Repost — bado haijaunganishwa')}
           onSave={toggleSave}
           onFollow={handleFollow}
           onFriendRequest={handleFriendRequest}
+          onVote={vote}
+          onCta={openCta}
+          onToast={onToast}
+          hide={[
+            engagement?.reactions === false ? 'reactions' : null,
+            engagement?.comments === false ? 'comments' : null,
+            engagement?.sharing === false ? 'sharing' : null,
+          ].filter(Boolean)}
+          onOpenLive={(it) => onOpenPanel?.({ type: 'live', payload: it })}
           friendStates={socialState}
         />
       )}

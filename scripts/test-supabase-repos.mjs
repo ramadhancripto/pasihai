@@ -178,15 +178,17 @@ check('2.11: vocabulary has actions', vocab?.actions?.channel === 'Fuata')
 console.log('')
 console.log('── 3. Write operations (Phase 1B stubs) ──')
 
-check('3.1: toggleLike → false', await supabaseContentRepository.toggleLike('x') === false)
-check('3.2: toggleSaved → false', await supabaseContentRepository.toggleSaved({}) === false)
-check('3.3: addComment → null', await supabaseContentRepository.addComment('x', 'hi') === null)
-check('3.4: addPost → null', await supabaseContentRepository.addPost({}) === null)
-check('3.5: hideItem → false', await supabaseContentRepository.hideItem('x') === false)
-check('3.6: reportItem → false', await supabaseContentRepository.reportItem('x', 'spam') === false)
-check('3.7: toggleFollow → false', await supabaseIdentityRepository.toggleFollow('x', true) === false)
-check('3.8: updateProfile → null', await supabaseIdentityRepository.updateProfile({}) === null)
-check('3.9: addStatus → null bila Supabase haijawezeshwa', await supabaseContentRepository.addStatus({ text: 'Demo' }) === null)
+check('3.1: toggleLike → false au kosa la wazi', await (async () => { try { return (await supabaseContentRepository.toggleLike('x')) === false } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } })())
+check('3.2: toggleSaved → false au kosa la wazi', await (async () => { try { return (await supabaseContentRepository.toggleSaved({})) === false } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } })())
+// Bila Supabase, maandishi mapya hayadai mafanikio: yanarusha LIVE_NOT_IMPLEMENTED (si null kimya).
+const notLive = async (fn) => { try { const v = await fn(); return v === null } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } }
+check('3.3: addComment → null au kosa la wazi', await notLive(() => supabaseContentRepository.addComment('x', 'hi')))
+check('3.4: addPost → null au kosa la wazi', await notLive(() => supabaseContentRepository.addPost({})))
+check('3.5: hideItem → false au kosa la wazi', await (async () => { try { return (await supabaseContentRepository.hideItem('x')) === false } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } })())
+check('3.6: reportItem → false au kosa la wazi', await (async () => { try { return (await supabaseContentRepository.reportItem('x', 'spam')) === false } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } })())
+check('3.7: toggleFollow → state \'error\' (si mafanikio bandia) au kosa la wazi', await (async () => { try { const r = await supabaseIdentityRepository.toggleFollow('x', true); return r?.state === 'error' && r.following === false } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } })())
+check('3.8: updateProfile → null au kosa la wazi', await (async () => { try { return (await supabaseIdentityRepository.updateProfile({})) === null } catch (e) { return e?.code === 'LIVE_NOT_IMPLEMENTED' } })())
+check('3.9: addStatus → null/kosa la wazi bila Supabase', await notLive(() => supabaseContentRepository.addStatus({ text: 'Demo' })))
 
 // ── Test 4: Composition root ───────────────────────────────
 console.log('')

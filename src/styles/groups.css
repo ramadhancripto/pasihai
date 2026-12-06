@@ -584,3 +584,98 @@
     max-width: 640px;
   }
 }
+
+/* ── Universal Group Creation (hatua 1–10) ───────────────────── */
+.psh-gw-ident {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+  gap: 16px;
+  align-items: start;
+}
+.psh-gw-ident__form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.psh-gw-ident__preview {
+  border: 1px solid var(--c-line, #e6ebe8);
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+  padding-bottom: 12px;
+}
+.psh-gw-ident__previewLabel {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5c6b66;
+  padding: 10px 12px 0;
+}
+.psh-gw-ident__previewDesc {
+  margin: 8px 12px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #24312c;
+}
+.psh-gw-roles { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.psh-gw-roles__row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--c-line, #e6ebe8);
+  border-radius: 12px;
+  background: #fff;
+}
+.psh-gw-roles__badge {
+  width: 28px; height: 28px; border-radius: 8px;
+  display: grid; place-items: center;
+  background: #e8f7f2; color: #18a982; flex: none;
+}
+.psh-gw-roles__desc { display: block; font-size: 12px; color: #5c6b66; font-weight: 400; }
+.psh-gw-perms { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.psh-gw-perms__row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 10px; border-radius: 12px; background: #f7faf8;
+}
+.psh-gw-perms__text { min-width: 0; }
+.psh-gw-perms__label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-weight: 600; font-size: 13px; }
+.psh-gw-perms__hint { display: block; font-size: 12px; color: #5c6b66; }
+.psh-gw-perms__tag {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
+  padding: 1px 6px; border-radius: 999px; background: #eef1f0; color: #5c6b66;
+}
+.psh-gw-perms__tag.is-rec { background: #e8f7f2; color: #0e7a5c; }
+.psh-gw-perms__on { color: #18a982; display: grid; place-items: center; }
+.psh-gw-summary {
+  margin-top: 12px; padding: 12px; border-radius: 14px;
+  background: #f4fbf8; border: 1px solid #d7efe6;
+}
+.psh-gw-summary__list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; }
+.psh-gw-summary__line { color: #3d4f48; }
+.psh-gw-review__sec {
+  margin: 10px 0; padding: 10px 12px; border-radius: 14px;
+  border: 1px solid var(--c-line, #e6ebe8); background: #fff;
+}
+.psh-gw-review__rules { white-space: pre-wrap; font-size: 13px; }
+.psh-gw-adv { margin-top: 8px; }
+.psh-gw-adv summary { cursor: pointer; font-size: 13px; color: #0e7a5c; }
+.psh-gw-questions { display: flex; flex-direction: column; gap: 8px; }
+.psh-gw-foot__actions { display: flex; gap: 8px; align-items: center; }
+.psh-swz__successBtn { min-width: 180px; }
+.psh-swz__row--stack { display: block; }
+@media (max-width: 720px) {
+  .psh-gw-ident { grid-template-columns: 1fr; }
+}
+
+.psh-gov { display: flex; flex-direction: column; gap: 10px; }
+.psh-gov__head { display: flex; gap: 8px; align-items: flex-start; }
+.psh-gov__sub, .psh-gov__hint { display: block; color: #5c6b66; font-size: 12px; font-weight: 400; }
+.psh-gov__nav { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.psh-gov__tab {
+  border: 1px solid #e6ebe8; background: #fff; border-radius: 999px;
+  padding: 6px 10px; font-size: 12px; white-space: nowrap; color: #24312c;
+}
+.psh-gov__tab.is-on { background: #18a982; color: #fff; border-color: #18a982; }
+.psh-gov__pane { display: flex; flex-direction: column; gap: 8px; }
+.psh-gov__kicker { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: #0e7a5c; margin: 0; }
+.psh-gov__card { border: 1px solid #e6ebe8; border-radius: 12px; padding: 8px 10px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.psh-gov__row { display: flex; flex-wrap: wrap; gap: 6px; }
+.psh-gov__list { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.45; }

@@ -51,6 +51,7 @@ CREATE TABLE storage.objects (
   bucket_id text REFERENCES storage.buckets(id),
   name text,
   owner uuid,
+  owner_id text,  -- as on hosted Supabase / Storage API (set to auth.uid()::text)
   metadata jsonb,
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now(),

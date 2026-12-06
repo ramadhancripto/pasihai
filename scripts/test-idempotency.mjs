@@ -236,8 +236,8 @@ check('5.6: reportItem inarudisha true kama duplicate',
   contentRepoCode.match(/async reportItem[\s\S]*?error\.code === '23505'[\s\S]*?return true/))
 
 // 5.7: toggleFollow inarudisha true kama duplicate (tayari following)
-check('5.7: toggleFollow inarudisha true kama duplicate',
-  identityRepoCode.match(/async toggleFollow[\s\S]*?error\.code === '23505'[\s\S]*?return true/))
+check('5.7: toggleFollow: duplicate (23505) inakubaliwa, kisha status halisi inasomwa kutoka DB',
+  /async toggleFollow[\s\S]*?error\.code !== '23505'[\s\S]*?\.select\('status'\)[\s\S]*?state: 'following'/.test(identityRepoCode))
 
 // ── Summary ─────────────────────────────────────────────────
 console.log('')

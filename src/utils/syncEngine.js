@@ -38,7 +38,7 @@ const CONFIG = {
 /* ── State ─────────────────────────────────────────────────── */
 let isProcessing = false
 let syncTimer = null
-let isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
+let isOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true
 
 /* ── Event Listeners (kwa cleanup) ─────────────────────────── */
 let onlineHandler = null
@@ -90,10 +90,22 @@ const actionHandlers = {
   /**
    * Toggle follow user.
    */
+  /**
+   * Tuma ujumbe wa chat uliokwama offline (071). Key ya outbox = client_id ya ujumbe,
+   * hivyo kurudia hakuundi nakala (server inarudisha safu iliyopo).
+   */
+  async sendChatMessage(payload, idempotencyKey) {
+    const { supabaseChatRepository } = await import('../data/repositories/supabaseChatRepository.js')
+    return await supabaseChatRepository.sendMessage(payload.convId, { text: payload.text, clientId: idempotencyKey })
+  },
+
   async toggleFollow(payload, idempotencyKey) {
     const { userId, on } = payload
     const { supabaseIdentityRepository } = await import('../data/repositories/supabaseIdentityRepository.js')
-    return await supabaseIdentityRepository.toggleFollow(userId, on, { idempotencyKey })
+    const res = await supabaseIdentityRepository.toggleFollow(userId, on, { idempotencyKey })
+    // Kushindwa hakuondolewi kwenye outbox kimya kimya: kurusha kosa kunafanya action ijaribiwe tena.
+    if (res?.state === 'error') throw new Error('toggleFollow haikufanikiwa kwenye server')
+    return res
   },
   
   /**

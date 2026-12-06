@@ -181,6 +181,7 @@ function normaliseComment(c, myId) {
     text: c.text,
     userId: c.userId || c.author_id || authorObj.id,
     parentId: c.parentId ?? c.parent_id ?? null,
+    mentionedUserIds: c.mentionedUserIds || c.mentioned_user_ids || [],
     createdAt: c.createdAt || c.created_at || null,
     author: authorName,
     tone,
@@ -233,7 +234,8 @@ export const supabaseContentRepository = {
       const feed = mapSupabaseFeed({ posts: postRows })
       
       // Hifadhi kwenye cache kwa offline access
-      await contentCache.cacheFeed(feed)
+      // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
+      await contentCache.cacheFeed(feed).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
       
       return feed
     } catch (err) {
@@ -416,6 +418,26 @@ export const supabaseContentRepository = {
     if (!spaceId) return []
 
     try {
+      const { data: channelRead, error: channelErr } = await supabase.rpc('private_channel_list_posts', {
+        p_space: spaceId,
+      })
+      if (!channelErr && channelRead?.code !== 'not_private') {
+        if (!channelRead?.ok) return []
+        const privateRows = (channelRead.posts || []).map((row) => ({
+          ...row,
+          media_url: null,
+          media_meta: {},
+          reactions_count: 0,
+          comments_count: 0,
+          shares_count: 0,
+        }))
+        return mapSupabaseFeed({ posts: privateRows }).map((item) => ({
+          ...item,
+          authorId: item.userId,
+          spaceId,
+          visibility: 'private',
+        }))
+      }
       const { data, error } = await supabase
         .from('space_posts')
         .select(`
@@ -454,6 +476,30 @@ export const supabaseContentRepository = {
      Supabase INSERT/UPDATE/DELETE.
      ══════════════════════════════════════════════════════════ */
 
+  async gatePrivateInteraction(postId, action) {
+    if (!supabase) {
+      const err = new ValidationError('Ushirikiano umekataliwa.')
+      err.code = 'unavailable'
+      throw err
+    }
+    const { data, error } = await supabase.rpc('private_channel_can_interact_post', {
+      p_post: postId,
+      p_action: action,
+    })
+    if (error || !data) {
+      const err = new ValidationError(error?.message || 'Ushirikiano umekataliwa.')
+      err.code = 'unavailable'
+      throw err
+    }
+    if (data.code === 'not_private') return data
+    if (!data.ok) {
+      const err = new ValidationError(data.code || 'Ushirikiano umekataliwa.')
+      err.code = data.code || 'denied'
+      throw err
+    }
+    return data
+  },
+
   /* ── WRITE: Toggle like/reaction ─────────────────────────── */
   async toggleLike(itemId, options = {}) {
     if (!isSupabaseLive) return false // Mock mode: rudisha false
@@ -461,9 +507,19 @@ export const supabaseContentRepository = {
       throw new NetworkError('Supabase client haijasanidiwa')
     }
 
+    let privatePost = false
     try {
+      const gate = await this.gatePrivateInteraction(itemId, 'reaction')
+      privatePost = gate?.code !== 'not_private'
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false // Halali: hakuna user aliyelogin
+      if (!user) {
+        if (privatePost) {
+          const err = new ValidationError('Ingia kwanza.')
+          err.code = 'unauthenticated'
+          throw err
+        }
+        return false
+      }
 
       // Check if already liked
       const { data: existing } = await supabase
@@ -513,8 +569,9 @@ export const supabaseContentRepository = {
         return true // Now liked
       }
     } catch (err) {
+      if (privatePost || (err?.code && err.code !== 'LIVE_NOT_IMPLEMENTED' && !(err instanceof NetworkError))) throw err
       // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         console.log('[ContentRepo] Network error, using offline actions for toggleLike')
         const { outboxManager } = await import('../../utils/outboxManager.js')
         await outboxManager.enqueue({
@@ -593,7 +650,7 @@ export const supabaseContentRepository = {
       }
     } catch (err) {
       // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         console.log('[ContentRepo] Network error, using offline actions for toggleSaved')
         const { outboxManager } = await import('../../utils/outboxManager.js')
         await outboxManager.enqueue({
@@ -620,12 +677,29 @@ export const supabaseContentRepository = {
   /* ── READ: List comments for a post ──────────────────────── */
   async listComments(itemId, { myId } = {}) {
     if (!isSupabaseLive || !supabase) {
-      // Kama hakuna server, jaribu cache
-      const cached = await contentCache.getComments(itemId)
-      return cached || []
+      // Return empty array in mock mode instead of throwing
+      return []
     }
 
     try {
+      const { data: privateComments, error: privateErr } = await supabase.rpc('private_channel_list_comments', {
+        p_post: itemId,
+      })
+      if (privateErr) {
+        const err = new ValidationError(privateErr.message || 'Maoni hayapatikani.')
+        err.code = 'unavailable'
+        err.privateChannel = true
+        throw err
+      }
+      if (privateComments?.code !== 'not_private') {
+        if (!privateComments?.ok) {
+          const err = new ValidationError('Maoni hayapatikani.')
+          err.code = privateComments?.code || 'unavailable'
+          err.privateChannel = true
+          throw err
+        }
+        return (privateComments.comments || []).map((c) => normaliseComment(c, myId))
+      }
       const { data, error } = await supabase
         .from('comments')
         .select(`
@@ -646,38 +720,73 @@ export const supabaseContentRepository = {
 
       // Hifadhi kwenye cache
       for (const comment of comments) {
-        await contentCache.cacheComment(comment)
+        // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
+        await contentCache.cacheComment(comment).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
       }
 
       return comments
     } catch (err) {
-      // Kama ni network error, jaribu cache
+      if (err?.privateChannel) throw err
+      // Kama ni network error, jaribu cache ya maoni ya umma pekee.
       if (err instanceof NetworkError) {
         console.log('[ContentRepo] Network error on listComments, reading from cache')
         const cached = await contentCache.getComments(itemId)
         if (cached && cached.length > 0) return cached
       }
-      handleError(err, 'listComments')
-      return []
+      throw err
     }
   },
 
   /* ── WRITE: Add comment ──────────────────────────────────── */
+  async resolvePrivateMentionIds(itemId, text, explicitIds = []) {
+    const gate = await this.gatePrivateInteraction(itemId, 'comment')
+    if (gate?.code === 'not_private') return { private: false, ids: [] }
+    const handles = [...String(text || '').matchAll(/@([A-Za-z0-9_]+)/g)].map((match) => match[1])
+    let ids = Array.isArray(explicitIds) ? explicitIds.filter(Boolean) : []
+    if (handles.length && !ids.length) {
+      const { data, error } = await supabase.from('profiles').select('user_id, username').in('username', handles)
+      if (error) {
+        const err = new ValidationError(error.message || 'Mtajiwa hajapatikana.')
+        err.code = 'unavailable'
+        throw err
+      }
+      const byName = new Map((data || []).map((row) => [String(row.username || '').toLowerCase(), row.user_id]))
+      ids = handles.map((handle) => byName.get(handle.toLowerCase()) || null)
+      if (ids.some((id) => !id)) {
+        const err = new ValidationError('Mtajiwa si mwanachama anayejulikana wa channel hii.')
+        err.code = 'mention_unresolved'
+        throw err
+      }
+    }
+    if (ids.length || handles.length) await this.gatePrivateInteraction(itemId, 'mention')
+    return { private: true, ids }
+  },
+
   async addComment(itemId, text, options = {}) {
-    if (!isSupabaseLive) return null
-    if (!supabase) {
-      throw new NetworkError('Supabase client haijasanidiwa')
+    if (!isSupabaseLive || !supabase) {
+      // Return empty result in mock mode instead of throwing
+      return null
     }
 
+    let privatePost = false
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
+      if (!user) {
+        const err = new ValidationError('Ingia kwanza.')
+        err.code = 'unauthenticated'
+        throw err
+      }
+      const mentions = await this.resolvePrivateMentionIds(itemId, text, options.mentionedUserIds)
+      privatePost = mentions.private
+      if (!privatePost) await this.gatePrivateInteraction(itemId, 'comment')
 
       // Andaa data ya INSERT
       const insertData = {
         post_id: itemId,
         author_id: user.id,
         text: text.trim(),
+        parent_id: options.parentId || null,
+        mentioned_user_ids: mentions.ids?.length ? mentions.ids : null,
       }
 
       // Ongeza idempotency_key kama ipo (kuzuia duplicates)
@@ -722,12 +831,14 @@ export const supabaseContentRepository = {
       }
 
       // Hifadhi kwenye cache
-      await contentCache.cacheComment(result)
+      // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
+      await contentCache.cacheComment(result).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
 
       return normaliseComment(result, user.id)
     } catch (err) {
+      if (privatePost || err?.code) throw err
       // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         console.log('[ContentRepo] Network error, using offline actions')
         const offlineComment = await offlineActions.addComment(itemId, text)
         return offlineComment
@@ -773,6 +884,7 @@ export const supabaseContentRepository = {
     let uploadedPath = null
     let cloudAsset = null
     let postInserted = false
+    let privateAttempt = false
     const removeUnattachedMedia = async () => {
       if (!uploadedPath) return
       try {
@@ -802,12 +914,51 @@ export const supabaseContentRepository = {
         throw new ValidationError('URL ya media haikubaliki. Chagua picha au video kutoka kwenye kifaa chako.')
       }
       let mediaUrl = !file && draft.mediaUrl ? draft.mediaUrl : null
+      let privatePublish = false
+      if (draft.spaceId) {
+        const { data: gate, error: gateErr } = await supabase.rpc('private_channel_can_publish', {
+          p_space: draft.spaceId,
+          p_kind: kind || 'text',
+          p_visibility: 'private',
+        })
+        if (gateErr) {
+          privateAttempt = true
+          const err = new ValidationError(gateErr.message || 'Uchapishaji umekataliwa.')
+          err.code = 'unavailable'
+          throw err
+        }
+        if (gate?.code !== 'not_private') {
+          privateAttempt = true
+          if (!gate?.ok) {
+            const err = new ValidationError(gate?.code || 'Uchapishaji umekataliwa.')
+            err.code = gate?.code || 'denied'
+            throw err
+          }
+          if (gate?.needsApproval) {
+            const err = new ValidationError('approval_required')
+            err.code = 'approval_required'
+            throw err
+          }
+          if (draft.visibility && draft.visibility !== 'private') {
+            const err = new ValidationError('visibility_denied')
+            err.code = 'visibility_denied'
+            throw err
+          }
+          privatePublish = true
+          if (file || draft.mediaUrl || draft.mediaPath || draft.media) {
+            const err = new ValidationError('Chagua faili halisi na tumia Storage. Hakuna upload iliyokamilika.')
+            err.code = 'media_unavailable'
+            throw err
+          }
+        }
+      }
 
       if (file && cloudinaryConfig.mode !== 'off') {
         // Cloudinary: picha/video inakwenda Cloudinary; DB inahifadhi URL + metadata, si faili.
         cloudAsset = await uploadMediaToCloudinary(file, {
           mediaType: fileDetails.mediaType,
           maxBytes: MAX_POST_MEDIA_BYTES,
+          purpose: 'post',
         })
         mediaUrl = cloudAsset.url
         Object.assign(mediaMeta, {
@@ -846,11 +997,36 @@ export const supabaseContentRepository = {
         media_path: uploadedPath,
         media_meta: mediaMeta,
         poll_question: draft.pollQuestion || null,
-        visibility: draft.visibility || 'public',
+        visibility: privatePublish ? 'private' : (draft.visibility || 'public'),
       }
       if (options.idempotencyKey) insertData.idempotency_key = options.idempotencyKey
 
       const selectColumns = 'id, kind, text, media_url, media_path, media_meta, poll_question, visibility, created_at'
+      if (privatePublish) {
+        const { data: created, error: createErr } = await supabase.rpc('private_channel_create_post', {
+          p_space: draft.spaceId,
+          p_kind: kind || 'text',
+          p_text: draft.text || null,
+          p_media_url: insertData.media_url,
+          p_media_path: insertData.media_path,
+          p_media_meta: insertData.media_meta || {},
+        })
+        if (createErr || !created?.ok || !created?.postId) {
+          const err = new ValidationError(created?.code || createErr?.message || 'Uchapishaji umekataliwa.')
+          err.code = created?.code || 'denied'
+          throw err
+        }
+        return {
+          id: created.postId,
+          kind,
+          text: draft.text || null,
+          mediaUrl: insertData.media_url,
+          mediaMeta: insertData.media_meta,
+          visibility: 'private',
+          authorId: user.id,
+          createdAt: new Date().toISOString(),
+        }
+      }
       const { data: post, error } = await supabase
         .from('posts')
         .insert(insertData)
@@ -900,19 +1076,41 @@ export const supabaseContentRepository = {
         createdAt: post.created_at,
       }
       try {
-        await contentCache.cachePost(result)
+        // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
+        await contentCache.cachePost(result).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
       } catch {
         console.warn('[ContentRepo:addPost] Post saved; local cache update failed.')
       }
 
-      // Link post to space/channel if spaceId provided
+      // Link post to space/channel if spaceId provided. A private channel link is not optional.
       if (draft.spaceId && post.id) {
-        try {
-          await supabase
-            .from('space_posts')
-            .insert({ space_id: draft.spaceId, post_id: post.id })
-        } catch (spaceErr) {
-          console.warn('[ContentRepo:addPost] Post saved but not linked to space:', spaceErr.message)
+        const { data: channel, error: channelErr } = await supabase
+          .from('spaces')
+          .select('type, private_config')
+          .eq('id', draft.spaceId)
+          .maybeSingle()
+        if (channelErr) throw new ValidationError(channelErr.message || 'Channel haikuthibitishwa.')
+        const isPrivate = channel?.type === 'private_channel' || !!channel?.private_config
+        if (isPrivate) {
+          const { data: gate, error: gateErr } = await supabase.rpc('private_channel_can_publish', {
+            p_space: draft.spaceId,
+            p_kind: draft.kind || 'text',
+            p_visibility: 'private',
+          })
+          if (gateErr) throw new ValidationError(gateErr.message || 'Uchapishaji umekataliwa.')
+          if (!gate?.ok) throw new ValidationError(gate?.code || 'Uchapishaji umekataliwa.')
+          if (draft.visibility && draft.visibility !== 'private') {
+            throw new ValidationError('visibility_denied')
+          }
+        }
+        const { error: linkErr } = await supabase.from('space_posts').insert({
+          space_id: draft.spaceId,
+          post_id: post.id,
+          pinned: false,
+        })
+        if (linkErr) {
+          await supabase.from('posts').delete().eq('id', post.id)
+          throw new ValidationError(linkErr.message || 'Kuunganisha chapisho na channel kumeshindwa.')
         }
       }
 
@@ -923,14 +1121,14 @@ export const supabaseContentRepository = {
         // Unsigned Cloudinary haiwezi kufuta asset; inaripotiwa ili ifuatiliwe.
         console.warn('[ContentRepo:addPost] Cloudinary asset uploaded but post not saved; asset needs manual cleanup.', cloudAsset.publicId)
       }
-      if (file && (error instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (file && (error instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         throw new NetworkError(
           'Mtandao haupatikani; picha/video haikutumwa na hakuna post iliyohifadhiwa. Unganisha mtandao kisha jaribu tena.',
           { originalError: error },
         )
       }
       // Faili za media haziwekwi kwenye offline queue: bila upload, hakuna post ya mafanikio.
-      if (!file && !options.skipOffline && (error instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (!privateAttempt && !file && !options.skipOffline && (error instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         console.log('[ContentRepo] Network error, using offline actions')
         return offlineActions.addPost(draft)
       }
@@ -991,7 +1189,7 @@ export const supabaseContentRepository = {
       }
     } catch (err) {
       // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         console.log('[ContentRepo] Network error, using offline actions for hideItem')
         const { outboxManager } = await import('../../utils/outboxManager.js')
         await outboxManager.enqueue({
@@ -1008,11 +1206,21 @@ export const supabaseContentRepository = {
 
   /* ── WRITE: Report item ──────────────────────────────────── */
   async reportItem(id, reason, options = {}) {
-    if (!isSupabaseLive || !supabase) return false
+    if (!isSupabaseLive || !supabase) {
+      // Return false in mock mode instead of throwing
+      return false
+    }
 
+    let privatePost = false
     try {
+      const gate = await this.gatePrivateInteraction(id, 'report')
+      privatePost = gate?.code !== 'not_private'
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
+      if (!user) {
+        const err = new ValidationError('Ingia kwanza.')
+        err.code = 'unauthenticated'
+        throw err
+      }
 
       const insertData = {
         reporter_id: user.id,
@@ -1039,8 +1247,9 @@ export const supabaseContentRepository = {
       }
       return true
     } catch (err) {
+      if (privatePost || err?.code) throw err
       // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         console.log('[ContentRepo] Network error, using offline actions for reportItem')
         const { outboxManager } = await import('../../utils/outboxManager.js')
         await outboxManager.enqueue({
@@ -1050,39 +1259,145 @@ export const supabaseContentRepository = {
         })
         return true // Optimistic
       }
-      handleError(err, 'reportItem')
-      return false
+      throw err
     }
   },
 
   async unhideItem(id) {
-    // Phase 1B — rudisha false
-    return false
+    if (!isSupabaseLive || !supabase) return false
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
+
+      const { error } = await supabase
+        .from('hidden_items')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('post_id', id)
+
+      if (error) throw error
+      return true
+    } catch (err) {
+      handleError(err, 'unhideItem')
+      return false
+    }
   },
 
   async listReported() {
-    // Phase 1B — rudisha empty array
-    return []
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return []
+
+      const { data, error } = await supabase
+        .from('reports')
+        .select('*')
+        .eq('reporter_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(50)
+
+      if (error) throw error
+      return data || []
+    } catch (err) {
+      handleError(err, 'listReported')
+      return []
+    }
   },
 
   async saveEntity(entity, on = true) {
-    // Phase 1B — rudisha false
-    return false
+    if (!isSupabaseLive || !supabase) return false
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
+
+      // Save entity would use bookmarks or a separate saved_entities table
+      // For now, use bookmarks with ref_type 'entity'
+      const entityId = entity.id || entity
+      const refType = 'entity'
+
+      if (on) {
+        const { error } = await supabase
+          .from('bookmarks')
+          .upsert({
+            user_id: user.id,
+            ref_type: refType,
+            ref_id: entityId,
+          }, { onConflict: 'user_id,ref_type,ref_id' })
+        if (error) throw error
+      } else {
+        const { error } = await supabase
+          .from('bookmarks')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('ref_type', refType)
+          .eq('ref_id', entityId)
+        if (error) throw error
+      }
+      return true
+    } catch (err) {
+      handleError(err, 'saveEntity')
+      return false
+    }
   },
 
   async listSavedEntities() {
-    // Phase 1B — rudisha empty array
-    return []
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return []
+
+      const { data, error } = await supabase
+        .from('bookmarks')
+        .select('ref_id, ref_type, created_at')
+        .eq('user_id', user.id)
+        .eq('ref_type', 'entity')
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      return (data || []).map(row => ({
+        id: row.ref_id,
+        kind: 'entity',
+        at: new Date(row.created_at).toLocaleDateString(),
+      }))
+    } catch (err) {
+      handleError(err, 'listSavedEntities')
+      return []
+    }
   },
 
   async joinLive(id) {
-    // Phase 1C — rudisha false
-    return false
+    if (!isSupabaseLive || !supabase) return false
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
+
+      const { error } = await supabase
+        .from('live_sessions')
+        .update({ viewers_count: supabase.raw('viewers_count + 1') })
+        .eq('id', id)
+        .eq('state', 'live')
+
+      if (error) throw error
+      return true
+    } catch (err) {
+      handleError(err, 'joinLive')
+      return false
+    }
   },
 
   async listJoinedLive() {
-    // Phase 1C — rudisha empty array
-    return []
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return []
+
+      // Would need a live_session_viewers table to track joined sessions
+      // For now, return empty
+      return []
+    } catch (err) {
+      handleError(err, 'listJoinedLive')
+      return []
+    }
   },
 
   /* ── WRITE: Vote on poll ─────────────────────────────────── */
@@ -1160,6 +1475,7 @@ export const supabaseContentRepository = {
         cloudAsset = await uploadMediaToCloudinary(st.file, {
           mediaType: draft.mediaType,
           maxBytes: STATUS_MAX_MEDIA_BYTES,
+          purpose: 'status',
         })
       } else if (st.file) {
         const { error: uploadError } = await supabase.storage
@@ -1275,6 +1591,272 @@ export const supabaseContentRepository = {
       return { deleted: true, id: statusId, persistence: 'supabase', mediaCleanupPending }
     } catch (error) {
       throwStatusError(error, 'deleteStatus')
+    }
+  },
+
+  async privatePublishGate(spaceId, kind, visibility = 'private') {
+    const { data, error } = await supabase.rpc('private_channel_can_publish', {
+      p_space: spaceId,
+      p_kind: kind || 'text',
+      p_visibility: visibility,
+    })
+    if (error) throw new ValidationError(error.message || 'Uchapishaji umekataliwa.')
+    if (!data?.ok) {
+      const err = new ValidationError(data?.code || 'Uchapishaji umekataliwa.')
+      err.code = data?.code || 'denied'
+      throw err
+    }
+    return data
+  },
+
+  async privateManageGate(spaceId, postId, action) {
+    const { data, error } = await supabase.rpc('private_channel_can_manage_post', {
+      p_space: spaceId,
+      p_post: postId,
+      p_action: action,
+    })
+    if (error) throw new ValidationError(error.message || 'Kitendo kimekataliwa.')
+    if (!data?.ok) {
+      const err = new ValidationError(data?.code || 'Kitendo kimekataliwa.')
+      err.code = data?.code || 'denied'
+      throw err
+    }
+    return data
+  },
+
+  async editPost(spaceId, postId, patch = {}) {
+    if (patch.userId || patch.authorId || patch.author_id) {
+      const err = new ValidationError('actor_mismatch')
+      err.code = 'actor_mismatch'
+      return { changed: false, reason: 'actor_mismatch' }
+    }
+    const { data, error } = await supabase.rpc('private_channel_edit_post', {
+      p_space: spaceId,
+      p_post: postId,
+      p_text: typeof patch.text === 'string' ? patch.text : null,
+      p_kind: patch.kind || null,
+      p_clear_media: false,
+    })
+    if (error || !data?.ok) return { changed: false, reason: data?.code || 'denied' }
+    return { changed: true, id: postId, authorId: data.authorId, visibility: 'private' }
+  },
+
+  async setPostPin(spaceId, postId, pinned = true) {
+    const { data, error } = await supabase.rpc('private_channel_set_pin', {
+      p_space: spaceId,
+      p_post: postId,
+      p_pinned: pinned === true,
+    })
+    if (error || !data?.ok) return { changed: false, reason: data?.code || 'denied' }
+    return { changed: true, pinned: pinned === true }
+  },
+
+  async setPostVisibility(spaceId, postId, visibility) {
+    if (visibility !== 'private') return { changed: false, reason: 'visibility_denied', visibility: 'private' }
+    try {
+      await this.privatePublishGate(spaceId, 'text', 'private')
+    } catch (err) {
+      return { changed: false, reason: err.code || 'denied', visibility: 'private' }
+    }
+    return { changed: false, reason: 'unchanged', visibility: 'private' }
+  },
+
+  async setPostSchedule(spaceId, postId, when) {
+    const { data, error } = await supabase.rpc('private_channel_can_schedule', {
+      p_space: spaceId,
+      p_kind: 'text',
+    })
+    if (error) return { changed: false, reason: 'unavailable', worker: false, automatic: false }
+    return { changed: false, reason: data?.code || 'schedule_unsupported', worker: false, automatic: false }
+  },
+
+  async publishScheduledPost(spaceId, postId) {
+    const { data, error } = await supabase.rpc('private_channel_can_schedule', {
+      p_space: spaceId,
+      p_kind: 'text',
+    })
+    if (error || data?.code === 'not_private') return { changed: false, reason: data?.code || 'unavailable', worker: false, automatic: false }
+    return { changed: false, reason: data?.ok ? 'schedule_unsupported' : (data?.code || 'denied'), worker: false, automatic: false }
+  },
+
+  async attachPostMedia(spaceId, postId, draft = {}) {
+    try {
+      await this.privatePublishGate(spaceId, draft.kind || 'image', 'private')
+    } catch (err) {
+      return { changed: false, reason: err.code || 'denied' }
+    }
+    const err = new ValidationError('Chagua faili halisi na tumia Storage. Hakuna upload iliyokamilika.')
+    err.code = 'media_unavailable'
+    throw err
+  },
+
+  async removePostMedia(spaceId, postId) {
+    const { data, error } = await supabase.rpc('private_channel_edit_post', {
+      p_space: spaceId,
+      p_post: postId,
+      p_text: null,
+      p_kind: null,
+      p_clear_media: true,
+    })
+    if (error || !data?.ok) return { changed: false, reason: data?.code || 'denied' }
+    return { changed: true, media: null, authorId: data.authorId }
+  },
+
+  async associatePost(spaceId, postId, targetSpaceId) {
+    const { data, error } = await supabase.rpc('private_channel_can_publish', {
+      p_space: spaceId,
+      p_kind: 'text',
+      p_visibility: 'private',
+    })
+    if (error || !data?.ok) return { changed: false, reason: data?.code || 'denied' }
+    if (targetSpaceId && targetSpaceId !== spaceId) return { changed: false, reason: 'cross_channel' }
+    return { changed: false, reason: 'same-channel', spaceId }
+  },
+
+  async setPostStatus() {
+    return { changed: false, reason: 'unsupported', worker: false }
+  },
+
+  async duplicatePost() {
+    return { changed: false, reason: 'unsupported', worker: false }
+  },
+
+  async removeSpacePost(spaceId, postId) {
+    const { data, error } = await supabase.rpc('private_channel_unlink_post', {
+      p_space: spaceId,
+      p_post: postId,
+    })
+    if (error || !data?.ok) return { removed: false, reason: data?.code || 'denied' }
+    return { removed: true }
+  },
+
+  /* ── Missing methods from live method coverage ───────────────── */
+
+  async getGlobalMedia(spaceId) {
+    if (!isSupabaseLive || !supabase) return { items: [], total: 0 }
+    try {
+      const { data, error } = await supabase.rpc('private_channel_list_media', {
+        p_space: spaceId,
+      })
+      if (error) throw error
+      if (!data?.ok) return { items: [], total: 0 }
+      return { items: data.media || [], total: (data.media || []).length }
+    } catch (err) {
+      handleError(err, 'getGlobalMedia')
+      return { items: [], total: 0 }
+    }
+  },
+
+  async getMediaRequest(spaceId, requestId) {
+    if (!isSupabaseLive || !supabase) return null
+    try {
+      const { data, error } = await supabase.rpc('private_channel_get_media_request', {
+        p_space: spaceId,
+        p_request_id: requestId,
+      })
+      if (error) throw error
+      return data || null
+    } catch (err) {
+      handleError(err, 'getMediaRequest')
+      return null
+    }
+  },
+
+  async getPublishing(spaceId) {
+    if (!isSupabaseLive || !supabase) return { enabled: false, config: null }
+    try {
+      const { data, error } = await supabase.rpc('private_channel_get_publishing', {
+        p_space: spaceId,
+      })
+      if (error) throw error
+      return data || { enabled: false, config: null }
+    } catch (err) {
+      handleError(err, 'getPublishing')
+      return { enabled: false, config: null }
+    }
+  },
+
+  async repost(itemId, options = {}) {
+    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { ok: false, error: 'unauthenticated' }
+
+      // Get the original post
+      const { data: post, error: postErr } = await supabase
+        .from('posts')
+        .select('*')
+        .eq('id', itemId)
+        .single()
+      if (postErr) throw postErr
+      if (!post) return { ok: false, error: 'not_found' }
+
+      // Create a share record
+      const { error } = await supabase
+        .from('shares')
+        .insert({
+          post_id: itemId,
+          user_id: user.id,
+          platform: 'pasihai',
+          message: options.message || null,
+        })
+
+      if (error) throw error
+      return { ok: true, shared: true }
+    } catch (err) {
+      handleError(err, 'repost')
+      return { ok: false, error: err?.message || 'failed' }
+    }
+  },
+
+  async requestMediaDistribution(spaceId, payload = {}) {
+    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { ok: false, error: 'unauthenticated' }
+
+      const { data, error } = await supabase.rpc('private_channel_request_media_distribution', {
+        p_space: spaceId,
+        p_media_type: payload.mediaType || 'image',
+        p_caption: payload.caption || null,
+        p_kind: payload.kind || 'post',
+      })
+      if (error) throw error
+      return data || { ok: true }
+    } catch (err) {
+      handleError(err, 'requestMediaDistribution')
+      return { ok: false, error: err?.message || 'failed' }
+    }
+  },
+
+  async setGlobalMedia(spaceId, mediaId, action) {
+    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
+    try {
+      const { data, error } = await supabase.rpc('private_channel_set_global_media', {
+        p_space: spaceId,
+        p_media_id: mediaId,
+        p_action: action, // 'feature' | 'unfeature' | 'pin' | 'unpin'
+      })
+      if (error) throw error
+      return data || { ok: true }
+    } catch (err) {
+      handleError(err, 'setGlobalMedia')
+      return { ok: false, error: err?.message || 'failed' }
+    }
+  },
+
+  async setPublishing(spaceId, config) {
+    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
+    try {
+      const { data, error } = await supabase.rpc('private_channel_set_publishing', {
+        p_space: spaceId,
+        p_config: config || {},
+      })
+      if (error) throw error
+      return data || { ok: true }
+    } catch (err) {
+      handleError(err, 'setPublishing')
+      return { ok: false, error: err?.message || 'failed' }
     }
   },
 }

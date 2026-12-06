@@ -712,3 +712,31 @@ export const IconConnect = (p) => (
     <line x1="8" y1="12" x2="16" y2="12" />
   </S>
 )
+
+/* ── Icons zilizokosekana (2026-11-28) ──────────────────────
+   Zinatumiwa na CommunityIdentityStep, CommunityStages, SpacePage na
+   FeedPanels, lakini hazikuwepo kwenye icons.jsx ya release — build
+   ilishindwa. Mtindo ule ule: line, viewBox 24, stroke 1.7. */
+
+export const IconImage = (p) => (
+  <S {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" />
+    <circle cx="9" cy="10" r="1.6" />
+    <path d="m4.2 17.4 4.6-4.4a1.2 1.2 0 0 1 1.7 0l2.3 2.2 2.6-2.5a1.2 1.2 0 0 1 1.7 0l3.2 3.1" />
+  </S>
+)
+
+export const IconSmile = (p) => (
+  <S {...p}>
+    <circle cx="12" cy="12" r="8.4" />
+    <path d="M8.6 14.1a4.2 4.2 0 0 0 6.8 0" />
+    <path d="M9.2 9.6h.01M14.8 9.6h.01" strokeWidth="2.4" />
+  </S>
+)
+
+export const IconReply = (p) => (
+  <S {...p}>
+    <path d="M9.6 6.2 4.4 11.2l5.2 5" />
+    <path d="M4.8 11.2h8.6a6.2 6.2 0 0 1 6.2 6.2v.8" />
+  </S>
+)

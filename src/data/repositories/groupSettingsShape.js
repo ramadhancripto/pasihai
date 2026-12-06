@@ -33,11 +33,16 @@ export const SETTINGS_FIELD_MAP = {
   tone: 'tone',
   dpPath: 'dp_path',
   coverPath: 'cover_path',
+  /* Universal Group Creation (Stage 3–8): safu mpya [043] */
+  discoverability: 'discoverability',
+  stageConfig: 'stage_config',
 }
 
 export const SETTINGS_DEFAULTS = {
   type: 'normal',
   privacy: 'private',
+  discoverability: 'hidden', // spec §8: safe default = Hidden
+  stageConfig: null,
   locationVisibility: 'hidden',
   joinMethod: 'request',
   whoCanAdd: 'owner_admins',
@@ -81,7 +86,18 @@ export function normalizeDraftSettings(draft = {}, { type, memberLimit } = {}) {
   }
   const slow = Number(out.slowModeSeconds)
   out.slowModeSeconds = Number.isFinite(slow) ? slow : 0
+  /* stage_config: object (Stage 5–8) — hatuweki thamani tupu kama "" */
+  if (out.stageConfig && typeof out.stageConfig === 'object') {
+    out.stageConfig = { ...out.stageConfig }
+  } else {
+    out.stageConfig = null
+  }
+  if (!GROUP_DISCOVERABILITY_OK(out.discoverability)) out.discoverability = 'hidden'
   return out
+}
+
+function GROUP_DISCOVERABILITY_OK(v) {
+  return v === 'discoverable' || v === 'hidden'
 }
 
 /** Row ya DB (snake_case) → model ya app (camelCase). */

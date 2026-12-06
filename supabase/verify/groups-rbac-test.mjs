@@ -368,7 +368,8 @@ await asSuperWithClaim(O, `INSERT INTO public.chat_participants (conversation_id
   check('direct: mshiriki anatuma & anasoma (last_read_at) — hakuna mgogoro na roles',
     dSend.ok && !dOut.ok && dRead.ok, `send=${dSend.ok} out=${dOut.err?.code} lastread=${dRead.ok}`)
   const anon = await tryAsAnon(`SELECT count(*)::int n FROM chat_conversations`)
-  check('anon: haoni conversations (RLS)', anon.ok && anon.rows[0].n === 0, `${anon.rows?.[0]?.n}`)
+  // 064: anon hana ruhusa ya table kabisa (42501) — kali zaidi kuliko 0 rows.
+  check('anon: haoni conversations (RLS/grants)', (anon.ok && anon.rows[0].n === 0) || anon.err?.code === '42501', `${anon.rows?.[0]?.n ?? anon.err?.code}`)
 }
 
 /* ── 10. Concurrency (kikomo) ──────────────────────────────── */

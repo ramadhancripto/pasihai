@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   BACKGROUNDS, CONTENT_MARKER, DEFAULT_TEMPLATE, PALETTE, POST_TYPES, TEMPLATES,
   changeType, createContent, parseContent, plainText, sanitizeContent,
-  serializeContent, templatesFor, validateContent,
+  serializeContent, templatesFor, validateContent, paletteKeysFor,
 } from '../src/utils/postContent.js'
 import { DraftConflictError, getDraft, listDrafts, removeDraft, saveDraft } from '../src/utils/studioDrafts.js'
 
@@ -157,18 +157,23 @@ t('kubadilisha bila maudhui yanayopotea → hakuna confirm', () => {
 })
 
 console.log('Muundo — contrast (WCAG AA ≥ 4.5 kwa maandishi)')
-t('kila rangi ya palette inasomeka kwenye nyeupe', () => {
-  for (const [k, v] of Object.entries(PALETTE)) {
-    assert.ok(ratio(v.hex, '#ffffff') >= 4.5, `${k} ${ratio(v.hex, '#ffffff').toFixed(2)}`)
-  }
+// Ukaguzi 2026-11-28: toleo la awali lilisimama kwenye kosa la KWANZA (coral) na lilidai hata
+// rangi nyeupe isomeke juu ya nyeupe. Sasa: kila rangi INAYOWEZA KUCHAGULIWA kwa background hiyo
+// (paletteKeysFor) lazima ifikie 4.5, na makosa yote yanaripotiwa pamoja.
+t('kila rangi ya palette (isiyo onDark) inasomeka kwenye nyeupe', () => {
+  const bad = Object.entries(PALETTE).filter(([, v]) => !v.onDark).filter(([, v]) => ratio(v.hex, '#ffffff') < 4.5)
+  assert.deepEqual(bad.map(([k, v]) => `${k} ${ratio(v.hex, '#ffffff').toFixed(2)}`), [])
 })
-t('kila rangi ya palette inasomeka kwenye kila background', () => {
+t('kila rangi inayotolewa na picker inasomeka kwenye background yake', () => {
+  const bad = []
   for (const [bk, bv] of Object.entries(BACKGROUNDS)) {
     if (!bv.hex) continue
-    for (const [k, v] of Object.entries(PALETTE)) {
-      assert.ok(ratio(v.hex, bv.hex) >= 4.5, `${k} kwenye ${bk} = ${ratio(v.hex, bv.hex).toFixed(2)}`)
-    }
+    for (const k of paletteKeysFor(bk)) if (ratio(PALETTE[k].hex, bv.hex) < 4.5) bad.push(`${k} kwenye ${bk} = ${ratio(PALETTE[k].hex, bv.hex).toFixed(2)}`)
   }
+  assert.deepEqual(bad, [])
+})
+t('picker haitoi nyeupe kwenye background nyepesi, lakini inaitoa bila background', () => {
+  assert.ok(!paletteKeysFor('mint').includes('white') && paletteKeysFor('none').includes('white'))
 })
 
 console.log('Rasimu za kifaa (local, revision, owner)')

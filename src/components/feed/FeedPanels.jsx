@@ -10,7 +10,7 @@ import { plainText } from '../../utils/postContent.js'
 // Kila kitu kinaenda kwa feedService → contentRepository (hali ya kikao).
 // ══════════════════════════════════════════════════════════════
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Avatar, Button } from '../ui.jsx'
 import { feedService } from '../../services/feedService.js'
@@ -22,32 +22,62 @@ import { StatusConfigurationError, statusErrorMessage, validateStatusDraft, vali
 import {
   IconBan,
   IconCheck,
+  IconChevronDown,
   IconComment,
   IconEye,
   IconHeart,
+  IconImage,
   IconInfo,
   IconLink,
+  IconReply,
+  IconSend,
   IconShare,
   IconShield,
+  IconSmile,
   IconTag,
 } from '../icons.jsx'
+import { isSupabaseLive } from '../../lib/supabaseClient.js'
+import { followOutcome } from '../../utils/followResult.js'
 
 /* ── 1. MAONI ─────────────────────────────────────────────── */
+
+/* Emoji zinazoingizwa moja kwa moja kwenye maandishi (frontend tu). */
+const COMMENT_EMOJIS = ['😀', '😂', '❤️', '🙏', '👏', '🔥', '💚', '🎉']
 
 export function CommentsPanel({ item, onToast, onCommentAdded }) {
   const [list, setList] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [myId, setMyId] = useState(null)
+  const [me, setMe] = useState(null)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [likedByMe, setLikedByMe] = useState({})
+  const [heartedByMe, setHeartedByMe] = useState({})
+  const inputRef = useRef(null)
 
   useEffect(() => {
     let live = true
-    identityRepository.getCurrentUser().then((u) => live && u && setMyId(u.id)).catch(() => {})
-    feedService.listComments(item.id, { myId: myId || undefined }).then((c) => live && setList(c))
+    identityRepository.getCurrentUser().then((u) => {
+      if (!live || !u) return
+      setMe(u)
+      setMyId(u.id)
+    }).catch(() => {})
+    setListError(null)
+    feedService.listComments(item.id, { myId: myId || undefined })
+      .then((c) => { if (live) setList(c) })
+      .catch((error) => {
+        if (!live) return
+        setList([])
+        setListError(error?.message || 'Maoni hayapatikani')
+      })
     return () => { live = false }
   }, [item.id, myId])
 
   const [expanded, setExpanded] = useState(false)
+  const [replyTo, setReplyTo] = useState(null)
+  const [formState, setFormState] = useState(null)
+  const [listError, setListError] = useState(null)
+  const isPrivate = item.visibility === 'private' || !!item.spaceId
 
   // ── Maoni ya maonekeo (demo) — tu kuonesha muonekano wa panel
   // Ipitishwa tu wakati data halisi haipo; haiondokezi maoni halisi ya server.
@@ -86,7 +116,9 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
   ]
 
   const realList = Array.isArray(list) ? list : null
-  const demo = realList && realList.length === 0 && !item.stats?.comments
+  // 2026-11-28: maoni ya maonekeo yanaonyeshwa kwenye MOCK mode pekee. Kwenye live,
+  // post isiyo na maoni inaonyesha hali tupu ya kweli — si maoni ya watu wa kubuni.
+  const demo = !isSupabaseLive && !isPrivate && realList && realList.length === 0 && !item.stats?.comments
   const displayList = demo ? DEMO_COMMENTS : realList
   const stored = item.stats?.comments ?? (displayList ? displayList.length : 0)
   const count = item.stats?.comments ?? stored
@@ -98,25 +130,34 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
     const t = text.trim()
     if (!t || busy) return
     setBusy(true)
-    const c = await feedService.addComment(item.id, t, { myId })
-    setList((l) => [...(l || []), c])
-    setText('')
-    setBusy(false)
-    onCommentAdded?.(1)
-    onToast?.('Maoni yako yameongezwa')
+    setFormState(null)
+    try {
+      const c = await feedService.addComment(item.id, t, { myId, spaceId: item.spaceId, parentId: replyTo })
+      if (!c?.id) throw new Error('Maoni hayajaongezwa')
+      setList((l) => [...(l || []), c])
+      setText('')
+      setReplyTo(null)
+      setFormState('ok')
+      onCommentAdded?.(1)
+      onToast?.('Maoni yako yameongezwa')
+    } catch (error) {
+      setFormState('error')
+      onToast?.(error?.message || 'Maoni hayajaongezwa')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <div className="psh-cmts">
-      <p className="psh-cmts__lead">
-        <IconComment size={15} />
-        {count > 0 ? <span className="psh-cmts__count">{count}</span> : null}
-      </p>
-
+      {/* Kichwa "Maoni (N)" + X kiko kwenye Sheet — pill ya pili ya hesabu
+          hapa chini ilijirudia tu ("22" chini ya "Maoni (22)"). */}
       {item.text ? <p className="psh-cmts__post">{plainText(item.text)}</p> : null}
 
       {!list ? (
         <p className="psh-cmts__empty">Inapakia maoni…</p>
+      ) : listError ? (
+        <p className="psh-cmts__empty" role="alert">{listError}</p>
       ) : (!realList && !demo) ? (
         <div className="psh-cmts__empty-state">
           <span className="psh-cmts__empty-ico" aria-hidden="true">
@@ -133,42 +174,138 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
             </p>
           ) : null}
           <ul className="psh-cmts__list">
-            {visible.map((c) => (
-              <li key={c.id} className={c.mine ? 'is-mine' : ''}>
-                <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
-                  {String(c.author).split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-                </span>
-                <div className="psh-cmts__body">
-                  <p className="psh-cmts__name">
-                    {c.author}
-                    {c.mine ? <span className="psh-cmts__you">Wewe</span> : null}
-                  </p>
-                  <p className="psh-cmts__text">{c.text}</p>
-                  <p className="psh-cmts__at">{c.at}</p>
-                </div>
-              </li>
-            ))}
+            {visible.map((c) => {
+              const likedNow = Boolean(likedByMe[c.id])
+              const heartedNow = Boolean(heartedByMe[c.id])
+              const baseReacts = c.reactions?.count || 0
+              const reactTotal = baseReacts + (heartedNow ? 1 : 0)
+              return (
+                <li key={c.id} className={c.mine ? 'is-mine' : ''}>
+                  <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
+                    {String(c.author).split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                    {String(c.id).startsWith('demo-') ? <span className="psh-cmts__presence" /> : null}
+                  </span>
+                  <div className="psh-cmts__col">
+                    {/* Bubu kama FB: jina ndani ya bubu, maandishi chini yake */}
+                    <div className="psh-cmts__bubble">
+                      <p className="psh-cmts__name">
+                        {c.author}
+                        {c.mine ? <span className="psh-cmts__you">Wewe</span> : null}
+                      </p>
+                      <p className="psh-cmts__text">{c.text}</p>
+                    </div>
+                    {/* Meta: mchwa · Like · Jibu …… (moyo + hesabu kulia) */}
+                    <div className="psh-cmts__meta">
+                      <span className="psh-cmts__at">{c.at}</span>
+                      <button
+                        type="button"
+                        className={`psh-cmts__act ${likedNow ? 'is-on' : ''}`}
+                        aria-pressed={likedNow}
+                        aria-label={likedNow ? 'Ondoa kupenda maoni hili' : 'Penda maoni hili'}
+                        title="Like"
+                        onClick={() => setLikedByMe((m) => ({ ...m, [c.id]: !m[c.id] }))}
+                      >
+                        <IconHeart size={15} filled={likedNow} />
+                      </button>
+                      {item?.engagement?.replies !== false ? (
+                      <button
+                        type="button"
+                        className="psh-cmts__act"
+                        aria-label="Jibu maoni hili"
+                        title="Reply"
+                        onClick={() => {
+                          setReplyTo(c.id)
+                          setText((t) => t || `@${c.author} `)
+                          inputRef.current?.focus()
+                        }}
+                      >
+                        <IconReply size={15} />
+                      </button>
+                      ) : null}
+                      {reactTotal > 0 ? (
+                        <span className="psh-cmts__reactions">
+                          <button
+                            type="button"
+                            className="psh-cmts__react"
+                            aria-pressed={heartedNow}
+                            aria-label={heartedNow ? 'Ondoa moyo' : 'Penda kwa moyo'}
+                            onClick={() => setHeartedByMe((m) => ({ ...m, [c.id]: !m[c.id] }))}
+                          >
+                            <span aria-hidden="true">❤️</span>
+                          </button>
+                          <span className="psh-cmts__react-count">{reactTotal}</span>
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
           {showMore ? (
-            <button type="button" onClick={() => setExpanded(true)}>
+            <button type="button" className="psh-cmts__more" onClick={() => setExpanded(true)}>
               Ona maoni zaidi ({stored - 3})
+              <IconChevronDown size={14} />
             </button>
           ) : null}
         </>
       )}
 
+      {/* Composer kama FB: avatar · input · emoji · picha · tuma (mviringo) */}
+      {formState === 'error' ? <p className="psh-cmts__empty">Maoni hayajaongezwa. Angalia ruhusa ya channel.</p> : null}
+      {formState === 'ok' ? <p className="psh-cmts__empty">Maoni yamehifadhiwa.</p> : null}
+      {replyTo ? <p className="psh-cmts__empty">Unajibu maoni. <button type="button" onClick={() => setReplyTo(null)}>Ghairi</button></p> : null}
       <form className="psh-cmts__form" onSubmit={send}>
+        {me ? <Avatar user={me} size={32} shape="circle" badge={false} className="psh-cmts__me" /> : null}
         <input
-          className="psh-share__input"
+          ref={inputRef}
+          className="psh-cmts__input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Andika maoni…"
+          placeholder="Andika maoni yako…"
           aria-label="Andika maoni"
         />
-        <Button variant="primary" onClick={send} loading={busy} disabled={!text.trim()} loadingLabel="Inatuma">
-          <IconShare size={14} />
-        </Button>
+        <button
+          type="button"
+          className="psh-cmts__emoji"
+          aria-expanded={emojiOpen}
+          aria-label={emojiOpen ? 'Ficha emoji' : 'Ongeza emoji'}
+          onClick={() => setEmojiOpen((o) => !o)}
+        >
+          <IconSmile size={18} />
+        </button>
+        <button
+          type="button"
+          className="psh-cmts__image"
+          aria-label="Picha kwenye maoni"
+          onClick={() => onToast?.('Kuweka picha kwenye maoni kunakuja hivi karibuni')}
+        >
+          <IconImage size={18} />
+        </button>
+        <button
+          type="submit"
+          className="psh-cmts__send"
+          disabled={!text.trim() || busy}
+          aria-label="Tuma maoni"
+        >
+          <IconSend size={16} />
+        </button>
       </form>
+      {emojiOpen ? (
+        <div className="psh-cmts__emojis" role="group" aria-label="Emoji">
+          {COMMENT_EMOJIS.map((e) => (
+            <button
+              key={e}
+              type="button"
+              className="psh-cmts__emojibtn"
+              aria-label={`Ongeza emoji ${e}`}
+              onClick={() => setText((t) => t + e)}
+            >
+              {e}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -186,9 +323,26 @@ export function SharePanel({ item, onToast, onOpenChat }) {
     return () => { live = false }
   }, [])
 
-  const link = `pasihai.app/p/${item.id}`
+  const isPrivate = item.visibility === 'private' || !!item.spaceId
+  const link = isPrivate ? 'channel-binafsi' : `pasihai.app/p/${item.id}`
+
+  const allowShare = async () => {
+    if (!isPrivate) return true
+    try {
+      await feedService.preparePrivateShare(item)
+      return true
+    } catch (error) {
+      onToast?.(error?.message || 'Huna ruhusa ya kushiriki chapisho hili')
+      return false
+    }
+  }
 
   const copy = async () => {
+    if (!(await allowShare())) return
+    if (isPrivate) {
+      onToast?.('Kiungo cha umma hakitolewi. Kushiriki hakumpi mpokeaji ufikivu.')
+      return
+    }
     try {
       await navigator.clipboard?.writeText(`https://${link}`)
       onToast?.('Kiungo kimenakiliwa')
@@ -198,8 +352,12 @@ export function SharePanel({ item, onToast, onOpenChat }) {
   }
 
   const sendToChat = async (convo) => {
+    if (!(await allowShare())) return
     setBusyId(convo.id)
-    const res = await chatService.sendMessage(convo.id, { text: `Nimekushirikia chapisho: ${link}` })
+    const text = isPrivate
+      ? 'Nimekushirikia channel binafsi. Kiungo hiki hakufungui maudhui. Lazima uwe mwanachama.'
+      : `Nimekushirikia chapisho: ${link}`
+    const res = await chatService.sendMessage(convo.id, { text })
     setBusyId(null)
     if (!res?.message) {
       onToast?.('Ujumbe haujatumwa — angalia hali ya mtandao')
@@ -298,10 +456,22 @@ export function PostMenuPanel({ item, onToast, onHidden, onOpenProfile }) {
 
   const run = async (key, fn, msg) => {
     setBusy(key)
-    await fn()
-    setBusy('')
-    setState((s) => ({ ...s, [key]: true }))
-    onToast?.(msg)
+    try {
+      const res = await fn()
+      // Matokeo ya kufuata yana `state`: usionyeshe mafanikio ikiwa ombi linasubiri au limeshindwa.
+      if (res && typeof res === 'object' && 'state' in res && 'following' in res) {
+        const out = followOutcome(res, item?.entity?.name)
+        if (out.following) setState((s) => ({ ...s, [key]: true }))
+        onToast?.(out.message)
+        return
+      }
+      setState((s) => ({ ...s, [key]: true }))
+      onToast?.(msg)
+    } catch (error) {
+      onToast?.(error?.message || 'Kitendo hakijakamilika')
+    } finally {
+      setBusy('')
+    }
   }
 
   return (
@@ -369,7 +539,7 @@ export function PostMenuPanel({ item, onToast, onHidden, onOpenProfile }) {
             type="button"
             className="psh-menu__row psh-menu__row--danger"
             disabled={state.reported || busy === 'reported'}
-            onClick={() => run('reported', () => feedService.reportPost(item.id, 'Maudhui yasiyofaa'), 'Ripoti imetumwa kwa ukaguzi')}
+            onClick={() => run('reported', () => feedService.reportPost(item.id, 'other', { spaceId: item.spaceId }), 'Ripoti imetumwa kwa ukaguzi')}
           >
             <span className="psh-menu__icon"><IconBan size={18} /></span>
             <span className="psh-menu__text">

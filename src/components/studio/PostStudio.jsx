@@ -421,7 +421,7 @@ export default function PostStudio({ payload, onToast, onClose, onPosted }) {
             <>
               <SizeSelect label="Ukubwa wa kichwa" value={content.heading.size} options={HEADING_SIZES}
                 onChange={(v) => patch((c) => ({ ...c, heading: { ...c.heading, size: v } }))} />
-              <Swatches label="Rangi ya kichwa" value={content.heading.color} keys={Object.keys(PALETTE)}
+              <Swatches label="Rangi ya kichwa" value={content.heading.color} background={content.background}
                 onChange={(v) => patch((c) => ({ ...c, heading: { ...c.heading, color: v } }))} />
             </>
           ) : null}
@@ -446,7 +446,7 @@ export default function PostStudio({ payload, onToast, onClose, onPosted }) {
             <>
               <SizeSelect label="Ukubwa wa hitimisho" value={content.conclusion.size} options={CONCLUSION_SIZES}
                 onChange={(v) => patch((c) => ({ ...c, conclusion: { ...c.conclusion, size: v } }))} />
-              <Swatches label="Rangi ya hitimisho" value={content.conclusion.color} keys={Object.keys(PALETTE)}
+              <Swatches label="Rangi ya hitimisho" value={content.conclusion.color} background={content.background}
                 onChange={(v) => patch((c) => ({ ...c, conclusion: { ...c.conclusion, color: v } }))} />
             </>
           ) : null}

@@ -14,8 +14,37 @@ import FeedList from '../components/feed/FeedList.jsx'
 import { Chip } from '../components/ui.jsx'
 import { homeService } from '../services/homeService.js'
 import { settingsService } from '../services/settingsService.js'
+import { spacesService } from '../services/spacesService.js'
 import useAsyncData from '../hooks/useAsyncData.js'
 import { IconSearchSmall } from '../components/icons.jsx'
+
+/* Jumuiya Zangu (My Communities) — row nyepesi kwenye Home. */
+function MyCommunitiesRow() {
+  const mine = useAsyncData(async () => {
+    const list = await spacesService.listSpaces()
+    /* listSpaces hurudisha { places, mine, ... } (si orodha moja) */
+    const arr = Array.isArray(list) ? list : list?.mine || []
+    return arr.filter((s) => s.type === 'community' && (s.membership?.mine || s.owned || s.joined))
+  }, [])
+  if (!mine?.length) return null
+  return (
+    <section className="psh-homemy" aria-label="Jumuiya zangu">
+      <div className="psh-homemy__head">
+        <h2 className="psh-homemy__title">Jumuiya Zangu</h2>
+        <a className="psh-homemy__all" href="#/spaces">Zote →</a>
+      </div>
+      <div className="psh-homemy__row">
+        {mine.slice(0, 6).map((s) => (
+          <a key={s.id} className="psh-homemy__chip" href={`#/spaces/${s.id}`}>
+            <span className="psh-homemy__dot" data-tone={s.tone || 'green'} aria-hidden="true" />
+            <span className="psh-homemy__name">{s.name}</span>
+            <span className="psh-homemy__rel">{s.relationship || (s.membership?.role || 'Mwanachama')}</span>
+          </a>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 export default function Home({
   homeTab,
@@ -75,6 +104,10 @@ export default function Home({
         onPosted={() => onRefreshFeed?.()}
         onToast={onToast}
       />
+
+      {/* §12: Jumuiya Zangu HAPA (Home) — ugunduzi wa umma uko
+          Spaces/Gundua PEKEE. Uanachama ≠ kufuatilia (G11). */}
+      <MyCommunitiesRow />
 
       <FeedList
         tab={homeTab}

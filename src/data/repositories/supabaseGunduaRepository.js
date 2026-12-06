@@ -3,7 +3,7 @@
 //
 // Inatumia profiles table (migration 001) kwa discovery:
 //   getModes, getCategories, getHighlights, getPeople, getBusinesses,
-//   getChannels, getHubs, getCommunities, getCounts, getEntity, search,
+//   getChannels, getCommunities, getCounts, getEntity, search,
 //   getFilterGroups, getFilterSchema, getSearchIdeas, getOffers,
 //   getMode, getLive, getRooms, getGroups, getMyLink, getPrivateRegistry,
 //   hideEntity, unhideEntity, listHidden, getFriendState
@@ -27,7 +27,6 @@ const MODES = [
   { id: 'people', label: 'Watu', icon: 'users', hint: 'Watu wa kugundua' },
   { id: 'businesses', label: 'Biashara', icon: 'store', hint: 'Biashara na huduma' },
   { id: 'channels', label: 'Channels', icon: 'megaphone', hint: 'Channels za kufuata' },
-  { id: 'hubs', label: 'Hubs', icon: 'globe', hint: 'Hubs za wazi' },
   { id: 'communities', label: 'Jumuiya', icon: 'people', hint: 'Jumuiya za kujiiunga' },
   { id: 'groups', label: 'Vikundi', icon: 'chat', hint: 'Vikundi vya mazungumzo' },
   { id: 'live', label: 'Live', icon: 'radio', hint: 'Vipindi vya moja kwa moja' },
@@ -38,7 +37,6 @@ const CATEGORIES = [
   { id: 'people', label: 'Watu', icon: 'users' },
   { id: 'businesses', label: 'Biashara', icon: 'store' },
   { id: 'channels', label: 'Channels', icon: 'megaphone' },
-  { id: 'hubs', label: 'Hubs', icon: 'globe' },
   { id: 'communities', label: 'Jumuiya', icon: 'people' },
   { id: 'groups', label: 'Vikundi', icon: 'chat' },
   { id: 'live', label: 'Live', icon: 'radio' },
@@ -58,7 +56,6 @@ const FILTER_SCHEMA = {
   people: ['mada', 'eneo', 'mahusiano'],
   businesses: ['biashara', 'eneo', 'hali'],
   channels: ['mada', 'eneo'],
-  hubs: ['mada', 'eneo'],
   communities: ['mada', 'eneo'],
   groups: ['mada', 'eneo'],
   live: ['mada', 'wakati'],
@@ -172,7 +169,6 @@ export const supabaseGunduaRepository = {
       const people = entities.filter(e => ['person', 'creator', 'friend'].includes(e.type) && e.friendState !== 'friend')
       const businesses = entities.filter(e => e.type === 'business')
       const channels = entities.filter(e => e.type === 'channel')
-      const hubs = entities.filter(e => e.type === 'hub')
       const communities = entities.filter(e => e.type === 'community')
 
       const sections = []
@@ -201,12 +197,11 @@ export const supabaseGunduaRepository = {
           items: channels.slice(0, 3),
         })
       }
-      if (hubs.length || communities.length) {
+      if (communities.length) {
         sections.push({
-          id: 'spaces', title: 'Jumuiya na Hubs za Wazi',
+          id: 'spaces', title: 'Jumuiya za Wazi',
           hint: 'Makundi makubwa yenye maslahi kama yako',
-          mode: 'hubs', kind: 'hub',
-          items: [...hubs, ...communities].slice(0, 3),
+          items: communities.slice(0, 3),
         })
       }
 
@@ -231,17 +226,37 @@ export const supabaseGunduaRepository = {
     return this._queryProfiles({ ...filters, types: ['channel'] })
   },
 
-  async getHubs(filters = {}) {
-    return this._queryProfiles({ ...filters, types: ['hub'] })
-  },
 
   async getCommunities(filters = {}) {
     return this._queryProfiles({ ...filters, types: ['community'] })
   },
 
-  async getGroups(filters = {}) {
-    // Groups require spaces/rooms table — return empty for now
-    return []
+  async getGroups() {
+    return this._publicGroupListings('')
+  },
+
+  async _publicGroupListings(query = '') {
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data, error } = await supabase.rpc('chat_group_public_listings', { p_query: query || '' })
+      if (error) throw error
+      return (data || []).map((g) => ({
+        id: g.conversation_id,
+        name: g.title,
+        title: g.title,
+        kind: 'group',
+        type: 'group',
+        visibility: g.privacy === 'public' ? 'public' : 'private',
+        discoverability: 'discoverable',
+        listingSafe: true,
+        purpose: g.purpose || '',
+        members: g.member_count ?? null,
+        tone: 'green',
+      }))
+    } catch (err) {
+      handleError(err, 'publicGroupListings')
+      return []
+    }
   },
 
   async getLive(filters = {}) {
@@ -301,7 +316,6 @@ export const supabaseGunduaRepository = {
       }
       case 'people': return this.getPeople(filters)
       case 'groups': return this.getGroups(filters)
-      case 'hubs': return this.getHubs(filters)
       case 'communities': return this.getCommunities(filters)
       case 'channels': return this.getChannels(filters)
       case 'live': return this.getLive(filters)
@@ -311,7 +325,7 @@ export const supabaseGunduaRepository = {
 
   async getCounts(filters = {}) {
     if (!isSupabaseLive || !supabase) {
-      return { mchanganyiko: 0, friends: 0, channels: 0, live: 0, businesses: 0, people: 0, groups: 0, hubs: 0, communities: 0 }
+      return { mchanganyiko: 0, friends: 0, channels: 0, live: 0, businesses: 0, people: 0, groups: 0, communities: 0 }
     }
     try {
       const { count: total } = await supabase
@@ -328,11 +342,10 @@ export const supabaseGunduaRepository = {
         return count || 0
       }
 
-      const [people, businesses, channels, hubs, communities] = await Promise.all([
+      const [people, businesses, channels, communities] = await Promise.all([
         getCount(['person', 'creator']),
         getCount(['business']),
         getCount(['channel']),
-        getCount(['hub']),
         getCount(['community']),
       ])
 
@@ -344,12 +357,11 @@ export const supabaseGunduaRepository = {
         businesses,
         people,
         groups: 0,
-        hubs,
         communities,
       }
     } catch (err) {
       const parsed = handleError(err, 'getCounts')
-      if (parsed?.code === 'SCHEMA_ERROR') return { mchanganyiko: 0, friends: 0, channels: 0, live: 0, businesses: 0, people: 0, groups: 0, hubs: 0, communities: 0 }
+      if (parsed?.code === 'SCHEMA_ERROR') return { mchanganyiko: 0, friends: 0, channels: 0, live: 0, businesses: 0, people: 0, groups: 0, communities: 0 }
       throw parsed
     }
   },
@@ -385,12 +397,12 @@ export const supabaseGunduaRepository = {
 
   async search(query = '', filters = {}) {
     if (!isSupabaseLive || !supabase) {
-      return { people: [], businesses: [], channels: [], communities: [], hubs: [], groups: [], live: [], total: 0 }
+      return { people: [], businesses: [], channels: [], communities: [], groups: [], live: [], total: 0 }
     }
     try {
       const q = String(query).trim()
       if (!q) {
-        return { people: [], businesses: [], channels: [], communities: [], hubs: [], groups: [], live: [], total: 0 }
+        return { people: [], businesses: [], channels: [], communities: [], groups: [], live: [], total: 0 }
       }
 
       const { data: { user } } = await supabase.auth.getUser()
@@ -417,15 +429,14 @@ export const supabaseGunduaRepository = {
         businesses: entities.filter(e => e.type === 'business'),
         channels: entities.filter(e => e.type === 'channel'),
         communities: entities.filter(e => e.type === 'community'),
-        hubs: entities.filter(e => e.type === 'hub'),
-        groups: [],
+        groups: await this._publicGroupListings(q),
         live: [],
       }
       result.total = Object.values(result).reduce((n, arr) => n + arr.length, 0)
       return result
     } catch (err) {
       const parsed = handleError(err, 'search')
-      if (parsed?.code === 'SCHEMA_ERROR') return { people: [], businesses: [], channels: [], communities: [], hubs: [], groups: [], live: [], total: 0 }
+      if (parsed?.code === 'SCHEMA_ERROR') return { people: [], businesses: [], channels: [], communities: [], groups: [], live: [], total: 0 }
       throw parsed
     }
   },
@@ -616,17 +627,146 @@ export const supabaseGunduaRepository = {
     return friends.requests || []
   },
 
+  /* ── WRITE: follow an account/channel ─────────────────────────
+     PORT 2026-11-28 (fix branch c397fc4 + migration 067). The SERVER decides
+     the status (trigger follows_guard: private account → 'pending'), so the
+     client does not send one. The stored row is read back and `state` is the
+     honest outcome: 'following' | 'requested' | 'error'. Returning
+     following:true for a private account would claim access the user lacks.
+     ───────────────────────────────────────────────────────────── */
   async followChannel(id) {
-    if (!isSupabaseLive || !supabase) return { id, following: false }
+    if (!isSupabaseLive || !supabase) return { id, following: false, state: 'error' }
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { id, following: false }
+      if (!user) return { id, following: false, state: 'error' }
       const { error } = await supabase.from('follows').insert({ follower_id: user.id, followee_id: id })
       if (error && error.code !== '23505') throw error
-      return { id, following: true }
+      const { data: row, error: readErr } = await supabase
+        .from('follows').select('status').eq('follower_id', user.id).eq('followee_id', id).maybeSingle()
+      if (readErr) throw readErr
+      if (row?.status === 'accepted') return { id, following: true, state: 'following' }
+      if (row?.status === 'pending') return { id, following: false, state: 'requested' }
+      return { id, following: false, state: 'error' }
     } catch (err) {
       handleError(err, 'followChannel')
-      return { id, following: false }
+      return { id, following: false, state: 'error' }
+    }
+  },
+
+  /* ── READ: my incoming follow requests (Phase 5) ─────────────── */
+  async listFollowRequests() {
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return []
+      const { data, error } = await supabase
+        .from('follows')
+        .select('follower_id, created_at, follower:profiles!follower_id(user_id, username, display_name, avatar_tone)')
+        .eq('followee_id', user.id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return (data || []).map((r) => ({
+        id: r.follower_id,
+        name: r.follower?.display_name || r.follower?.username || 'Mtumiaji',
+        handle: r.follower?.username ? `@${r.follower.username}` : '',
+        avatarTone: r.follower?.avatar_tone || 'green',
+        requestedAt: r.created_at,
+      }))
+    } catch (err) {
+      handleError(err, 'listFollowRequests')
+      return []
+    }
+  },
+
+  /* ── WRITE: accept/decline a follow request (Phase 5) ──────────
+     Only the followee may accept — enforced by the RLS policy
+     `follows_update_followee_accepts`, independently of this code.
+
+     Decline deletes the pending row. `follows_delete_own` (002) is
+     follower-only, so it would have silently deleted 0 rows when the TARGET
+     tried it; migration 047 adds `follows_delete_pending_request`, which
+     lets the followee remove a PENDING row addressed to them and nothing
+     else — an accepted follow can never be shed by the followee.
+
+     Both paths select the row back, so `ok` reflects what the database did
+     rather than what this function asked for.
+     ───────────────────────────────────────────────────────────── */
+  async respondFollowRequest(followerId, accept) {
+    if (!isSupabaseLive || !supabase) return { id: followerId, ok: false }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { id: followerId, ok: false }
+
+      if (accept) {
+        const { data, error } = await supabase
+          .from('follows')
+          .update({ status: 'accepted' })
+          .eq('follower_id', followerId)
+          .eq('followee_id', user.id)
+          .eq('status', 'pending')
+          .select('follower_id')
+          .maybeSingle()
+        if (error) throw error
+        return { id: followerId, ok: Boolean(data), state: 'accepted' }
+      }
+
+      const { data, error } = await supabase
+        .from('follows')
+        .delete()
+        .eq('follower_id', followerId)
+        .eq('followee_id', user.id)
+        .eq('status', 'pending')
+        .select('follower_id')
+        .maybeSingle()
+      if (error) throw error
+      return { id: followerId, ok: Boolean(data), state: 'declined' }
+    } catch (err) {
+      handleError(err, 'respondFollowRequest')
+      return { id: followerId, ok: false, state: 'error' }
+    }
+  },
+
+  /* ── WRITE: make my account private/public (migration 067) ──── */
+  async setAccountPrivate(isPrivate) {
+    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { ok: false, error: 'not_signed_in' }
+      const { data, error } = await supabase
+        .from('profiles').update({ is_private: Boolean(isPrivate) }).eq('user_id', user.id)
+        .select('is_private').maybeSingle()
+      if (error) throw error
+      return { ok: data?.is_private === Boolean(isPrivate), isPrivate: data?.is_private === true }
+    } catch (err) {
+      handleError(err, 'setAccountPrivate')
+      return { ok: false, error: err?.message || 'failed' }
+    }
+  },
+
+  /* ── READ: mipangilio yangu ya faragha (067 is_private, 070 read_receipts) ── */
+  async getPrivacySettings() {
+    if (!isSupabaseLive || !supabase) return null
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return null
+    const { data, error } = await supabase.from('profiles').select('is_private, read_receipts').eq('user_id', user.id).maybeSingle()
+    if (error) throw error
+    return { isPrivate: data?.is_private === true, readReceipts: data?.read_receipts !== false }
+  },
+
+  /* ── WRITE: risiti za kusoma on/off (inatekelezwa na server kupitia chat_read_receipts) ── */
+  async setReadReceipts(on) {
+    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { ok: false, error: 'not_signed_in' }
+      const { data, error } = await supabase.from('profiles').update({ read_receipts: Boolean(on) }).eq('user_id', user.id)
+        .select('read_receipts').maybeSingle()
+      if (error) throw error
+      return { ok: data?.read_receipts === Boolean(on), readReceipts: data?.read_receipts !== false }
+    } catch (err) {
+      handleError(err, 'setReadReceipts')
+      return { ok: false, error: err?.message || 'failed' }
     }
   },
 
@@ -723,6 +863,303 @@ export const supabaseGunduaRepository = {
     } catch {
       return {}
     }
+  },
+
+  /* ── Missing methods from live method coverage ───────────────── */
+
+  async getHeroes() {
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data, error } = await supabase
+        .from('live_sessions')
+        .select('*')
+        .eq('state', 'live')
+        .eq('visibility', 'public')
+        .order('viewers_count', { ascending: false })
+        .limit(5)
+
+      if (error) throw error
+
+      const { data: { user } } = await supabase.auth.getUser()
+      const currentUserId = user?.id
+      const followedIds = await this._getFollowedIds(currentUserId)
+      const friendStates = await this._getFriendStates(currentUserId)
+
+      return (data || []).map(s => ({
+        id: s.id,
+        kind: 'live',
+        type: 'live',
+        name: s.title,
+        title: s.title,
+        host: s.host_id,
+        userId: s.host_id,
+        mode: s.mode,
+        state: s.state,
+        viewers: s.viewers_count,
+        since: s.started_at,
+        whenLabel: 'Sasa',
+        category: s.category,
+        tone: 'green',
+        liveNow: true,
+        mada: [],
+        place: { mji: '', mkoa: '', nchi: 'Tanzania' },
+        lang: s.mode,
+        discoverable: true,
+        visibility: 'public',
+        reach: ['global', 'online'],
+        when: ['live_sasa', 'leo'],
+      }))
+    } catch (err) {
+      const parsed = handleError(err, 'getHeroes')
+      if (parsed?.code === 'SCHEMA_ERROR') return []
+      throw parsed
+    }
+  },
+
+  async getJoinedConversation(id) {
+    if (!isSupabaseLive || !supabase) return null
+    try {
+      // For communities/channels, check if user is a member and get the associated group conversation
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return null
+
+      // First check if this space has a linked group conversation
+      const { data: space } = await supabase
+        .from('spaces')
+        .select('type, private_config')
+        .eq('id', id)
+        .maybeSingle()
+
+      if (!space) return null
+
+      // For communities, check for linked groups
+      if (space.type === 'community') {
+        const { data: linkedGroup } = await supabase
+          .from('spaces')
+          .select('id')
+          .eq('type', 'group')
+          .contains('private_config', { parent_community_id: id })
+          .maybeSingle()
+
+        if (linkedGroup) {
+          // Check if user is member of the linked group
+          const { data: membership } = await supabase
+            .from('chat_participants')
+            .select('conversation_id')
+            .eq('user_id', user.id)
+            .eq('conversation_id', linkedGroup.id)
+            .maybeSingle()
+          if (membership) return membership.conversation_id
+        }
+      }
+
+      return null
+    } catch (err) {
+      handleError(err, 'getJoinedConversation')
+      return null
+    }
+  },
+
+  async join(type, id) {
+    if (!isSupabaseLive || !supabase) return { type, id, joined: false }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { type, id, joined: false }
+
+      if (type === 'community') {
+        // Join community via space_members
+        const { error } = await supabase
+          .from('space_members')
+          .upsert({
+            space_id: id,
+            user_id: user.id,
+            role: 'member',
+            status: 'active',
+          }, { onConflict: 'space_id,user_id' })
+        if (error) throw error
+        return { type, id, joined: true }
+      }
+
+      if (type === 'group') {
+        // Join group via chat_participants
+        const { error } = await supabase
+          .from('chat_participants')
+          .upsert({
+            conversation_id: id,
+            user_id: user.id,
+            role: 'member',
+            status: 'active',
+          }, { onConflict: 'conversation_id,user_id' })
+        if (error) throw error
+        return { type, id, joined: true }
+      }
+
+      if (type === 'channel') {
+        // Follow channel via follows table
+        const { error } = await supabase
+          .from('follows')
+          .insert({ follower_id: user.id, followee_id: id })
+        if (error && error.code !== '23505') throw error
+        return { type, id, joined: true }
+      }
+
+      return { type, id, joined: false }
+    } catch (err) {
+      handleError(err, 'join')
+      return { type, id, joined: false }
+    }
+  },
+
+  async leave(type, id) {
+    if (!isSupabaseLive || !supabase) return { type, id, joined: false }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { type, id, joined: false }
+
+      if (type === 'community') {
+        const { error } = await supabase
+          .from('space_members')
+          .delete()
+          .eq('space_id', id)
+          .eq('user_id', user.id)
+        if (error) throw error
+        return { type, id, joined: false }
+      }
+
+      if (type === 'group') {
+        const { error } = await supabase
+          .from('chat_participants')
+          .delete()
+          .eq('conversation_id', id)
+          .eq('user_id', user.id)
+        if (error) throw error
+        return { type, id, joined: false }
+      }
+
+      if (type === 'channel') {
+        const { error } = await supabase
+          .from('follows')
+          .delete()
+          .eq('follower_id', user.id)
+          .eq('followee_id', id)
+        if (error) throw error
+        return { type, id, joined: false }
+      }
+
+      return { type, id, joined: false }
+    } catch (err) {
+      handleError(err, 'leave')
+      return { type, id, joined: false }
+    }
+  },
+
+  async isJoined(type, id) {
+    if (!isSupabaseLive || !supabase) return false
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return false
+
+      if (type === 'community') {
+        const { data } = await supabase
+          .from('space_members')
+          .select('space_id')
+          .eq('space_id', id)
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .maybeSingle()
+        return !!data
+      }
+
+      if (type === 'group') {
+        const { data } = await supabase
+          .from('chat_participants')
+          .select('conversation_id')
+          .eq('conversation_id', id)
+          .eq('user_id', user.id)
+          .maybeSingle()
+        return !!data
+      }
+
+      if (type === 'channel') {
+        const { data } = await supabase
+          .from('follows')
+          .select('followee_id')
+          .eq('follower_id', user.id)
+          .eq('followee_id', id)
+          .maybeSingle()
+        return !!data
+      }
+
+      return false
+    } catch (err) {
+      handleError(err, 'isJoined')
+      return false
+    }
+  },
+
+  async getMyLink() {
+    if (!isSupabaseLive || !supabase) return { link: '', code: '' }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { link: '', code: '' }
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('username')
+        .eq('user_id', user.id)
+        .single()
+      const username = profile?.username || user.id.slice(0, 8)
+      return {
+        link: `https://pasihaitz.netlify.app/#/gundua?add=${username}`,
+        code: username,
+      }
+    } catch {
+      return { link: '', code: '' }
+    }
+  },
+
+  /* ── Hidden entities (session-only, but persist for session) ────────────────────── */
+
+  _hidden: {},
+
+  async hideEntity(id, on = true) {
+    if (on) this._hidden[id] = true
+    else delete this._hidden[id]
+    return { id, hidden: !!on }
+  },
+
+  async unhideEntity(id) {
+    delete this._hidden[id]
+    return { id, hidden: false }
+  },
+
+  async listHidden() {
+    return Object.keys(this._hidden)
+  },
+
+  async getFriendState(id) {
+    if (!isSupabaseLive || !supabase) return 'not_friend'
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return 'not_friend'
+
+      const { data } = await supabase
+        .from('friendships')
+        .select('status, requester_id')
+        .or(`and(requester_id.eq.${user.id},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${user.id})`)
+        .maybeSingle()
+
+      if (!data) return 'not_friend'
+      if (data.status === 'accepted') return 'friend'
+      if (data.status === 'blocked') return 'blocked'
+      if (data.status === 'pending') return data.requester_id === user.id ? 'sent' : 'received'
+      return 'not_friend'
+    } catch {
+      return 'not_friend'
+    }
+  },
+
+  async getPrivateRegistry() {
+    return [] // Private entities are session-only
   },
 
   async _queryProfiles({ types = [], filters = {} } = {}) {

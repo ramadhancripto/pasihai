@@ -1,0 +1,23 @@
+{
+  "name": "@pasihai/wifi-direct",
+  "version": "1.0.0",
+  "description": "PasiHai Wi-Fi Direct plugin for iOS using Network Framework",
+  "main": "src/PasihaiWifiDirectPlugin.swift",
+  "capacitor": {
+    "ios": {
+      "src": "src"
+    }
+  },
+  "scripts": {
+    "build": "echo 'Swift plugin - built with Xcode'"
+  },
+  "keywords": [
+    "capacitor",
+    "plugin",
+    "wifi-direct",
+    "network-framework",
+    "p2p"
+  ],
+  "author": "PasiHai Team",
+  "license": "MIT"
+}

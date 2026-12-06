@@ -25,7 +25,12 @@ await db.query(fs.readFileSync(new URL('./supabase-shim.sql', import.meta.url), 
 console.log('shim: OK');
 
 const dir = path.join(repo, 'supabase/migrations');
-const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+// Migrations zenye namba pekee (NNN_ au NNNx_). PASIHAI_FULL_MIGRATION.sql ni
+// snapshot ya zamani (2026-10-11) — ikiendeshwa baada ya zenye namba inashindwa
+// ("relation profiles already exists"), kwa hiyo runner haiigusi.
+const files = fs.readdirSync(dir).filter((f) => /^\d{3}[a-z]?_.+\.sql$/.test(f)).sort();
+const skipped = fs.readdirSync(dir).filter((f) => f.endsWith('.sql') && !files.includes(f));
+if (skipped.length) console.log(`skip  ${skipped.join(', ')} (si migration yenye namba)`);
 let ok = 0;
 for (const f of files) {
   try {

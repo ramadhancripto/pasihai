@@ -648,11 +648,11 @@ export function NearbyBody({ view, onToast }) {
             </>
           ) : null}
 
-          {view.hubs.length ? (
+          {(view.communities || []).length ? (
             <>
-              <h3 className="psh-panelstack__h">Hubs / vikundi</h3>
+              <h3 className="psh-panelstack__h">Jumuiya / vikundi</h3>
               <ul className="psh-sys-items">
-                {view.hubs.map((h) => (
+                {(view.communities || []).map((h) => (
                   <li key={h.id}>
                     <span className="psh-sys-items__icon">
                       <IconRadar size={17} />

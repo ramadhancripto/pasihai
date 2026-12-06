@@ -34,8 +34,10 @@ import {
   chatRequests,
   chatMoreMenu,
   chatSettings,
+  spacesGroupLinks,
 } from '../mock.js'
 import { GROUP_TYPE_LABELS, groupMemberLimit } from '../../config/groupLimits.js'
+import { initMemberNotifPrefs } from '../groupMemberPrefs.js'
 import {
   GROUP_ROLE_RANK,
   GROUP_GRANTABLE_ACTIONS,
@@ -44,6 +46,7 @@ import {
   groupRoleMax,
 } from '../../config/groupPermissions.js'
 import { normalizeDraftSettings } from './groupSettingsShape.js'
+import { evaluateContentPost, evaluateGroupPermission, evaluateSensitiveContent, normalizeGovernance } from '../../config/groupGovernance.js'
 
 let store = null
 
@@ -124,6 +127,45 @@ function touch(id, patch) {
 
 /* ── Repository ─────────────────────────────────────────────── */
 
+function publicGroupListing(c, settings) {
+  if (!c || c.type !== 'group' || !settings) return null
+  if ((settings.discoverability || 'hidden') !== 'discoverable') return null
+  const isPublic = settings.privacy === 'public'
+  return {
+    id: c.id,
+    name: c.title,
+    title: c.title,
+    kind: 'group',
+    type: 'group',
+    tone: c.tone || settings.tone || 'green',
+    groupIcon: 'group',
+    visibility: isPublic ? 'public' : 'private',
+    discoverability: 'discoverable',
+    listingSafe: true,
+    purpose: isPublic ? (settings.purpose || settings.description || '') : '',
+    members: c.members || 1,
+    ownerId: c.ownerId || null,
+    joined: Array.isArray(c.memberIds) && c.memberIds.includes('me'),
+    mada: [],
+  }
+}
+
+function associatedGroupCard(c, settings) {
+  return {
+    id: c.id,
+    name: c.title,
+    purpose: settings?.purpose || settings?.description || '',
+    members: c.members || 1,
+    visibility: settings?.privacy || 'private',
+    discoverability: settings?.discoverability || 'hidden',
+    joined: true,
+    tone: c.tone || 'green',
+    groupIcon: 'group',
+    ownerId: c.ownerId || 'me',
+    featured: false,
+  }
+}
+
 export const mockChatRepository = {
   async getFilters() {
     return chatFilters.map((f) => ({ ...f }))
@@ -142,7 +184,30 @@ export const mockChatRepository = {
     return (db().messages[convId] || []).map((m) => ({ ...m }))
   },
 
-  async sendMessage(convId, { kind = 'text', text = '', replyTo = null, audio = null } = {}) {
+  async sendMessage(convId, { kind = 'text', text = '', replyTo = null, audio = null, scanned = false } = {}) {
+    const settings = db().groupSettings[convId] || null
+    if (settings) {
+      const me = memberRows(convId).find((r) => r.isMe)
+      const content = evaluateContentPost({ role: me?.role || 'member', settings, kind })
+      if (content.decision === 'DENIED' || content.decision === 'APPROVAL_REQUIRED') {
+        const e = new Error('Aina hii ya ujumbe haijaruhusiwa kwenye kikundi hiki.')
+        e.code = 'content_policy'
+        throw e
+      }
+      const safety = evaluateSensitiveContent({
+        text,
+        kind,
+        policy: {
+          requireScanForMedia: settings.stageConfig?.governance?.policies?.requireScanForMedia === true,
+          scanned: !!scanned,
+        },
+      })
+      if (safety.decision === 'BLOCKED' || safety.decision === 'QUARANTINED' || safety.decision === 'REVIEW_REQUIRED') {
+        const e = new Error('Ujumbe haujawekwa. Sera ya usalama imezuia maudhui haya.')
+        e.code = safety.decision === 'REVIEW_REQUIRED' ? 'content_review' : 'content_blocked'
+        throw e
+      }
+    }
     const s = db()
     s.seq += 1
     const msg = {
@@ -347,6 +412,7 @@ export const mockChatRepository = {
     return { conversation: created, created: true }
   },
 
+
   async createGroup({ name, members = [], tone = 'green', files = null, settings = null, parentContext = null }) {
     const s = db()
     const type = settings?.type || 'normal'
@@ -392,6 +458,12 @@ export const mockChatRepository = {
       { id: `${id}-m1`, from: 'system', kind: 'text', text: `Kikundi “${title}” kimeundwa. Aina: ${GROUP_TYPE_LABELS[type] || type} · Wanachama ${total}/${limit}.`, at: 'sasa hivi', state: 'sent' },
     ]
     s.groupTones[id] = tone
+    s.memberState[id] = [
+      { userId: 'me', role: 'owner', status: 'active', permissions: null, isMe: true },
+      ...members.filter((id) => id && id !== 'me').map((userId) => ({
+        userId, role: 'member', status: 'active', permissions: null, isMe: false,
+      })),
+    ]
     s.groupSettings[id] = {
       ...normalizeDraftSettings(settings || {}, { type, memberLimit: limit }),
       conversationId: id,
@@ -402,7 +474,33 @@ export const mockChatRepository = {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
+    /* Parent Community = metadata (spacesGroupLinks iliyopo) — si jedwali jipya. */
+    if (parentContext?.spaceId) {
+      const bucket = spacesGroupLinks[parentContext.spaceId] || (spacesGroupLinks[parentContext.spaceId] = [])
+      if (!bucket.includes(id)) bucket.push(id)
+    }
+    const notif = s.groupSettings[id].stageConfig?.notifications
+    initMemberNotifPrefs(id, 'me', notif)
+    for (const mid of members) initMemberNotifPrefs(id, mid, notif)
     return { ...created, settings: s.groupSettings[id], warnings: [] }
+  },
+
+  /** Orodha ya umma: discoverable pekee, bila maudhui ya siri. */
+  listDiscoverableGroupListings() {
+    const s = db()
+    return s.conversations
+      .filter((c) => c.type === 'group')
+      .map((c) => publicGroupListing(c, s.groupSettings[c.id]))
+      .filter(Boolean)
+  },
+
+  /** Vikundi vilivyounganishwa na Jumuiya (pamoja na Hidden) — si utafutaji wa umma. */
+  listGroupsForParent(spaceId) {
+    if (!spaceId) return []
+    const s = db()
+    return s.conversations
+      .filter((c) => c.type === 'group' && c.parentContext?.spaceId === spaceId)
+      .map((c) => associatedGroupCard(c, s.groupSettings[c.id]))
   },
 
   /* ── Settings za kikundi (chanzo kimoja — model ileile ya live) ── */
@@ -416,6 +514,30 @@ export const mockChatRepository = {
     const s = db()
     const current = s.groupSettings[convId]
     if (!current) { const e = new Error('Taarifa za kikundi hiki hazipatikani.'); e.code = 'not_found'; throw e }
+    if (patch.stageConfig && JSON.stringify(patch.stageConfig?.governance ?? null) !== JSON.stringify(current.stageConfig?.governance ?? null)) {
+      const me = memberRows(convId).find((r) => r.isMe)
+      const res = evaluateGroupPermission({
+        role: me?.role || null,
+        status: me?.status || 'active',
+        userId: me?.userId || 'me',
+        settings: current,
+        permissions: me?.permissions ?? null,
+        action: 'group.governance.delegate',
+      })
+      if (res.decision !== 'ALLOWED') {
+        const e = new Error('Mabadiliko ya utawala yanahitaji Owner.')
+        e.code = 'governance_denied'
+        throw e
+      }
+      patch = {
+        ...patch,
+        stageConfig: {
+          ...(current.stageConfig || {}),
+          ...patch.stageConfig,
+          governance: normalizeGovernance(patch.stageConfig.governance ?? current.stageConfig?.governance),
+        },
+      }
+    }
     if (patch.memberLimit !== undefined) {
       const ceiling = groupMemberLimit(patch.type || current.type)
       if (Number(patch.memberLimit) > ceiling) {
@@ -494,6 +616,21 @@ export const mockChatRepository = {
       if (!(await this.groupCan(convId, 'manage_roles'))) {
         throw memberError('chat_group_no_permission_roles', 'Hauna ruhusa kubadilisha roles au ruhusa.')
       }
+      const settings = db().groupSettings[convId] || null
+      if (settings?.stageConfig?.governance?.policies?.strictDelegation === true && me?.role !== 'owner') {
+        const action = patch.role === 'moderator' ? 'group.moderators.manage' : 'group.admins.appoint'
+        const res = evaluateGroupPermission({
+          role: me.role,
+          status: me.status || 'active',
+          userId: me.userId,
+          settings,
+          permissions: me.permissions ?? null,
+          action,
+        })
+        if (res.decision !== 'ALLOWED') {
+          throw memberError('governance_denied', 'Mgao wa utawala haukuruhusu kubadilisha role hii.')
+        }
+      }
       if ((GROUP_ROLE_RANK[patch.role] ?? 0) >= rank) {
         throw memberError('chat_group_cannot_grant_equal_or_higher', 'Huwezi kumpa mtu cheo cha juu/kulingana nawe.')
       }
@@ -513,9 +650,14 @@ export const mockChatRepository = {
         throw memberError('chat_group_invalid_permissions', 'Ruhusa ulizochagua hazihalali kwa role hii.')
       }
     }
+    const wasActive = target.status === 'active'
     if (patch.role !== undefined) target.role = patch.role
     if (patch.status !== undefined) target.status = patch.status
     if (patch.permissions !== undefined) target.permissions = patch.permissions
+    if (!wasActive && target.status === 'active') {
+      const notif = db().groupSettings[convId]?.stageConfig?.notifications
+      initMemberNotifPrefs(convId, accountId, notif)
+    }
     notify(convId)
     return { ...target, name: memberName(target.userId), warnings: [] }
   },

@@ -1,8 +1,5 @@
-// ══════════════════════════════════════════════════════════════
-// PASIHAI — APP (Hatua 1)
-// Shell: Header + content + BottomNav (5 destinations) + panels.
-// Hali zote ni za ndani (local state) — hakuna backend.
-// ══════════════════════════════════════════════════════════════
+// PASIHAI — MAIN APPLICATION ENTRY POINT
+// Initializes the complete offline relay engine
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
@@ -38,7 +35,13 @@ import {
   StatusAllPanel,
   StatusViewerPanel,
 } from './components/feed/FeedPanels.jsx'
-import { CreateSpacePanel } from './components/spaces/SpacePanels.jsx'
+import SpaceWizard from './components/spaces/SpaceWizard.jsx'
+import PrivateChannelWizard from './components/privateChannel/PrivateChannelWizard.jsx'
+import SelectChannelType from './components/spaces/SelectChannelType.jsx'
+import GroupWizard from './components/chat/GroupWizard.jsx'
+import DisputePanel from './components/spaces/DisputePanel.jsx'
+import { GroupInfoBody } from './components/chat/GroupScreens.jsx'
+import { chatService } from './services/chatService.js'
 import PostStudio from './components/studio/PostStudio.jsx'
 import CreatorStudio from './pages/CreatorStudio.jsx'
 import { feedService } from './services/feedService.js'
@@ -55,6 +58,7 @@ import {
 import { syncEngine } from './utils/syncEngine.js'
 import { outboxManager } from './utils/outboxManager.js'
 import { useTheme } from './hooks/useTheme.js'
+import { initializeApp } from './main.js'
 
 // 'studio' ni Creator Studio: inafikiwa kutoka kwenye CreatePanel (kiingilio kimoja) na hash #/studio.
 // 'contacts' haina kitufe kwenye BottomNav: inafikiwa kutoka Chat (New Chat) na
@@ -66,7 +70,7 @@ function routeFromHash(hash = '') {
   return NAV_ROUTE_IDS.has(segment) ? segment : 'home'
 }
 
-export default function App() {
+function App() {
   /* ── Offline detection ─────────────────────────────────── */
   const isOnline = useOnlineStatus()
 
@@ -116,7 +120,6 @@ export default function App() {
   /* StatusAllPanel inasoma service yenyewe ili ionyeshe loading/error/empty state. */
   const openStatusAll = useCallback(() => openTop({ type: 'statusall' }), [openTop])
 
-
   useEffect(() => {
     if (!toast) return
     const t = window.setTimeout(() => setToast(null), 2600)
@@ -134,6 +137,26 @@ export default function App() {
         next.add(nextRoute)
         return next
       })
+
+      /* Deep link: #/spaces/{id|slug} — fungua nafasi moja kwa moja
+         (kabla ya canonical rewrite inayokata sehemu ya pili). */
+      const deep = window.location.hash.match(/^#\/spaces\/([^/?#]+)/)
+      if (deep && nextRoute === 'spaces') {
+        const key = decodeURIComponent(deep[1])
+        ;(async () => {
+          try {
+            const { spacesService } = await import('./services/spacesService.js')
+            const list = await spacesService.listSpaces()
+            const arr = Array.isArray(list)
+              ? list
+              : [...(list?.places || []), ...(list?.mine || [])]
+            const found = arr.find((x) => x.id === key || x.slug === key)
+            if (found) setOpenSpace({ type: found.type, id: found.id })
+          } catch {
+            /* deep link ni nyongeza — ukurasa wa orodha bado unafanya kazi */
+          }
+        })()
+      }
 
       // Hash za zamani/zosizojulikana zirudi kwenye route salama bila entry mpya.
       const canonicalHash = `#/${nextRoute}`
@@ -245,7 +268,14 @@ export default function App() {
           body: (
             <CreatePanel
               onToast={toastIt}
-              onCreateSpace={(type) => push({ type: 'create-space', payload: { type } })}
+              onCreateSpace={(type) =>
+                push(
+                  type === 'channel'
+                    ? { type: 'create-channel-type' }
+                    : { type: 'create-space', payload: { type } },
+                )
+              }
+              onCreatePrivateChannel={() => push({ type: 'create-private-channel' })}
               onCompose={(kind) => push({ type: 'compose', payload: { kind } })}
               onStudio={() => {
                 closeAll()
@@ -272,18 +302,69 @@ export default function App() {
             />
           ),
         }
-      case 'create-space':
+      case 'create-channel-type':
         return {
-          title: 'Unda Space',
-          subtitle: 'Hatua 3: aina · maelezo · muonekano — kitu kimoja, mahali popote',
+          title: 'Create a Channel',
+          subtitle: null,
           body: (
-            <CreateSpacePanel
-              type={top.payload?.type}
+            <SelectChannelType
               onToast={toastIt}
               onClose={closeAll}
+              onPrivate={() => {
+                closeAll()
+                push({ type: 'create-private-channel' })
+              }}
               onCreated={(space) => {
                 closeAll()
                 setOpenSpace({ type: space.type, id: space.id })
+                navigateTo('spaces')
+              }}
+            />
+          ),
+        }
+      case 'create-space':
+        return {
+          title:
+            top.payload?.type === 'community'
+              ? 'Create a Community'
+              : top.payload?.type === 'channel'
+                ? 'Create a Channel'
+                : top.payload?.type === 'group'
+                  ? 'Create a Group'
+                  : 'Create a Space',
+          subtitle: null,
+          body: (
+            <SpaceWizard
+              spaceType={top.payload?.type || null}
+              onToast={toastIt}
+              onClose={closeAll}
+              onChannelType={() => {
+                closeAll()
+                push({ type: 'create-channel-type' })
+              }}
+              onOpen={(space) => {
+                closeAll()
+                setOpenSpace({ type: space.type, id: space.id })
+                navigateTo('spaces')
+              }}
+              onExplore={() => {
+                closeAll()
+                navigateTo('spaces')
+              }}
+            />
+          ),
+        }
+      case 'create-private-channel':
+        return {
+          title: 'Create Private Channel',
+          subtitle: 'Private community · Page 1 of 8 — Channel Identity',
+          body: (
+            <PrivateChannelWizard
+              onToast={toastIt}
+              onClose={closeAll}
+              onOpenChannel={(target) => {
+                closeAll()
+                setOpenSpace({ type: target.type, id: target.id })
                 navigateTo('spaces')
               }}
             />
@@ -346,9 +427,6 @@ export default function App() {
             />
           ),
         }
-
-      /* ── Safu ya mfumo: panels zote zinatumia Sheet ileile ── */
-
       case 'datasaved':
         return {
           title: 'Data Saving',
@@ -513,12 +591,78 @@ export default function App() {
             <ComposerPanel
               kind={top.payload?.kind || 'text'}
               spaceId={top.payload?.spaceId || null}
+              scheduleIntent={!!top.payload?.scheduleIntent}
               onToast={toastIt}
               onClose={closeAll}
-              onPosted={refreshFeed}
+              onPosted={(p) => {
+                refreshFeed()
+                top.payload?.onPosted?.(p)
+              }}
             />
           ),
         }
+      case 'dispute':
+        return {
+          title: 'Mgogoro',
+          subtitle: top.payload?.spaceName || '',
+          back: true,
+          body: (
+            <DisputePanel
+              spaceId={top.payload?.spaceId}
+              spaceName={top.payload?.spaceName}
+              onToast={toastIt}
+              onClose={closeAll}
+            />
+          ),
+        }
+      case 'group-info':
+        /* GroupInfoBody ILIYOSHA (Chat) — hakuna group engine mpya */
+        return {
+          title: 'Taarifa za kikundi',
+          back: true,
+          body: (
+            <GroupInfoBody
+              conv={{ id: top.payload?.groupId, title: top.payload?.name, kind: 'group' }}
+              convId={top.payload?.groupId}
+              onOpen={(id) => closeAll()}
+              onToast={toastIt}
+              onRefresh={() => {}}
+              onLeft={() => closeAll()}
+            />
+          ),
+        }
+      case 'create-group': {
+        /* GroupWizard ILIYOSHA (chanzo kimoja) + parentContext wa
+           Jumuiya — hakuna Group engine mpya, standalone haibadiliki. */
+        return {
+          title: 'Kikundi Kipya',
+          back: true,
+          body: (
+            <GroupWizard
+              initialParent={top.payload?.parent || null}
+              onCreate={async (payload) => {
+                /* files ndani ya payload (si opts) — dp/cover hupakiwa */
+                const created = await chatService.createGroup(payload || {})
+                toastIt(`Kikundi “${created?.title || payload?.name}” kimeundwa`)
+                return created
+              }}
+              onOpenGroup={(c) => {
+                /* Open Group Home = ikurudiwa Chat na kufungua kikundi kilichoundwa */
+                closeAll()
+                if (c?.id) {
+                  try {
+                    sessionStorage.setItem('pasihai_open_group', c.id)
+                  } catch {}
+                  navigateTo('chat')
+                  window.dispatchEvent(new CustomEvent('pasihai-open-group', { detail: { id: c.id } }))
+                }
+              }}
+              onClose={closeAll}
+              onToast={toastIt}
+            />
+          ),
+        }
+      }
       default:
         return null
     }
@@ -571,7 +715,7 @@ export default function App() {
         </div>
       )}
 
-      {route === 'home' ? (
+      {route === 'home' || route === 'spaces' ? (
         <Header
           onNotifications={() => openTop({ type: 'notifications' })}
           onAccount={() => openTop({ type: 'profile', payload: 'me' })}
@@ -580,7 +724,7 @@ export default function App() {
         />
       ) : null}
 
-      <main className={`psh-main ${route === 'chat' ? 'psh-main--wide' : ''} ${route !== 'home' ? 'psh-main--nohead' : ''}`} id="main">
+      <main className={`psh-main ${route === 'chat' ? 'psh-main--wide' : ''} ${route !== 'home' && route !== 'spaces' ? 'psh-main--nohead' : ''}`} id="main">
         {visitedRoutes.has('home') ? (
           <div className="psh-route" data-route="home" hidden={route !== 'home'}>
             <Home
@@ -635,6 +779,11 @@ export default function App() {
               onToast={toastIt}
               onOpenChat={() => navigateTo('chat')}
               onOpenContacts={() => navigateTo('contacts')}
+              onOpenFeed={() => navigateTo('home')}
+              onOpenSpace={(target) => {
+                setOpenSpace({ type: target.type, id: target.id })
+                navigateTo('spaces')
+              }}
             />
           </div>
         ) : null}
@@ -708,3 +857,5 @@ export default function App() {
     </div>
   )
 }
+
+export default App

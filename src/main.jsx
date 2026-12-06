@@ -39,6 +39,7 @@ import './styles/status-studio.css'
 import './styles/chat-studio.css'
 // Safu ya ChatHai Groups (wizard ya uundaji · DP/cover · settings)
 import './styles/groups.css'
+import './styles/private-channel.css'
 
 import App from './App.jsx'
 import Splash from './components/Splash.jsx'
@@ -58,8 +59,28 @@ createRoot(document.getElementById('root')).render(
 )
 
 // ── Service Worker Registration ────────────────────────────
+// Dev preview: SW ya 'cache-first' (pasihai-v1) inaweza kuhifadhi HTML/JS
+// iliyokufa wakati server ilikuwa chini na kusababisha UKURASA MWEUPE
+// hata tab mpya. Kwenye dev, ondoa SW + cache zote za pasihai.
+// Kwenye production build, SW inasajiliwa kama kawaida (offline feature).
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    if (import.meta.env.DEV) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .then(() => (window.caches ? caches.keys() : []))
+        .then((keys) =>
+          Promise.all(
+            (keys || [])
+              .filter((k) => k.startsWith('pasihai-'))
+              .map((k) => caches.delete(k))
+          )
+        )
+        .then(() => console.log('[Main] Dev: stale service worker + caches cleared'))
+        .catch((error) => console.warn('[Main] SW cleanup failed:', error))
+      return
+    }
     navigator.serviceWorker
       .register('/service-worker.js')
       .then((registration) => {

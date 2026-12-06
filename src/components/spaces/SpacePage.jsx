@@ -30,7 +30,10 @@ import {
   SpaceTabs,
   StatGrid,
 } from './SpacesBits.jsx'
-import { IconPlus, IconShield } from '../icons.jsx'
+import CommunityHome from './CommunityHome.jsx'
+import CommunityGroupsTab from './CommunityGroupsTab.jsx'
+import CommunityManage from './CommunityManage.jsx'
+import { IconImage, IconPlus, IconShield } from '../icons.jsx'
 
 export default function SpacePage({
   type,
@@ -46,7 +49,32 @@ export default function SpacePage({
   const [tab, setTab] = useState('muhtasari')
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [postFilter, setPostFilter] = useState('all')
+  const [memberQuery, setMemberQuery] = useState('')
+  const [memberChip, setMemberChip] = useState('all')
   const space = useAsyncData(() => spacesService.getSpace(type, id), [type, id, version])
+  /* Community platform: config (Stages 2–9 defaults) + haki za
+     kuchapisha — zote kutoka service zilizopo (hakuna request mpya). */
+  const cfg = useAsyncData(
+    () => (type === 'community' ? spacesService.getCommunityConfig(id) : Promise.resolve(null)),
+    [type, id, version],
+  )
+  const rights = useAsyncData(
+    () => (type === 'community' ? spacesService.getPostingRights(id) : Promise.resolve(null)),
+    [type, id, version],
+  )
+  const postState = useAsyncData(
+    () => (type === 'community' && tab === 'shughuli' ? spacesService.getCommunityPosts(id) : Promise.resolve(null)),
+    [type, id, version, tab],
+  )
+  const features = cfg?.config?.features || null
+  const formats = cfg?.config?.publishing?.formats || null
+  /* Pinned (featPinned): vilivyoteuliwa vyaonyeshwa juu ya feed —
+     ni presentation (hakuna engine mpya ya pinned). */
+  const pinned = useAsyncData(
+    () => (type === 'community' && tab === 'shughuli' ? spacesService.getFeaturedPosts(id) : Promise.resolve(null)),
+    [type, id, version, tab],
+  )
 
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
@@ -113,6 +141,31 @@ export default function SpacePage({
     )
   }
 
+  /* ── Nav ya Jumuiya (spec §4): feature-based visibility ──
+     Hakuna vipengele vilivyozimwa kama "limefungwa" — huondolewa
+     kabisa. Channel/nav nyingine hazibadiliki. */
+  const baseTabs =
+    type === 'community'
+      ? [
+          { id: 'muhtasari', label: 'Nyumbani' },
+          { id: 'shughuli', label: 'Machapisho' },
+          { id: 'vikundi', label: 'Vikundi' },
+          ...(features?.featMembers !== false ? [{ id: 'watu', label: 'Watu' }] : []),
+          ...(features?.featMedia !== false ? [{ id: 'media', label: 'Media' }] : []),
+          ...(features?.featEvents !== false ? [{ id: 'matukio', label: 'Matukio' }] : []),
+          { id: 'rasilimali', label: 'Rasilimali' },
+          { id: 'kuhusu', label: 'Kuhusu' },
+        ]
+      : space.tabs
+  /* Staff gate: Owner/Admin kwenye timu wanaona Mipangilio hata baada
+     ya uhamisho wa umiliki (lifecycle). Mmiliki pekee = canManage. */
+  const staffRole = (space.team || []).find((t) => (t.userId || t.id) === 'me')?.role
+  const canOpenManage =
+    type === 'community' && (space.canManage || staffRole === 'Owner' || staffRole === 'Admin')
+  const visibleTabs = canOpenManage
+    ? [...baseTabs, { id: 'mipangilio', label: 'Mipangilio' }]
+    : baseTabs
+
   const compose = () =>
     onOpenPanel?.({ type: 'compose', payload: { kind: 'text', spaceId: id, spaceName: space.name } })
 
@@ -120,53 +173,28 @@ export default function SpacePage({
     <div className="psh-sp psh-sp--detail" data-space={id} data-type={type}>
       <SpaceHeader s={space} onBack={onBack} onJoin={join} onLeave={leave} busy={busy} />
 
-      <SpaceTabs tabs={space.tabs} active={tab} onChange={setTab} label={`Sehemu za ${space.name}`} />
+      <SpaceTabs
+        tabs={visibleTabs}
+        active={tab}
+        onChange={setTab}
+        label={`Sehemu za ${space.name}`}
+      />
 
-      {/* ── Muhtasari ─────────────────────────────────────── */}
+      {/* ── Nyumbani (Community Home — Module 01) ──────────── */}
       {tab === 'muhtasari' ? (
         <div className="psh-sp__pane">
-          <StatGrid stats={space.stats} />
-
-          {space.overview.nextEvent ? (
-            <MiniRow
-              icon="event"
-              title={space.overview.nextEvent.media?.caption || 'Tukio lijalo'}
-              text={space.overview.nextEvent.text}
-              actionLabel="Matukio"
-              onAction={() => setTab('matukio')}
-            />
-          ) : null}
-
-          {space.overview.featuredResource ? (
-            <MiniRow
-              icon="file"
-              title={space.overview.featuredResource.label}
-              text={space.overview.featuredResource.meta}
-              actionLabel="Rasilimali"
-              onAction={() => setTab('rasilimali')}
-            />
-          ) : null}
-
-          {space.relatedGroups?.length ? (
-            <section className="psh-sp__card" aria-label="Vikundi vinavyohusiana">
-              <h2 className="psh-sp__h">Vikundi vinavyohusiana</h2>
-              {space.relatedGroups.map((g) => (
-                <GroupLinkRow key={g.id} g={g} onOpen={openGroup} busy={busy} />
-              ))}
-            </section>
-          ) : null}
-
-
-          <section className="psh-sp__card" aria-label="Shughuli za hivi karibuni">
-            <h2 className="psh-sp__h">Shughuli za hivi karibuni</h2>
-            <p className="psh-sp__text">
-              Machapisho {space.activityCount} · Matukio {space.eventCount} · Rasilimali{' '}
-              {space.resources.length}
-            </p>
-            <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={() => setTab('shughuli')}>
-              Fungua Shughuli
-            </button>
-          </section>
+          <CommunityHome
+            space={space}
+            refreshKey={version}
+            onTab={setTab}
+            onOpenPanel={onOpenPanel}
+            onToast={onToast}
+            onRefresh={reload}
+            busy={busy}
+            onAct={(kind, payload) => {
+              if (kind === 'attend') attend(payload)
+            }}
+          />
         </div>
       ) : null}
 
@@ -177,17 +205,85 @@ export default function SpacePage({
             <>
               <div className="psh-sp__bar">
                 <p className="psh-sp__barlabel">
-                  Shughuli za {space.name} — machapisho {space.activityCount}
+                  Machapisho ya {space.name} — {space.activityCount}
                 </p>
-                <button type="button" className="psh-btn psh-btn--sm psh-btn--primary" onClick={compose}>
-                  <IconPlus size={15} />
-                  Chapisha hapa
-                </button>
+                {/* Kuchapisha: haki halisi (Stage 5 publishing mode) */}
+                {type !== 'community' || rights?.canPublish ? (
+                  <button type="button" className="psh-btn psh-btn--sm psh-btn--primary" onClick={compose}>
+                    <IconPlus size={15} />
+                    Chapisha
+                  </button>
+                ) : (
+                  <span className="psh-sp__barlabel">
+                    {rights?.needsApproval ? 'Kuchapisha hukaguliwa' : 'Kuchapisha ni kwa wasimamizi'}
+                  </span>
+                )}
               </div>
+
+              {/* Kukaguliwa (Admin Approval): maombi yanayoonekana kwa
+                  watumiaji pekee baada ya idhini — ukaguzi uko Simamia */}
+              {type === 'community' && postState?.canReview && postState.pendingCount > 0 ? (
+                <div className="psh-shome__banner" role="status">
+                  <IconShield size={14} aria-hidden="true" />
+                  <span>Chapisho {postState.pendingCount} linasubiri kaguzi.</span>
+                  <button
+                    type="button"
+                    className="psh-btn psh-btn--sm psh-btn--ghost"
+                    onClick={() => setTab('mipangilio')}
+                  >
+                    Fungua ukaguzi
+                  </button>
+                </div>
+              ) : null}
+              {type === 'community' && postState && !postState.canReview && postState.items.some((i) => i.status === 'pending') ? (
+                <div className="psh-shome__banner" role="status">
+                  <span>Chapisho chako kiko kwenye kaguzi — kitaonekana baada ya idhini.</span>
+                </div>
+              ) : null}
+
+              {/* Vichujio vya muundo — vyenye uwazi tu (format OFF →
+                  hakuna chip; hakuna udhibiti usio na maana) */}
+              {type === 'community' && (formats || features) ? (
+                <div className="psh-shome__filters" role="tablist" aria-label="Vichujio vya machapisho">
+                  {[{ id: 'all', label: 'Zote' },
+                    ...(features?.featAnnouncements !== false ? [{ id: 'announcements', label: 'Tangazo' }] : []),
+                    ...(formats?.photos !== false ? [{ id: 'picha', label: 'Picha' }] : []),
+                    ...(formats?.videos !== false ? [{ id: 'video', label: 'Video' }] : []),
+                    ...(formats?.polls !== false ? [{ id: 'polls', label: 'Kura' }] : []),
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={postFilter === f.id}
+                      className={`psh-spth__tab ${postFilter === f.id ? 'is-active' : ''}`}
+                      onClick={() => setPostFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {/* Pinned (featPinned) — juu ya feed, badge wazi */}
+              {type === 'community' && features?.featPinned !== false && pinned?.items?.length ? (
+                <div className="psh-shome__pinned" aria-label="Yaliyobandikwa">
+                  {pinned.items.slice(0, 3).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="psh-shome__pinrow"
+                      onClick={() => onOpenPanel?.({ type: 'comments', payload: { ...p, spaceId: id } })}
+                    >
+                      <span className="psh-shome__badge">📌 Imebandikwa</span>
+                      <span className="psh-shome__ptext">{String(p.text || '').slice(0, 90)}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <FeedList
                 spaceId={id}
                 spaceLabel={space.name}
-                filter="all"
+                filter={type === 'community' ? postFilter : 'all'}
                 onOpenProfile={onOpenProfile}
                 onToast={onToast}
                 onOpenPanel={onOpenPanel}
@@ -222,13 +318,91 @@ export default function SpacePage({
               Watu {space.peopleCount} — timu {space.team.length}
             </p>
           </div>
+          {/* Directory: utafutaji + vichujio (data halisi — hakuna
+              uwepo/online uliobuniwa; hakuna tarehe za kujiunga) */}
+          <div className="psh-shome__filters" role="tablist" aria-label="Vichujio vya watu">
+            {[{ id: 'all', label: 'Wote' }, { id: 'team', label: 'Wenyeji' }, { id: 'members', label: 'Wanachama' }].map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={memberChip === c.id}
+                className={`psh-spth__tab ${memberChip === c.id ? 'is-active' : ''}`}
+                onClick={() => setMemberChip(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <label className="psh-shome__search">
+            <span className="psh-visually-hidden">Tafuta mwanachama</span>
+            <input
+              className="psh-swz__input"
+              type="search"
+              placeholder="Tafuta kwa jina…"
+              value={memberQuery}
+              onChange={(e) => setMemberQuery(e.target.value)}
+              aria-label="Tafuta mwanachama"
+            />
+          </label>
           <MembersBlock
-            team={space.team}
-            members={space.members}
+            team={memberChip === 'members' ? [] : space.team.filter((m) => !memberQuery || (m.name || m.userId || '').toLowerCase().includes(memberQuery.toLowerCase()))}
+            members={memberChip === 'team' ? [] : space.members.filter((m) => !memberQuery || (m.name || '').toLowerCase().includes(memberQuery.toLowerCase()))}
             lead={space.lead}
             onOpenProfile={onOpenProfile}
             title={`Watu wa ${space.name}`}
           />
+        </div>
+      ) : null}
+
+      {/* ── Vikundi (Groups directory — module yake) ───────── */}
+      {tab === 'vikundi' && type === 'community' ? (
+        <CommunityGroupsTab
+          space={space}
+          onToast={onToast}
+          onOpenChat={onOpenChat}
+          onRefresh={reload}
+          onOpenPanel={onOpenPanel}
+          onCreateGroup={(parent) => onOpenPanel?.({ type: 'create-group', payload: { parent } })}
+        />
+      ) : null}
+
+      {/* ── Media Library (featMedia — media ya machapisho) ── */}
+      {tab === 'media' && type === 'community' ? (
+        <div className="psh-sp__pane">
+          <div className="psh-sp__bar">
+            <p className="psh-sp__barlabel">
+              Media ya {space.name} — {(space.activity || []).filter((a) => ['image', 'video', 'reel', 'audio'].includes(a.kind)).length}
+            </p>
+          </div>
+          {(() => {
+            const media = (space.activity || []).filter((a) => ['image', 'video', 'reel', 'audio'].includes(a.kind))
+            if (!media.length) {
+              return (
+                <SpaceEmpty
+                  title="Hakuna media bado"
+                  text="Picha, video na sauti zitakapoongezwa kwenye machapisho zitaonekana hapa."
+                />
+              )
+            }
+            return (
+              <div className="psh-shome__media" aria-label="Media ya Jumuiya">
+                {media.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className="psh-shome__mediaCell"
+                    data-tone={m.media?.tone || 'green'}
+                    onClick={() => onOpenPanel?.({ type: 'comments', payload: { ...m, spaceId: id } })}
+                    aria-label={`Fungua media: ${(m.text || m.label || 'Media').slice(0, 40)}`}
+                  >
+                    <IconImage size={18} aria-hidden="true" />
+                    <span>{(m.label || m.kind || 'Media')}</span>
+                  </button>
+                ))}
+              </div>
+            )
+          })()}
         </div>
       ) : null}
 
@@ -328,6 +502,11 @@ export default function SpacePage({
             title="Wasimamizi"
           />
         </div>
+      ) : null}
+
+      {/* ── Mipangilio (mmiliki/wenyeji — Jumuiya pekee) ────── */}
+      {tab === 'mipangilio' ? (
+        <CommunityManage space={space} onToast={onToast} onChanged={reload} />
       ) : null}
     </div>
   )

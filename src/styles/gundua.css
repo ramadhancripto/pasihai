@@ -1650,3 +1650,416 @@
     transition: none;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   GUNDUA DASHBOARD (reference design §14–15)
+   logo · chips za mlalo · Live hero · sehemu 2-col · kadi compact
+   ══════════════════════════════════════════════════════════════ */
+
+.psh-gu-head {
+  align-items: center;
+}
+
+.psh-gu-head__logo {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--c-green-solid);
+  color: var(--on-green);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-1);
+}
+
+/* ── Chips za kategoria — scroll ya mlalo, Zote msingi ──────── */
+
+.psh-gu-chips {
+  display: flex;
+  gap: var(--s-2);
+  overflow-x: auto;
+  padding: var(--s-1) 0 var(--s-3);
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.psh-gu-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 var(--s-4);
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t-1);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.psh-gu-chip:hover {
+  background: var(--bg-hover);
+  border-color: var(--line-2);
+}
+.psh-gu-chip.is-active {
+  background: var(--c-green-solid);
+  border-color: transparent;
+  color: var(--on-green);
+}
+
+/* ── Kichwa cha sehemu: alama ya rangi + "Ona Wote →" ───────── */
+
+.psh-gu-sechead__text {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.psh-gu-sechead__ic {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  background: var(--c-green-soft);
+  color: var(--c-green-700);
+  border-radius: var(--r-sm);
+}
+[data-sec='channels'] .psh-gu-sechead__ic {
+  background: var(--c-blue-soft);
+  color: var(--c-blue-700);
+}
+[data-sec='live'] .psh-gu-sechead__ic {
+  background: var(--c-error-soft);
+  color: var(--c-error);
+}
+[data-sec='media'] .psh-gu-sechead__ic {
+  background: var(--c-gold-soft);
+  color: var(--t-1);
+}
+
+.psh-gu-sechead__actionlabel {
+  font-weight: 600;
+}
+
+/* ── Dashboard: grid ya sehemu 2-col desktop · 1-col simu ───── */
+
+.psh-gu-dash {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--s-5);
+}
+
+/* ── Live Activity hero ─────────────────────────────────────── */
+
+.psh-gu-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
+  padding: var(--s-3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--card-r);
+  box-shadow: var(--sh-1);
+}
+
+.psh-gu-hero__thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 168px;
+  height: 104px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  overflow: hidden;
+  background: var(--av-green-bg);
+  color: var(--av-green-fg);
+}
+.psh-gu-hero__thumb--blue { background: var(--av-blue-bg); color: var(--av-blue-fg); }
+.psh-gu-hero__thumb--gold { background: var(--av-gold-bg); color: var(--av-gold-fg); }
+.psh-gu-hero__thumb--teal { background: var(--av-teal-bg); color: var(--av-teal-fg); }
+.psh-gu-hero__thumb--plum { background: var(--av-plum-bg); color: var(--av-plum-fg); }
+.psh-gu-hero__thumb--clay { background: var(--av-clay-bg); color: var(--av-clay-fg); }
+.psh-gu-hero__thumb--slate { background: var(--av-slate-bg); color: var(--av-slate-fg); }
+
+.psh-gu-hero__thumb .psh-gu-livebadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  background: var(--c-error);
+  color: var(--on-green);
+  border-radius: var(--r-full);
+}
+
+.psh-gu-hero__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.psh-gu-hero__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--c-green-700);
+}
+.psh-gu-hero__eyedot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--c-green);
+}
+
+.psh-gu-hero__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-18);
+  font-weight: 700;
+  color: var(--t-1);
+  line-height: var(--lh-snug);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.psh-gu-hero__sub {
+  font-size: var(--fs-13);
+  color: var(--t-2);
+}
+
+.psh-gu-hero__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  font-size: var(--fs-12);
+  color: var(--t-2);
+}
+.psh-gu-hero__stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.psh-gu-hero__cta {
+  flex: 0 0 auto;
+}
+
+.psh-gu-hero__dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.psh-gu-hero__dots button {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--line-2);
+  cursor: pointer;
+}
+.psh-gu-hero__dots button.is-on {
+  background: var(--c-green);
+}
+
+/* ── Kadi: picha za wasifu/channel · cover za spaces ────────── */
+
+.psh-gu-ava--img {
+  object-fit: cover;
+  border-radius: var(--r-full);
+  background: var(--bg-sunken);
+}
+
+.psh-gu-cover {
+  display: block;
+  height: 88px;
+  background: var(--bg-sunken);
+}
+.psh-gu-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.psh-gu-card__desc {
+  font-size: var(--fs-12);
+  color: var(--t-2);
+  line-height: var(--lh-normal);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── Kadi: thumb ya video/makala ────────────────────────────── */
+
+.psh-gu-vthumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-sm);
+  background: var(--av-green-bg);
+  color: var(--av-green-fg);
+}
+.psh-gu-vthumb--blue { background: var(--av-blue-bg); color: var(--av-blue-fg); }
+.psh-gu-vthumb--gold { background: var(--av-gold-bg); color: var(--av-gold-fg); }
+.psh-gu-vthumb--teal { background: var(--av-teal-bg); color: var(--av-teal-fg); }
+.psh-gu-vthumb--plum { background: var(--av-plum-bg); color: var(--av-plum-fg); }
+.psh-gu-vthumb--clay { background: var(--av-clay-bg); color: var(--av-clay-fg); }
+.psh-gu-vthumb--slate { background: var(--av-slate-bg); color: var(--av-slate-fg); }
+
+.psh-gu-vthumb__dur {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  color: var(--on-green);
+  background: var(--c-green-solid);
+  border-radius: var(--r-sm);
+}
+
+/* ── Kadi: maombi ya urafiki ────────────────────────────────── */
+
+.psh-gu-card--req {
+  background: var(--c-green-soft);
+  border-color: transparent;
+}
+.psh-gu-card--req .psh-gu-card__acts {
+  background: transparent;
+}
+
+.psh-gu-reqbadge {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--c-green);
+  color: var(--on-green);
+  border-radius: var(--r-full);
+}
+.psh-gu-reqbadge__n {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  font-style: normal;
+  color: var(--on-green);
+  background: var(--c-error);
+  border: 2px solid var(--bg);
+  border-radius: var(--r-full);
+}
+
+/* ── Paneli ya Video/Makala ─────────────────────────────────── */
+
+.psh-gu-post {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.psh-gu-post__eyebrow {
+  margin: 0;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--c-green-700);
+}
+.psh-gu-post__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-18);
+  font-weight: 700;
+  color: var(--t-1);
+  line-height: var(--lh-snug);
+}
+.psh-gu-post__by {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--t-2);
+}
+.psh-gu-post__text {
+  margin: 0;
+  font-size: var(--fs-14);
+  color: var(--t-1);
+  line-height: var(--lh-normal);
+  white-space: pre-wrap;
+}
+.psh-gu-post__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+  color: var(--t-2);
+}
+.psh-gu-post__stats li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ── RESPONSIVE dashboard ───────────────────────────────────── */
+
+@media (max-width: 640px) {
+  .psh-gu-hero {
+    flex-wrap: wrap;
+    padding-bottom: var(--s-5);
+  }
+  .psh-gu-hero__thumb {
+    width: 112px;
+    height: 76px;
+  }
+  .psh-gu-hero__cta {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (min-width: 1100px) {
+  .psh-gu-dash {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .psh-gu-dash .psh-gu-card__main {
+    padding: var(--s-3);
+    gap: 5px;
+  }
+  .psh-gu-dash .psh-gu-card__acts {
+    padding: var(--s-2) var(--s-3);
+  }
+  .psh-gu-dash .psh-gu-hero {
+    grid-column: 1 / -1;
+  }
+}

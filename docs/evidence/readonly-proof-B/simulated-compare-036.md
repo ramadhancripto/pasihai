@@ -1,0 +1,180 @@
+# Hosted vs local schema comparison
+Hosted snapshot: 2026-11-28T18:31:43.195813+03:00 · PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+Local database: pasihai_verify · PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+
+## Tables
+- Missing on hosted (3): `message_reactions` ← 062_message_reactions.sql, `space_blocks` ← 053_private_channel_interactions.sql, `space_invites` ← 045_private_channel.sql
+- Only on hosted (0): none
+- Column / RLS differences on shared tables (14):
+  - `spaces.publication_state` missing on hosted
+  - `spaces.public_config` missing on hosted
+  - `spaces.community_config` missing on hosted
+  - `spaces.join_mode` missing on hosted
+  - `spaces.tagline` missing on hosted
+  - `spaces.category` missing on hosted
+  - `spaces.private_config` missing on hosted
+  - `follows.status` missing on hosted
+  - `comments.mentioned_user_ids` missing on hosted
+  - `profiles.is_private` missing on hosted
+  - `space_posts.pinned` missing on hosted
+  - `space_members.expires_at` missing on hosted
+  - `chat_group_settings.discoverability` missing on hosted
+  - `chat_group_settings.stage_config` missing on hosted
+
+## Policies
+- Missing on hosted (22):
+  - `public.comments.comments_private_select_guard` ← 054_private_channel_interaction_remediation.sql
+  - `public.comments.comments_select_private_member` ← 053_private_channel_interactions.sql
+  - `public.follows.follows_delete_pending_request` ← 067_private_accounts.sql
+  - `public.follows.follows_select_own_graph` ← 067_private_accounts.sql
+  - `public.follows.follows_update_followee_accepts` ← 067_private_accounts.sql
+  - `public.message_reactions.message_reactions_delete_own` ← ?
+  - `public.message_reactions.message_reactions_insert_participant` ← ?
+  - `public.message_reactions.message_reactions_select_participant` ← ?
+  - `public.message_reactions.message_reactions_update_own` ← ?
+  - `public.notifications.notifications_private_hidden` ← 054_private_channel_interaction_remediation.sql
+  - `public.posts.posts_private_channel_update` ← 049_private_channel_publish_remediation.sql
+  - `public.reactions.reactions_private_hidden` ← 053_private_channel_interactions.sql
+  - `public.reports.reports_private_hidden` ← 054_private_channel_interaction_remediation.sql
+  - `public.shares.shares_private_hidden` ← 054_private_channel_interaction_remediation.sql
+  - `public.space_invites.space_invites_owner_read` ← 045_private_channel.sql
+  - `public.space_posts.space_posts_delete_by_policy` ← 049_private_channel_publish_remediation.sql
+  - `public.space_posts.space_posts_delete_private` ← 048_private_channel_publish.sql
+  - `public.space_posts.space_posts_update_pin` ← 048_private_channel_publish.sql
+  - `storage.objects.chat_media_delete_own` ← ?
+  - `storage.objects.chat_media_insert_participant` ← ?
+  - `storage.objects.chat_media_select_participant` ← ?
+  - `storage.objects.status_media_select_own_folder` ← 056_status_media_owner_cleanup.sql
+- Only on hosted (2):
+  - `public.follows.follows_select_all` USING true CHECK —
+  - `public.notifications.notifications_insert_auth` USING — CHECK ((auth.uid() = actor_id) OR (actor_id IS NULL))
+- Same name, different rule (13):
+  - `public.chat_messages.messages_insert_participant` (local rule from 034_group_roles_permissions.sql (+4 earlier))
+    - hosted: INSERT authenticated USING — CHECK ((auth.uid() = sender_id) AND CASE WHEN ((media_url IS NULL) AND (media_type IS NULL)) THEN chat_group_can(conversation_id, auth.uid(), 'send_message'::text) ELSE chat_group_can(conversation_id, auth.uid(), 'send_media'::text) END AND chat_group_slow_mode_ok(conversation_id, auth.uid()))
+    - local:  INSERT authenticated USING — CHECK ((auth.uid() = sender_id) AND CASE WHEN ((media_url IS NULL) AND (media_type IS NULL)) THEN chat_group_can(conversation_id, auth.uid(), 'send_message'::text) ELSE (chat_group_can(conversation_id, auth.uid(), 'send_media'::text) AND ((COALESCE(( SELECT (s.stage_config #>> '{chat,mediaPolicy}'::text[]) FROM chat_group_settings s WHERE (s.conversation_id = chat_messages.conversation_id)), 'all'::text) <> 'images_voice'::text) OR (media_type = ANY (ARRAY['image'::text, 'audio'::text])))) END AND chat_group_slow_mode_ok(conversation_id, auth.uid()))
+  - `public.chat_messages.messages_select_participant` (local rule from 034_group_roles_permissions.sql (+4 earlier))
+    - hosted: SELECT authenticated USING (((deleted_at IS NULL) OR (auth.uid() = sender_id) OR chat_group_can(conversation_id, auth.uid(), 'moderate_messages'::text)) AND chat_group_is_active(conversation_id, auth.uid())) CHECK —
+    - local:  SELECT authenticated USING (((deleted_at IS NULL) OR (auth.uid() = sender_id) OR chat_group_can(conversation_id, auth.uid(), 'moderate_messages'::text)) AND chat_group_is_active(conversation_id, auth.uid()) AND ((COALESCE(( SELECT (s.stage_config #>> '{chat,historyPolicy}'::text[]) FROM chat_group_settings s WHERE (s.conversation_id = chat_messages.conversation_id)), 'all'::text) <> 'since_join'::text) OR (created_at >= ( SELECT cp.joined_at FROM chat_participants cp WHERE ((cp.conversation_id = chat_messages.conversation_id) AND (cp.user_id = auth.uid())))) OR chat_group_can(conversation_id, auth.uid(), 'moderate_messages'::text))) CHECK —
+  - `public.comments.comments_insert_auth` (local rule from 057_phase1_authorization_repairs.sql (+1 earlier))
+    - hosted: INSERT public USING — CHECK (auth.uid() = author_id)
+    - local:  INSERT authenticated USING — CHECK ((auth.uid() = author_id) AND (can_see_post(( SELECT p.*::posts AS p FROM posts p WHERE (p.id = comments.post_id))) OR private_channel_comment_visible(post_id)))
+  - `public.comments.comments_select_visible` (local rule from 061_comment_soft_delete_policy.sql (+1 earlier))
+    - hosted: SELECT public USING ((deleted_at IS NULL) AND can_see_post(( SELECT p.*::posts AS p FROM posts p WHERE (p.id = comments.post_id)))) CHECK —
+    - local:  SELECT authenticated USING ((author_id = auth.uid()) OR ((deleted_at IS NULL) AND can_see_post(( SELECT p.*::posts AS p FROM posts p WHERE (p.id = comments.post_id))))) CHECK —
+  - `public.friendships.friendships_insert_own` (local rule from 055_block_and_friendship_integrity.sql (+1 earlier))
+    - hosted: INSERT authenticated USING — CHECK ((requester_id = auth.uid()) AND (requester_id <> addressee_id))
+    - local:  INSERT authenticated USING — CHECK ((requester_id = auth.uid()) AND (requester_id <> addressee_id) AND (status = 'pending'::text) AND (NOT is_blocked_pair(requester_id, addressee_id)))
+  - `public.reactions.reactions_insert_own` (local rule from 057_phase1_authorization_repairs.sql (+1 earlier))
+    - hosted: INSERT authenticated USING — CHECK (user_id = auth.uid())
+    - local:  INSERT authenticated USING — CHECK ((user_id = auth.uid()) AND (can_see_post(( SELECT p.*::posts AS p FROM posts p WHERE (p.id = reactions.post_id))) OR private_channel_comment_visible(post_id)))
+  - `public.reactions.reactions_select_all` (local rule from 057_phase1_authorization_repairs.sql (+1 earlier))
+    - hosted: SELECT authenticated USING true CHECK —
+    - local:  SELECT authenticated USING (can_see_post(( SELECT p.*::posts AS p FROM posts p WHERE (p.id = reactions.post_id))) OR private_channel_comment_visible(post_id)) CHECK —
+  - `public.space_members.space_members_insert_join` (local rule from 047_private_channel_membership.sql (+3 earlier))
+    - hosted: INSERT public USING — CHECK ((auth.uid() = user_id) OR (EXISTS ( SELECT 1 FROM space_members sm WHERE ((sm.space_id = space_members.space_id) AND (sm.user_id = auth.uid()) AND (sm.role = ANY (ARRAY['owner'::text, 'admin'::text]))))))
+    - local:  INSERT public USING — CHECK (((auth.uid() IS NOT NULL) AND (auth.uid() = user_id)) OR space_member_can_manage(space_id))
+  - `public.space_members.space_members_update_admin` (local rule from 047_private_channel_membership.sql (+3 earlier))
+    - hosted: UPDATE public USING (EXISTS ( SELECT 1 FROM space_members sm WHERE ((sm.space_id = space_members.space_id) AND (sm.user_id = auth.uid()) AND (sm.role = ANY (ARRAY['owner'::text, 'admin'::text]))))) CHECK —
+    - local:  UPDATE public USING space_member_can_manage(space_id) CHECK space_member_can_manage(space_id)
+  - `public.space_posts.space_posts_insert_member` (local rule from 041_space_posts_rls_hardening.sql (+2 earlier))
+    - hosted: INSERT public USING — CHECK is_space_member(space_id)
+    - local:  INSERT public USING — CHECK ((EXISTS ( SELECT 1 FROM space_members sm WHERE ((sm.space_id = space_posts.space_id) AND (sm.user_id = auth.uid()) AND (sm.status = 'active'::text)))) AND (EXISTS ( SELECT 1 FROM posts p WHERE ((p.id = space_posts.post_id) AND (p.author_id = auth.uid()) AND (p.deleted_at IS NULL)))) AND (NOT space_post_linked_elsewhere(post_id, space_id)))
+  - `public.space_posts.space_posts_select_visible` (local rule from 041_space_posts_rls_hardening.sql (+2 earlier))
+    - hosted: SELECT public USING (EXISTS ( SELECT 1 FROM spaces WHERE ((spaces.id = space_posts.space_id) AND (spaces.deleted_at IS NULL) AND ((spaces.visibility = ANY (ARRAY['public'::text, 'listed'::text])) OR is_space_member(space_posts.space_id))))) CHECK —
+    - local:  SELECT public USING (EXISTS ( SELECT 1 FROM (spaces s JOIN posts p ON ((p.id = space_posts.post_id))) WHERE ((s.id = space_posts.space_id) AND (s.deleted_at IS NULL) AND ((s.visibility = ANY (ARRAY['public'::text, 'listed'::text])) OR (EXISTS ( SELECT 1 FROM space_members sm WHERE ((sm.space_id = space_posts.space_id) AND (sm.user_id = auth.uid()) AND (sm.status = 'active'::text))))) AND can_see_post(p.*)))) CHECK —
+  - `public.spaces.spaces_select_visible` (local rule from 038_public_channel.sql (+2 earlier))
+    - hosted: SELECT public USING ((deleted_at IS NULL) AND ((visibility = ANY (ARRAY['public'::text, 'listed'::text])) OR is_space_member(id))) CHECK —
+    - local:  SELECT public USING ((deleted_at IS NULL) AND ((visibility = ANY (ARRAY['public'::text, 'listed'::text])) OR is_space_member(id)) AND ((publication_state = 'published'::text) OR (auth.uid() = creator_id))) CHECK —
+  - `public.spaces.spaces_update_admin` (local rule from 063_space_ownership_and_governance.sql (+2 earlier))
+    - hosted: UPDATE public USING ((auth.uid() = creator_id) OR is_space_member(id)) CHECK —
+    - local:  UPDATE public USING (space_member_can_manage(id) OR ((auth.uid() = creator_id) AND (NOT (EXISTS ( SELECT 1 FROM space_members m WHERE ((m.space_id = spaces.id) AND (m.role = 'owner'::text))))))) CHECK (space_member_can_manage(id) OR ((auth.uid() = creator_id) AND (NOT (EXISTS ( SELECT 1 FROM space_members m WHERE ((m.space_id = spaces.id) AND (m.role = 'owner'::text)))))))
+
+## Functions
+- Missing on hosted (63):
+  - `blocks_cleanup_relationships()` ← 055_block_and_friendship_integrity.sql
+  - `chat_group_guard_governance_write()` ← 044_group_governance_guard.sql
+  - `chat_group_guard_strict_role()` ← 044_group_governance_guard.sql
+  - `chat_group_public_listings(text)` ← 043_group_creation_stages.sql
+  - `chat_media_can_access(text,text)` ← 066_chat_media_storage.sql
+  - `chat_messages_guard_blocks()` ← 055_block_and_friendship_integrity.sql
+  - `chat_participants_guard_blocks()` ← 055_block_and_friendship_integrity.sql
+  - `create_direct_conversation(uuid)` ← 059_atomic_direct_conversation.sql
+  - `follows_guard()` ← 067_private_accounts.sql
+  - `friendships_guard_transition()` ← 055_block_and_friendship_integrity.sql
+  - `is_blocked_pair(uuid,uuid)` ← 055_block_and_friendship_integrity.sql
+  - `notify_user(uuid,text,text,text,uuid)` ← 057_phase1_authorization_repairs.sql
+  - `posts_private_channel_delete_guard()` ← 051_private_channel_publish_atomicity.sql
+  - `private_channel_accept_invite(uuid,text)` ← 047_private_channel_membership.sql (+1 earlier)
+  - `private_channel_assert_mentions(uuid,uuid[],text)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_block_member(uuid,uuid)` ← 054_private_channel_interaction_remediation.sql (+1 earlier)
+  - `private_channel_can_block(uuid,uuid)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_can_interact(uuid,text)` ← 054_private_channel_interaction_remediation.sql (+1 earlier)
+  - `private_channel_can_interact_post(uuid,text)` ← 053_private_channel_interactions.sql
+  - `private_channel_can_manage_post(uuid,uuid,text)` ← 049_private_channel_publish_remediation.sql (+1 earlier)
+  - `private_channel_can_publish(uuid,text,text)` ← 049_private_channel_publish_remediation.sql (+1 earlier)
+  - `private_channel_can_schedule(uuid,text)` ← 049_private_channel_publish_remediation.sql
+  - `private_channel_comment_row_visible(uuid)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_comment_visible(uuid)` ← 053_private_channel_interactions.sql
+  - `private_channel_content_key(text)` ← 049_private_channel_publish_remediation.sql
+  - `private_channel_create_invite(uuid,uuid)` ← 046_private_channel_invites.sql
+  - `private_channel_create_post(uuid,text,text,text,text,jsonb)` ← 051_private_channel_publish_atomicity.sql (+2 earlier)
+  - `private_channel_edit_post(uuid,uuid,text,text,boolean)` ← 049_private_channel_publish_remediation.sql
+  - `private_channel_guard_config()` ← 047_private_channel_membership.sql (+2 earlier)
+  - `private_channel_guard_interaction()` ← 054_private_channel_interaction_remediation.sql (+1 earlier)
+  - `private_channel_guard_member()` ← 063_space_ownership_and_governance.sql (+1 earlier)
+  - `private_channel_guard_notification()` ← 054_private_channel_interaction_remediation.sql (+1 earlier)
+  - `private_channel_guard_post()` ← 050_private_channel_publish_closure.sql (+4 earlier)
+  - `private_channel_guard_post_delete()` ← 050_private_channel_publish_closure.sql
+  - `private_channel_guard_post_update()` ← 053_private_channel_interactions.sql (+2 earlier)
+  - `private_channel_guard_repost()` ← 053_private_channel_interactions.sql
+  - `private_channel_guard_space_post_delete()` ← 051_private_channel_publish_atomicity.sql (+1 earlier)
+  - `private_channel_guard_space_post_update()` ← 049_private_channel_publish_remediation.sql
+  - `private_channel_list_comments(uuid)` ← 053_private_channel_interactions.sql
+  - `private_channel_list_posts(uuid)` ← 052_private_channel_member_read.sql
+  - `private_channel_member_active(uuid,uuid)` ← 046_private_channel_invites.sql (+1 earlier)
+  - `private_channel_mention_notice()` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_notice_space(uuid,text,text)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_notification_visible(uuid,text,text)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_publish_scope(jsonb)` ← 051_private_channel_publish_atomicity.sql
+  - `private_channel_reaction_visible(uuid)` ← 054_private_channel_interaction_remediation.sql (+1 earlier)
+  - `private_channel_read_post(uuid,uuid)` ← 052_private_channel_member_read.sql
+  - `private_channel_report_visible(text,uuid)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_revoke_invite(uuid,uuid)` ← 046_private_channel_invites.sql
+  - `private_channel_role_allows(text,text)` ← 049_private_channel_publish_remediation.sql
+  - `private_channel_role_allows_interact(text,text)` ← 053_private_channel_interactions.sql
+  - `private_channel_role_rank(text)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_scope(jsonb,text,text)` ← 051_private_channel_publish_atomicity.sql (+1 earlier)
+  - `private_channel_scope(text,text[],text)` ← 051_private_channel_publish_atomicity.sql (+1 earlier)
+  - `private_channel_set_pin(uuid,uuid,boolean)` ← 049_private_channel_publish_remediation.sql
+  - `private_channel_space_for_post(uuid)` ← 053_private_channel_interactions.sql
+  - `private_channel_staff_can_block(text,jsonb)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_unblock_member(uuid,uuid)` ← 054_private_channel_interaction_remediation.sql
+  - `private_channel_unlink_post(uuid,uuid)` ← 051_private_channel_publish_atomicity.sql (+2 earlier)
+  - `space_member_can_manage(uuid)` ← 047_private_channel_membership.sql
+  - `space_post_linked_elsewhere(uuid,uuid)` ← 041_space_posts_rls_hardening.sql
+  - `space_posts_private_link_guard()` ← 051_private_channel_publish_atomicity.sql
+  - `spaces_public_config_guard()` ← 038_public_channel.sql
+- Only on hosted (0): none
+- Same signature, different body (13): `can_see_post(posts)` (local latest: 067_private_accounts.sql (+4 earlier)), `chat_group_can(uuid,uuid,text)` (local latest: 043_group_creation_stages.sql (+1 earlier)), `chat_group_guard_message_update()` (local latest: 043_group_creation_stages.sql (+3 earlier)), `ensure_profile(uuid)` (local latest: 058_security_definer_hardening.sql (+1 earlier)), `handle_new_user()` (local latest: 058_security_definer_hardening.sql (+2 earlier)), `is_blocked_by(uuid,uuid)` (local latest: 058_security_definer_hardening.sql (+3 earlier)), `is_space_member(uuid,uuid)` (local latest: 058_security_definer_hardening.sql (+2 earlier)), `update_comment_count()` (local latest: 058_security_definer_hardening.sql (+1 earlier)), `update_follow_counts()` (local latest: 067_private_accounts.sql (+2 earlier)), `update_friends_count()` (local latest: 058_security_definer_hardening.sql (+1 earlier)), `update_poll_votes_count()` (local latest: 058_security_definer_hardening.sql (+1 earlier)), `update_reaction_count()` (local latest: 058_security_definer_hardening.sql (+1 earlier)), `update_share_count()` (local latest: 058_security_definer_hardening.sql (+1 earlier))
+- SECURITY DEFINER / search_path differs (13): `can_see_post(posts)` hosted no config vs local search_path=""; `ensure_profile(uuid)` hosted no config vs local search_path=""; `handle_new_user()` hosted no config vs local search_path=""; `is_blocked_by(uuid,uuid)` hosted no config vs local search_path=""; `is_conversation_creator(uuid,uuid)` hosted search_path=public vs local search_path=""; `is_conversation_participant(uuid,uuid)` hosted search_path=public vs local search_path=""; `is_space_member(uuid,uuid)` hosted no config vs local search_path=""; `update_comment_count()` hosted no config vs local search_path=""; `update_follow_counts()` hosted no config vs local search_path=""; `update_friends_count()` hosted no config vs local search_path=""; `update_poll_votes_count()` hosted no config vs local search_path=""; `update_reaction_count()` hosted no config vs local search_path=""; `update_share_count()` hosted no config vs local search_path=""
+- **SECURITY DEFINER functions executable by anon on hosted (25)**: `can_see_post(posts)`, `cleanup_expired_relay_queue()`, `clear_my_phone()`, `credit_mb(uuid,numeric,numeric,numeric,text,uuid,text,text)`, `enforce_chat_group_member_limit()`, `ensure_profile(uuid)`, `handle_new_user()`, `is_blocked_by(uuid,uuid)`, `is_chat_group_owner(uuid,uuid)`, `is_conversation_creator(uuid,uuid)`, `is_conversation_participant(uuid,uuid)`, `is_space_member(uuid,uuid)`, `lookup_contact_phone(text)`, `lookup_contact_phones(text[])`, `phone_hmac(text)`, `provider_heartbeat()`, `register_relay_provider(integer,numeric)`, `relay_message(uuid,text,text,integer,integer,integer,integer,text)`, `set_my_phone(text)`, `update_comment_count()`, `update_follow_counts()`, `update_friends_count()`, `update_poll_votes_count()`, `update_reaction_count()`, `update_share_count()`
+
+## Grants to anon on hosted
+- SELECT (25); not allowed locally after 064: `blocks`, `bookmarks`, `chat_conversations`, `chat_group_settings`, `chat_messages`, `chat_participants`, `follows`, `friendships`, `hidden_items`, `notifications`, `poll_votes`, `reactions`, `reports`, `shares`, `statuses`
+- INSERT/UPDATE/DELETE (25): `blocks`, `bookmarks`, `chat_conversations`, `chat_group_settings`, `chat_group_type_limits`, `chat_messages`, `chat_participants`, `comments`, `follows`, `friends`, `friendships`, `hidden_items`, `live_sessions`, `notifications`, `poll_options`, `poll_votes`, `posts`, `profiles`, `reactions`, `reports`, `shares`, `space_members`, `space_posts`, `spaces`, `statuses` (RLS still applies; this lists table-level privileges only)
+
+## Triggers
+- Missing on hosted (23): `public.blocks.trg_blocks_cleanup_relationships` ← 055_block_and_friendship_integrity.sql, `public.chat_group_settings.chat_group_settings_governance_write` ← 044_group_governance_guard.sql, `public.chat_messages.trg_chat_messages_guard_blocks` ← 055_block_and_friendship_integrity.sql, `public.chat_participants.chat_participants_strict_role` ← 044_group_governance_guard.sql, `public.chat_participants.trg_chat_participants_guard_blocks` ← 055_block_and_friendship_integrity.sql, `public.comments.comments_private_interact` ← 054_private_channel_interaction_remediation.sql (+1 earlier), `public.comments.comments_private_mention_notice` ← 054_private_channel_interaction_remediation.sql, `public.follows.trg_follows_guard` ← 067_private_accounts.sql, `public.friendships.trg_friendships_guard_transition` ← 055_block_and_friendship_integrity.sql, `public.notifications.notifications_private_redact` ← 054_private_channel_interaction_remediation.sql (+1 earlier), `public.posts.posts_private_channel_delete_guard` ← 050_private_channel_publish_closure.sql, `public.posts.posts_private_channel_update_guard` ← 049_private_channel_publish_remediation.sql, `public.posts.posts_private_repost_guard` ← 053_private_channel_interactions.sql, `public.reactions.reactions_private_interact` ← 054_private_channel_interaction_remediation.sql (+1 earlier), `public.reports.reports_private_interact` ← 054_private_channel_interaction_remediation.sql (+1 earlier), `public.shares.shares_private_interact` ← 054_private_channel_interaction_remediation.sql (+1 earlier), `public.space_members.space_members_private_guard` ← 047_private_channel_membership.sql, `public.space_posts.space_posts_private_delete_guard` ← 050_private_channel_publish_closure.sql, `public.space_posts.space_posts_private_guard` ← 045_private_channel.sql, `public.space_posts.space_posts_private_link_guard` ← 051_private_channel_publish_atomicity.sql, `public.space_posts.space_posts_private_update_guard` ← 049_private_channel_publish_remediation.sql, `public.spaces.spaces_private_config_guard` ← 045_private_channel.sql, `public.spaces.spaces_public_config_guard` ← 038_public_channel.sql
+
+## Storage buckets and realtime
+- Hosted buckets: `group-media`, `pasihai-post-media`, `pasihai-status-media`, `profile-media` (public)
+- Hosted tables in supabase_realtime publication: none
+- Supabase CLI migration history table present on hosted: no
+
+## Prerequisites of 055–068 on hosted
+- 057: **blocked** — hosted lacks `function:private_channel_comment_visible(uuid)` (created by 045–054)
+- 058: **blocked** — hosted lacks `column:space_members.expires_at` (created by 045–054)
+- 063: **blocked** — hosted lacks `function:space_member_can_manage(uuid)`, `function:private_channel_guard_member()`, `column:spaces.private_config` (created by 045–054)
+- 064: applies, but skips the missing predicates `function:private_channel_comment_visible(uuid)`, `function:private_channel_comment_row_visible(uuid)` (created by 045–054)
+- 066: prerequisites present
+- 067: **blocked** — needs 055 first (`function:is_blocked_pair(uuid,uuid)`)

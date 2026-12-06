@@ -316,6 +316,8 @@ let snapUpBefore
   await dbUp.query(`INSERT INTO public.chat_participants (conversation_id, user_id, role) VALUES ($1,$2,'member'),($1,$3,'member')`, [legacyGId, U1, U2])
   await dbUp.query(`INSERT INTO public.chat_messages (conversation_id, sender_id, text) VALUES ($1,$2,'Ujumbe wa kabla ya 034')`, [legacyGId, U1])
   await applyAll(dbUp, ['034_group_roles_permissions.sql', '035_message_update_guard.sql', '036_message_guard_sentinel.sql'])
+  // 2026-11-28: migrations za baada ya 036 (037–064) zinaendeshwa pia ili fresh == upgrade ilinganishe historia yote.
+  await applyAll(dbUp, numbered.filter((f) => f > '036_'))
   const counts = (await dbUp.query(`SELECT
     (SELECT count(*)::int FROM public.chat_conversations) c,
     (SELECT count(*)::int FROM public.chat_participants) p,
@@ -380,6 +382,8 @@ let snapUpBefore
 /* ── §D2 036 ikirejeshwa (idempotent) ───────────────────────── */
 {
   await dbUp.query(fs.readFileSync(patchedPath('036_message_guard_sentinel.sql'), 'utf8'))
+  // 2026-11-28: functions za guard zimeimarishwa tena na 058 (search_path) — kurejesha = kuendesha mnyororo wote baada ya 036.
+  await applyAll(dbUp, numbered.filter((f) => f > '036_'))
   const re = (await dbUp.query(`SELECT position('undelete' in pg_get_functiondef('public.chat_group_guard_message_update()'::regprocedure))>0 AS h`)).rows[0].h
   check('§D2 036 ikirejeshwa: function inakuwa imeimarishwa tena (idempotent)', re === true)
 
@@ -389,6 +393,7 @@ let snapUpBefore
     snapUpRestored.guard_md5 === snapUpBefore.guard_md5 && snapUpRestored.sentinel_md5 === snapUpBefore.sentinel_md5)
   await attackEvidence(dbUp, '6d000004', 'H4')
   await dbUp.query(fs.readFileSync(patchedPath('036_message_guard_sentinel.sql'), 'utf8'))
+  await applyAll(dbUp, numbered.filter((f) => f > '036_'))  // mnyororo wote mara ya pili
   const snapTwice = await defsSnapshot(dbUp)
   check('§H4 kuendesha 036 mara ya pili: definitions hazibadiliki (idempotent kabisa)',
     snapTwice.guard_md5 === snapUpRestored.guard_md5 && snapTwice.sentinel_md5 === snapUpRestored.sentinel_md5)
@@ -403,7 +408,8 @@ await dbUp.end()
   try {
     out = execFileSync('node', ['supabase/verify/run-migrations.mjs', path.join(tmp, 'verifyrepo'), 'pasihai_m21_fresh'], { encoding: 'utf8' })
   } catch (e) { out = String(e.stdout || '') }
-  check('§F rerun ya runner: FULL ndiyo fail pekee (snapshot, do-not-replay)', /FAIL\s+PASIHAI_FULL_MIGRATION\.sql/.test(out) && /migrations applied: 38\/39/.test(out), (out.match(/migrations applied: \d+\/\d+/) || [''])[0])
+  // 2026-11-28: runner inaruka PASIHAI_FULL_MIGRATION.sql (si migration yenye namba) — haiendeshwi tena.
+  check('§F rerun ya runner: migrations zote zenye namba zinapita; FULL inarukwa', !/FAIL\s+/.test(out) && new RegExp(`migrations applied: ${numbered.length}/${numbered.length}`).test(out) && /skip\s+PASIHAI_FULL_MIGRATION\.sql/.test(out), (out.match(/migrations applied: \d+\/\d+/) || [''])[0])
   const db = conn('pasihai_m21_fresh'); await db.connect()
   const hardened = (await db.query(`SELECT position('undelete' in pg_get_functiondef('public.chat_group_guard_message_update()'::regprocedure))>0 AS h`)).rows[0].h
   const sentinel = (await db.query(`SELECT count(*)::int n FROM pg_trigger WHERE tgname='trg_chat_messages_immutable_guard' AND NOT tgisinternal`)).rows[0].n

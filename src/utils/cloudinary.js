@@ -37,18 +37,23 @@ export const CLOUDINARY_ALLOWED_MIME = {
 export function readCloudinaryConfig(source = {}) {
   const cloudName = String(source.VITE_CLOUDINARY_CLOUD_NAME ?? '').trim()
   const uploadPreset = String(source.VITE_CLOUDINARY_UPLOAD_PRESET ?? '').trim()
+  const signing = String(source.VITE_CLOUDINARY_SIGNING ?? '').trim().toLowerCase()
   const hasName = Boolean(cloudName)
   const hasPreset = Boolean(uploadPreset)
-  const mode = hasName && hasPreset ? 'on' : hasName || hasPreset ? 'broken' : 'off'
+  // 'signed': saini inatolewa na Edge Function `cloudinary-sign` (API secret iko server tu).
+  const signed = hasName && signing === 'edge'
+  const mode = signed ? 'signed' : hasName && hasPreset ? 'on' : hasName || hasPreset ? 'broken' : 'off'
   const nameValid = !hasName || /^[a-z0-9_-]+$/i.test(cloudName)
   return {
-    mode: mode === 'on' && !nameValid ? 'broken' : mode,
+    mode: (mode === 'on' || mode === 'signed') && !nameValid ? 'broken' : mode,
+    // Unsigned preset ni ya umma: yeyote anaweza kupakia kwenye account. Tunaiweka wazi.
+    insecure: mode === 'on',
     cloudName,
-    uploadPreset,
+    uploadPreset: signed ? '' : uploadPreset,
     folder: CLOUDINARY_FOLDER,
     problem: mode === 'broken'
       ? 'Cloudinary imesanidiwa nusu: weka VITE_CLOUDINARY_CLOUD_NAME NA VITE_CLOUDINARY_UPLOAD_PRESET zote mbili.'
-      : mode === 'on' && !nameValid
+      : (mode === 'on' || mode === 'signed') && !nameValid
         ? 'VITE_CLOUDINARY_CLOUD_NAME ina herufi batili.'
         : null,
   }
@@ -82,6 +87,16 @@ function safeCloudinaryMessage(message) {
 
 let inFlight = null
 
+/** Saini kutoka Edge Function `cloudinary-sign` (mtumiaji lazima awe ameingia). */
+async function defaultGetSignature({ purpose, resourceType }) {
+  const { supabase } = await import('../lib/supabaseClient.js')
+  const { data, error } = await supabase.functions.invoke('cloudinary-sign', { body: { purpose, resourceType } })
+  if (error || !data?.signature) {
+    throw new NetworkError('Haikuwezekana kupata ruhusa ya kupakia media. Jaribu tena.')
+  }
+  return data
+}
+
 /**
  * Pakia picha au video Cloudinary kwa unsigned preset.
  * @returns {Promise<{url, publicId, resourceType, format, bytes, width, height, duration}>}
@@ -92,9 +107,11 @@ export async function uploadMediaToCloudinary(file, {
   fetchImpl = globalThis.fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxBytes,
+  purpose = 'post',
+  getSignature = defaultGetSignature,
 } = {}) {
   if (config.mode === 'broken') throw new ValidationError(config.problem)
-  if (config.mode !== 'on') {
+  if (config.mode !== 'on' && config.mode !== 'signed') {
     throw new ValidationError('Cloudinary haijasanidiwa (VITE_CLOUDINARY_CLOUD_NAME na VITE_CLOUDINARY_UPLOAD_PRESET).')
   }
   if (mediaType !== 'image' && mediaType !== 'video') {
@@ -116,8 +133,28 @@ export async function uploadMediaToCloudinary(file, {
 
   const body = new FormData()
   body.append('file', file)
-  body.append('upload_preset', config.uploadPreset)
-  body.append('folder', config.folder)
+  let expectedFolder = config.folder
+  if (config.mode === 'signed') {
+    let sig
+    try {
+      sig = await getSignature({ purpose, resourceType: mediaType })
+    } catch (err) {
+      throw err instanceof NetworkError ? err : new NetworkError('Haikuwezekana kupata ruhusa ya kupakia media. Jaribu tena.')
+    }
+    if (!sig || sig.cloudName !== config.cloudName || typeof sig.folder !== 'string'
+      || !sig.folder.startsWith(`${config.folder}/`) || !sig.signature || !sig.apiKey || !sig.timestamp) {
+      throw new NetworkError('Saini ya upload si sahihi. Upload haijatumwa.')
+    }
+    body.append('api_key', sig.apiKey)
+    body.append('timestamp', String(sig.timestamp))
+    body.append('signature', sig.signature)
+    body.append('folder', sig.folder)
+    if (sig.allowedFormats) body.append('allowed_formats', sig.allowedFormats)
+    expectedFolder = sig.folder
+  } else {
+    body.append('upload_preset', config.uploadPreset)
+    body.append('folder', config.folder)
+  }
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -158,7 +195,7 @@ export async function uploadMediaToCloudinary(file, {
     if (!isOwnCloudinaryUrl(url, config.cloudName)) {
       throw new NetworkError('Cloudinary ilirudisha URL isiyotarajiwa. Upload haijakubaliwa.')
     }
-    if (typeof json.public_id !== 'string' || !json.public_id.startsWith(`${config.folder}/`)) {
+    if (typeof json.public_id !== 'string' || !json.public_id.startsWith(`${expectedFolder}/`)) {
       throw new NetworkError('Cloudinary ilirudisha public_id nje ya folder ya PASIHAI.')
     }
     if (json.resource_type !== mediaType) {

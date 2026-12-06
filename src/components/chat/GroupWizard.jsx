@@ -1,159 +1,120 @@
 // ══════════════════════════════════════════════════════════════
-// PASIHAI — CHATHAI GROUPS: WIZARD YA UUNDAJI WA KIKUNDI (M1)
+// PASIHAI — UNIVERSAL GROUP CREATION: WIZARD YA KIKUNDI (hatua 1–10)
 //
-// Master spec §5: taarifa zinapangwa kwa hatua zinazoeleweka —
-// Msingi → Utambulisho → Sheria → Kujiunga → Wanachama → Muhtasari.
-// Hatua za hiari zinaweza kurukwa; hakuna kulazimisha taarifa za hiari.
-// Owner = muundaji (backend inamlinda kwa role='owner').
+// ENGINE MOJA kwa vikundi vyote (standalone + vya Jumuiya): hatua
+//   1 Group Identity · 2 Purpose & Category · 3 Privacy & Access
+//   4 Membership · 5 Roles & Permissions · 6 Chat Settings
+//   7 Safety & Moderation · 8 Notifications · 9 Review & Create
+//   10 Success → Group Home
 //
-// Njia MOJA ya data: chatService.validateGroupDraft + chatService.createGroup
-// (mock na live repositories wanashiriki model ileile ya settings).
-// UI haidai mafanikio kabla ya mafanikio halisi (§56).
+// Body za hatua ziko kwenye GroupWizardStages.jsx. Data yote inahifadhiwa
+// kwenye draft HII (sessionStorage = Save Progress/Exit), kisha
+// chatService.createGroup → groupSettingsShape (model mmoja) →
+// chat_group_settings (safu 033 + discoverability/stage_config [043]).
+// Hakuna Group record kabla ya Stage 9 · double-submit inazuiwa ·
+// Owner = muundaji (backend role='owner').
 // ══════════════════════════════════════════════════════════════
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import useAsyncData from '../../hooks/useAsyncData.js'
 import { chatService } from '../../services/chatService.js'
+import { spacesService } from '../../services/spacesService.js'
 import {
-  GROUP_ANNOUNCEMENT_SENDERS,
-  GROUP_ANNOUNCEMENT_SENDERS_LABELS,
   GROUP_COVER_MAX_BYTES,
-  GROUP_DESCRIPTION_MAX,
   GROUP_DP_MAX_BYTES,
   GROUP_IMAGE_TYPES,
-  GROUP_JOIN_LABELS,
-  GROUP_JOIN_METHODS,
-  GROUP_LANGUAGE_LABELS,
-  GROUP_LANGUAGES,
-  GROUP_LOCATION_VISIBILITY,
-  GROUP_LOCATION_VISIBILITY_LABELS,
   GROUP_NAME_MAX,
-  GROUP_PRIVACY_LABELS,
-  GROUP_RULES_MAX,
-  GROUP_SLOW_MODE,
-  GROUP_SLOW_MODE_LABELS,
-  GROUP_TEXT_MAX,
-  GROUP_TYPE_LABELS,
-  GROUP_TYPES,
-  GROUP_WHO_CAN_ADD,
-  GROUP_WHO_CAN_ADD_LABELS,
-  GROUP_WHO_CAN_REACT,
-  GROUP_WHO_CAN_REACT_LABELS,
-  GROUP_WHO_CAN_REPLY,
-  GROUP_WHO_CAN_REPLY_LABELS,
   groupMemberLimit,
 } from '../../config/groupLimits.js'
-import { ChatAvatar } from './ChatBits.jsx'
-import { GROUP_TONES, PersonRow } from './ChatPanels.jsx'
-import { Chip } from '../ui.jsx'
 import {
-  IconSearchSmall,
-  IconInfo,
-  IconClose,
-  IconPhoto,
-} from '../icons.jsx'
+  GROUP_CREATION_STAGES,
+  defaultStageConfig,
+  validateCrossStage,
+} from '../../config/groupCreationStages.js'
+import { ChatAvatar } from './ChatBits.jsx'
+import {
+  stageIdentity,
+  stagePurpose,
+  stagePrivacy,
+  stageMembership,
+  stageRoles,
+  stageChat,
+  stageSafety,
+  stageNotifications,
+  stageReview,
+} from './GroupWizardStages.jsx'
+import { IconCheck, IconLock, IconGlobe, IconInfo } from '../icons.jsx'
 
-const STEPS = [
-  { id: 'msingi', title: 'Msingi' },
-  { id: 'wanachama', title: 'Wanachama' },
-  { id: 'mipangilio', title: 'Mipangilio', optional: true },
-  { id: 'muhtasari', title: 'Muhtasari' },
-]
+const DRAFT_KEY = 'pasihai_group_creation_draft'
 
-const TEXT_LIMITS = {
-  description: GROUP_DESCRIPTION_MAX,
-  purpose: GROUP_TEXT_MAX,
-  goals: GROUP_TEXT_MAX,
-  procedures: GROUP_TEXT_MAX,
-  rules: GROUP_RULES_MAX,
-  warnings: GROUP_TEXT_MAX,
-  consequences: GROUP_TEXT_MAX,
-}
-
-function Field({ id, label, hint, error, required, children }) {
-  return (
-    <label className={`psh-gw-field ${error ? 'is-err' : ''}`} htmlFor={id}>
-      <span className="psh-gw-field__label">
-        {label}
-        {required ? <span className="psh-gw-field__req"> *</span> : <span className="psh-gw-field__opt"> (hiari)</span>}
-      </span>
-      {hint ? <span className="psh-gw-field__hint">{hint}</span> : null}
-      {children}
-      {error ? (
-        <span className="psh-gw-field__err" role="alert">
-          {error}
-        </span>
-      ) : null}
-    </label>
-  )
-}
-
-function OptionRow({ label, hint, options, value, onChange, name }) {
-  return (
-    <div className="psh-gw-field" role="radiogroup" aria-label={label}>
-      <span className="psh-gw-field__label">{label}</span>
-      {hint ? <span className="psh-gw-field__hint">{hint}</span> : null}
-      <div className="psh-gw-opts">
-        {options.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            role="radio"
-            aria-checked={value === o.id}
-            className={`psh-gw-opt ${value === o.id ? 'is-on' : ''}`}
-            onClick={() => onChange(o.id)}
-            data-name={name}
-          >
-            <span className="psh-gw-opt__label">{o.label}</span>
-            {o.hint ? <span className="psh-gw-opt__hint">{o.hint}</span> : null}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-export default function GroupWizard({ view: viewProp = null, onCreate, onToast }) {
-  /* Chanzo kimoja cha orodha ya watu: chatService.getNewChat (kama New Chat).
-     Prop inawezekana kwa tests; la sivyo tunasoma wenyewe. */
-  const fetched = useAsyncData(() => chatService.getNewChat(), [])
-  const view = viewProp || fetched
-  const [step, setStep] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState({})
-
-  const [draft, setDraft] = useState({
+function initialDraft(initialParent) {
+  return {
     name: '',
     tone: 'green',
     type: 'normal',
+    /* Faragha: default salama iliyoidhinishwa (private) — HAIITHIRIWI
+       na parent (Stage 3 spec: independent privacy). */
     privacy: 'private',
+    discoverability: 'hidden', // spec §8 safe default
+    joinRule: 'approval',
+    joinMethod: 'request',
     description: '',
     purpose: '',
     goals: '',
-    language: 'sw',
+    language: 'en',
     foundingLocation: '',
     locationVisibility: 'hidden',
     rules: '',
     procedures: '',
     warnings: '',
     consequences: '',
-    joinMethod: 'request',
+    parentContext: initialParent || null,
     whoCanAdd: 'owner_admins',
     whoCanReply: 'all',
     whoCanReact: 'all',
     announcementSenders: 'owner_admins',
     slowModeSeconds: 0,
-  })
+    memberLimit: undefined,
+    stageConfig: defaultStageConfig(),
+  }
+}
+
+export default function GroupWizard({
+  view: viewProp = null,
+  initialParent = null, // { type:'community', label, spaceId, visibility } — kutoka Jumuiya
+  onCreate,
+  onOpenGroup,
+  onClose,
+  onToast,
+}) {
+  const fetched = useAsyncData(() => chatService.getNewChat(), [])
+  const spacesView = useAsyncData(() => spacesService.listSpaces(), [])
+  const view = viewProp || fetched
+  const [step, setStep] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [created, setCreated] = useState(null)
+  const [draft, setDraft] = useState(() => initialDraft(initialParent))
   const [picked, setPicked] = useState([])
   const [dp, setDp] = useState(null) // { file, url }
   const [cover, setCover] = useState(null) // { file, url }
   const [q, setQ] = useState('')
+  const [restored, setRestored] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const restoredRef = useRef(false)
+  const requestId = useRef(
+    (typeof crypto !== 'undefined' && crypto.randomUUID?.()) || `gw-${Date.now()}`,
+  )
 
   const limit = groupMemberLimit(draft.type)
-  const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
-  const stepDef = STEPS[step]
+  const set = (patch) => {
+    setDirty(true)
+    setDraft((d) => ({ ...d, ...patch }))
+  }
+  const clearErr = (key) => setFieldErrors((f) => ({ ...f, [key]: undefined }))
+  const stepDef = GROUP_CREATION_STAGES[step] || GROUP_CREATION_STAGES[0]
 
   /* Object URLs za preview — zinafutwa tunapoondoka (hakuna kuvuja memory). */
   useEffect(() => {
@@ -164,10 +125,68 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /* ── Save Progress / Exit: rasimu kwenye sessionStorage ──────
+     Hakuna discard kimya: kila mabadiliko huhifadhiwa; ondoka
+     kidurufu kurudi pale ulipoishia. Imefutwa mara tu Group
+     imefanikiwa kuundwa. */
+  useEffect(() => {
+    if (restoredRef.current) return
+    restoredRef.current = true
+    try {
+      const raw = sessionStorage.getItem(DRAFT_KEY)
+      if (!raw) return
+      const saved = JSON.parse(raw)
+      if (!saved || !saved.draft) return
+      setDraft((d) => ({
+        ...d,
+        ...saved.draft,
+        stageConfig: saved.draft.stageConfig || d.stageConfig,
+        parentContext: saved.draft.parentContext ?? d.parentContext,
+      }))
+      if (Array.isArray(saved.picked)) setPicked(saved.picked)
+      setRestored(true)
+    } catch {
+      /* rasimu isiyo sahihi — anza safi (si hitilafu) */
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!dirty) return
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, picked }))
+    } catch {
+      /* kikopo kimejaa — Save Progress bado hufanya kazi wakati huu */
+    }
+  }, [dirty, draft, picked])
+
+  const saveProgress = () => {
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, picked }))
+      onToast?.('Rasimu imehifadhiwa — unaweza kuendelea baadaye')
+    } catch {
+      onToast?.('Rasimu haiwezi kuhifadhiwa sasa (kikopo kimejaza)')
+    }
+  }
+
+  const startOver = () => {
+    try {
+      sessionStorage.removeItem(DRAFT_KEY)
+    } catch {}
+    setDraft(initialDraft(initialParent))
+    setPicked([])
+    setRestored(false)
+    setDirty(false)
+    setFieldErrors({})
+    setError('')
+    setStep(0)
+    requestId.current = (typeof crypto !== 'undefined' && crypto.randomUUID?.()) || `gw-${Date.now()}`
+  }
+
   const toggle = (id) => {
+    setDirty(true)
     setPicked((p) => {
       if (p.includes(id)) return p.filter((x) => x !== id)
-      if (p.length + 1 >= limit) return p // kikomo kimefika — hakuna kuchagua zaidi
+      if (p.length + 1 >= limit) return p
       return [...p, id]
     })
   }
@@ -182,10 +201,14 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
       return
     }
     if (file.size > max) {
-      setFieldErrors((f) => ({ ...f, [kind]: `Picha ni kubwa mno — kikomo ni ${Math.round(max / 1048576)}MB.` }))
+      setFieldErrors((f) => ({
+        ...f,
+        [kind]: `Picha ni kubwa mno — kikomo ni ${Math.round(max / 1048576)}MB.`,
+      }))
       return
     }
     const url = URL.createObjectURL(file)
+    setDirty(true)
     if (kind === 'dp') {
       if (dp?.url) URL.revokeObjectURL(dp.url)
       setDp({ file, url })
@@ -197,6 +220,7 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
   }
 
   const clearImage = (kind) => {
+    setDirty(true)
     if (kind === 'dp') {
       if (dp?.url) URL.revokeObjectURL(dp.url)
       setDp(null)
@@ -206,16 +230,31 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
     }
   }
 
+  /* ── Validation kwa hatua (spec §5: optional haziuzuwi) ────── */
   const stepErrors = (id) => {
     const errors = {}
-    if (id === 'msingi') {
+    if (id === 'identity') {
       const name = draft.name.trim()
       if (!name) errors.name = 'Jina la kikundi linahitajika.'
       else if (name.length > GROUP_NAME_MAX) errors.name = `Jina lisiwe zaidi ya herufi ${GROUP_NAME_MAX}.`
     }
-    if (id === 'wanachama') {
+    if (id === 'membership' || id === 'roles' || id === 'safety' || id === 'privacy') {
+      Object.assign(errors, validateCrossStage(draft))
+      /* maudhui ya hatua husika na hatua hiyo pekee */
+      if (id !== 'privacy') delete errors.privacy
+      if (id !== 'privacy') delete errors.discoverability
+      if (id !== 'privacy') delete errors.joinRule
+      if (id !== 'roles') delete errors.roles
+      if (id !== 'safety') delete errors.customRules
+      if (id !== 'membership') delete errors.joinQuestions
+    }
+    if (id === 'review') {
       if (picked.length === 0) errors.members = 'Chagua angalau contact mmoja.'
-      else if (picked.length + 1 > limit) errors.members = `Kikomo cha wanachama kwa aina hii ni ${limit} (wewe unahesabiwa).`
+      else if (picked.length + 1 > limit)
+        errors.members = `Kikomo cha wanachama kwa aina hii ni ${limit} (wewe unahesabiwa).`
+      Object.assign(errors, validateCrossStage(draft))
+      const { ok, errors: gErr } = chatService.validateGroupDraft({ ...draft, members: picked })
+      if (!ok) Object.assign(errors, gErr)
     }
     return errors
   }
@@ -228,35 +267,41 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
     }
     setFieldErrors({})
     setError('')
-    setStep((s) => Math.min(s + 1, STEPS.length - 1))
+    setStep((s) => Math.min(s + 1, GROUP_CREATION_STAGES.length - 1))
   }
 
   const goBack = () => {
     setError('')
+    setFieldErrors({})
     setStep((s) => Math.max(0, s - 1))
   }
 
   const submit = async () => {
-    if (busy) return // kuzuia double submission kwa kubonyeza mara mbili
-    /* Ukaguzi wa mwisho wa hatua zote za lazima — kabla ya kuunda. */
-    const all = { ...stepErrors('msingi'), ...stepErrors('wanachama') }
-    const { ok, errors } = chatService.validateGroupDraft({ ...draft, members: picked })
-    if (!ok) Object.assign(all, errors)
+    if (busy) return // kuzuia double submission
+    const all = { ...stepErrors('identity'), ...stepErrors('review') }
     if (Object.keys(all).length) {
       setFieldErrors(all)
-      setStep(all.members ? 1 : 0)
+      if (all.name) setStep(0)
+      else if (all.members || Object.keys(validateCrossStage(draft)).length)
+        setStep(GROUP_CREATION_STAGES.findIndex((s) => s.id === 'review'))
       return
     }
     setBusy(true)
     setError('')
     try {
-      await onCreate({
+      const result = await onCreate({
         ...draft,
         members: picked,
         files: { dp: dp?.file || null, cover: cover?.file || null },
+        creationRequestId: requestId.current,
       })
-      /* Mafanikio: mzazi (Chat.jsx) anafunga sheet na kufungua kikundi.
-         Hapa HATUBADILISHI hali — hakuna toast ya uongo. */
+      /* Mafanikio: hatua 10 — rasimu IMEFUTWA (haipatiwi kutumika tena). */
+      try {
+        sessionStorage.removeItem(DRAFT_KEY)
+      } catch {}
+      setCreated(result || null)
+      setStep(GROUP_CREATION_STAGES.length - 1)
+      setBusy(false)
     } catch (err) {
       setError(
         err?.errors ? Object.values(err.errors)[0] : err?.message || 'Kikundi hakikuweza kuundwa. Jaribu tena.',
@@ -278,21 +323,144 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
   const all = [...view.savedFriends, ...view.pasihaiFriends, ...view.accounts]
   const list = q ? all.filter((c) => c.name.toLowerCase().includes(q.toLowerCase())) : all
   const atLimit = picked.length + 1 >= limit
+  const nameOk = draft.name.trim().length > 0 && draft.name.trim().length <= GROUP_NAME_MAX
+  const stepKey = stepDef.id
+
+  /* ── Hatua 10: Success → Group Home (spec §1–4, §12) ───────── */
+  if (stepKey === 'success') {
+    const createdId = created?.id || null
+    return (
+      <div className="psh-swz" data-stage="group-success" data-step="10">
+        <div className="psh-swz__success">
+          <div className="psh-swz__confetti" aria-hidden="true">
+            {[
+              ['8%', '12%', 'gold'],
+              ['22%', '4%', 'tomato'],
+              ['38%', '14%', 'royalblue'],
+              ['58%', '6%', 'mediumseagreen'],
+              ['74%', '13%', 'darkorange'],
+              ['90%', '7%', 'crimson'],
+              ['14%', '26%', 'royalblue'],
+              ['84%', '24%', 'gold'],
+              ['48%', '2%', 'crimson'],
+              ['66%', '22%', 'mediumseagreen'],
+            ].map(([left, top, color], i) => (
+              <span key={i} className="psh-swz__bit" style={{ left, top, background: color }} />
+            ))}
+          </div>
+          <span className="psh-swz__successIc" aria-hidden="true">
+            <IconCheck size={44} strokeWidth={2.6} />
+          </span>
+          <h3 className="psh-swz__successTitle">Group Created Successfully!</h3>
+          <p className="psh-swz__successSub">Your Group is ready.</p>
+          <p className="psh-swz__successSub">
+            Hongera! Group yako imeundwa kwa mafanikio. Sasa unaweza kuisimamia, kuandaa
+            shughuli zake na kuwaalika wanachama.
+          </p>
+          <div className="psh-swz__successCard">
+            <ChatAvatar
+              tone={draft.tone}
+              name={(draft.name || 'G').slice(0, 2).toUpperCase()}
+              size={54}
+              src={dp?.url || null}
+            />
+            <span className="psh-swz__successMeta">
+              <span className="psh-swz__successName">{draft.name}</span>
+              <span className="psh-swz__successHandle">Wewe ni Owner wa kikundi hiki</span>
+              <span className="psh-swz__badge" data-vis={draft.privacy === 'private' ? 'private' : 'public'}>
+                {draft.privacy === 'private' ? <IconLock size={12} /> : <IconGlobe size={12} />}
+                {draft.privacy === 'private' ? 'Private' : 'Public'}
+              </span>
+            </span>
+          </div>
+          <div className="psh-swz__successActions">
+            <button
+              type="button"
+              className="psh-btn psh-btn--primary psh-swz__successBtn"
+              aria-label="Open Group Home"
+              onClick={() => {
+                if (createdId) onOpenGroup?.(created)
+                else onClose?.()
+              }}
+            >
+              Open Group Home
+            </button>
+            <button
+              type="button"
+              className="psh-btn psh-swz__successBtn"
+              onClick={() => onClose?.()}
+            >
+              Explore Groups
+            </button>
+          </div>
+          <p className="psh-swz__hint" style={{ textAlign: 'center' }}>
+            Group Chat inapatikana ndani ya Group Home ikiwa imewashwa.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const ctx = {
+    draft,
+    set,
+    fieldErrors,
+    setFieldErrors,
+    clearErr,
+    dp,
+    cover,
+    pickImage,
+    clearImage,
+    onToast,
+    spacesView,
+    picked,
+    toggle,
+    q,
+    setQ,
+    list,
+    all,
+    limit,
+    atLimit,
+    onEdit: (i) => {
+      setFieldErrors({})
+      setError('')
+      setStep(i)
+    },
+    busy,
+    onSubmit: submit,
+    nameOk,
+    restored,
+  }
 
   return (
-    <div className="psh-gw">
-      <ol className="psh-gw-steps" aria-label="Hatua za uundaji wa kikundi">
-        {STEPS.map((s, i) => (
-          <li
-            key={s.id}
-            className={`psh-gw-steppill ${i === step ? 'is-on' : ''} ${i < step ? 'is-done' : ''}`}
-            aria-current={i === step ? 'step' : undefined}
-          >
-            <span className="psh-gw-steppill__n">{i + 1}</span>
-            <span className="psh-gw-steppill__t">{s.title}</span>
-          </li>
-        ))}
+    <div className="psh-swz" data-stage="group-wizard" data-step={step + 1}>
+      {/* ── Dots 1–10 ────────────────────────────────────────── */}
+      <ol className="psh-swz__dots" aria-label={`Stage ${step + 1} of 10`}>
+        {GROUP_CREATION_STAGES.map((s, i) => {
+          const n = i + 1
+          const state = n === step + 1 ? 'is-active' : n < step + 1 ? 'is-done' : ''
+          return (
+            <li
+              key={s.id}
+              className={`psh-swz__dot ${state}`}
+              aria-current={n === step + 1 ? 'step' : undefined}
+              title={s.title}
+            >
+              {n < step + 1 ? <IconCheck size={12} strokeWidth={2.6} /> : n}
+            </li>
+          )
+        })}
       </ol>
+
+      {restored && step === 0 ? (
+        <div className="psh-gw-banner" role="status">
+          <IconInfo size={14} aria-hidden="true" /> Rasimu iliyohifadhiwa imepigwa — data yako
+          ipo.{' '}
+          <button type="button" className="psh-swz__editBtn" onClick={startOver}>
+            Anza upya
+          </button>
+        </div>
+      ) : null}
 
       {error ? (
         <p className="psh-gw-banner psh-gw-banner--err" role="alert">
@@ -300,444 +468,55 @@ export default function GroupWizard({ view: viewProp = null, onCreate, onToast }
         </p>
       ) : null}
 
-      {/* ── 1. Msingi ─────────────────────────────────────── */}
-      {stepDef.id === 'msingi' ? (
-        <>
-          <div className="psh-gw-media">
-            <ChatAvatar
-              tone={draft.tone}
-              name={(draft.name || 'Kikundi').slice(0, 2).toUpperCase()}
-              size="md"
-              src={dp?.url || null}
-            />
-            <div className="psh-gw-media__actions">
-              <label className="psh-btn psh-gw-upload">
-                <input
-                  type="file"
-                  accept={GROUP_IMAGE_TYPES.join(',')}
-                  className="u-sr"
-                  onChange={pickImage('dp')}
-                  aria-label="Pakia DP ya kikundi"
-                />
-                <IconPhoto size={15} /> {dp ? 'Badilisha DP' : 'Pakia DP'}
-              </label>
-              {dp ? (
-                <button type="button" className="psh-btn" onClick={() => clearImage('dp')} aria-label="Ondoa DP ya kikundi">
-                  <IconClose size={14} /> Ondoa
-                </button>
-              ) : null}
-            </div>
-          </div>
-          {fieldErrors.dp ? (
-            <span className="psh-gw-field__err" role="alert">
-              {fieldErrors.dp}
-            </span>
-          ) : null}
+      {/* ── Stage bodies (engine moja) ────────────────────────── */}
+      {stepKey === 'identity' ? stageIdentity(ctx) : null}
+      {stepKey === 'purpose' ? stagePurpose(ctx) : null}
+      {stepKey === 'privacy' ? stagePrivacy(ctx) : null}
+      {stepKey === 'membership' ? stageMembership(ctx) : null}
+      {stepKey === 'roles' ? stageRoles(ctx) : null}
+      {stepKey === 'chat' ? stageChat(ctx) : null}
+      {stepKey === 'safety' ? stageSafety(ctx) : null}
+      {stepKey === 'notifications' ? stageNotifications(ctx) : null}
+      {stepKey === 'review' ? stageReview(ctx) : null}
 
-          <Field id="gw-name" label="Jina la kikundi" error={fieldErrors.name} required>
-            <input
-              id="gw-name"
-              className="psh-gw-input"
-              value={draft.name}
-              onChange={(e) => {
-                set({ name: e.target.value })
-                if (fieldErrors.name) setFieldErrors((f) => ({ ...f, name: undefined }))
-              }}
-              maxLength={GROUP_NAME_MAX + 20}
-              placeholder="Mfano: Wakulima wa Mbeya"
-            />
-            <span className="psh-gw-count">
-              {draft.name.trim().length}/{GROUP_NAME_MAX}
-            </span>
-          </Field>
-
-          <Field id="gw-desc" label="Maelezo mafupi" error={fieldErrors.description}>
-            <input
-              id="gw-desc"
-              className="psh-gw-input"
-              value={draft.description}
-              onChange={(e) => set({ description: e.target.value })}
-              maxLength={GROUP_DESCRIPTION_MAX}
-              placeholder="Mfano: Ushirikiano wa pembejeo na masoko"
-            />
-          </Field>
-
-          <OptionRow
-            label="Aina ya kikundi"
-            value={draft.type}
-            onChange={(type) => set({ type })}
-            name="type"
-            options={GROUP_TYPES.map((t) => ({ id: t, label: GROUP_TYPE_LABELS[t] }))}
-          />
-
-          <OptionRow
-            label="Faragha"
-            value={draft.privacy}
-            onChange={(privacy) => set({ privacy })}
-            name="privacy"
-            options={['public', 'private'].map((p) => ({ id: p, label: GROUP_PRIVACY_LABELS[p] }))}
-          />
-
-          <div className="psh-gw-field">
-            <span className="psh-gw-field__label">Rangi ya kikundi (bila DP)</span>
-            <ul className="psh-chips">
-              {GROUP_TONES.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    className={`psh-chipbtn ${draft.tone === t.id ? 'is-on' : ''}`}
-                    aria-pressed={draft.tone === t.id}
-                    aria-label={`Mandhari ya kikundi: ${t.label}`}
-                    onClick={() => set({ tone: t.id })}
-                  >
-                    {t.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </>
-      ) : null}
-
-      {/* ── 3. Mipangilio (hiari) — utambulisho · sheria · kujiunga ── */}
-      {stepDef.id === 'mipangilio' ? (
-        <>
-          <span className="psh-gw-seh">Utambulisho</span>
-          <div className="psh-gw-media psh-gw-media--cover">
-            {cover?.url ? (
-              <img className="psh-gw-coverimg" src={cover.url} alt="Onyesho la cover ya kikundi" />
-            ) : (
-              <span className="psh-gw-coverph">Cover haijapakiwa</span>
-            )}
-            <div className="psh-gw-media__actions">
-              <label className="psh-btn psh-gw-upload">
-                <input
-                  type="file"
-                  accept={GROUP_IMAGE_TYPES.join(',')}
-                  className="u-sr"
-                  onChange={pickImage('cover')}
-                  aria-label="Pakia cover ya kikundi"
-                />
-                <IconPhoto size={15} /> {cover ? 'Badilisha cover' : 'Pakia cover'}
-              </label>
-              {cover ? (
-                <button type="button" className="psh-btn" onClick={() => clearImage('cover')} aria-label="Ondoa cover ya kikundi">
-                  <IconClose size={14} /> Ondoa
-                </button>
-              ) : null}
-            </div>
-          </div>
-          {fieldErrors.cover ? (
-            <span className="psh-gw-field__err" role="alert">
-              {fieldErrors.cover}
-            </span>
-          ) : null}
-
-          <Field id="gw-purpose" label="Madhumuni" error={fieldErrors.purpose}>
-            <textarea
-              id="gw-purpose"
-              className="psh-gw-input"
-              rows={3}
-              value={draft.purpose}
-              onChange={(e) => set({ purpose: e.target.value })}
-              maxLength={GROUP_TEXT_MAX}
-            />
-          </Field>
-
-          <Field id="gw-goals" label="Malengo" error={fieldErrors.goals}>
-            <textarea
-              id="gw-goals"
-              className="psh-gw-input"
-              rows={3}
-              value={draft.goals}
-              onChange={(e) => set({ goals: e.target.value })}
-              maxLength={GROUP_TEXT_MAX}
-            />
-          </Field>
-
-          <Field id="gw-lang" label="Lugha kuu">
-            <select
-              id="gw-lang"
-              className="psh-gw-input"
-              value={draft.language}
-              onChange={(e) => set({ language: e.target.value })}
-            >
-              {GROUP_LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {GROUP_LANGUAGE_LABELS[l]}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field id="gw-loc" label="Mahali ilipoundwa" error={fieldErrors.locationVisibility}>
-            <input
-              id="gw-loc"
-              className="psh-gw-input"
-              value={draft.foundingLocation}
-              onChange={(e) => set({ foundingLocation: e.target.value })}
-              maxLength={120}
-              placeholder="Mfano: Dar es Salaam"
-            />
-          </Field>
-
-          <OptionRow
-            label="Uonekano wa mahali"
-            value={draft.locationVisibility}
-            onChange={(locationVisibility) => set({ locationVisibility })}
-            name="locationVisibility"
-            options={GROUP_LOCATION_VISIBILITY.map((v) => ({ id: v, label: GROUP_LOCATION_VISIBILITY_LABELS[v] }))}
-          />
-        
-          <span className="psh-gw-seh">Sheria</span>
-          <Field id="gw-rules" label="Sheria na taratibu" error={fieldErrors.rules}>
-            <textarea
-              id="gw-rules"
-              className="psh-gw-input"
-              rows={4}
-              value={draft.rules}
-              onChange={(e) => set({ rules: e.target.value })}
-              maxLength={TEXT_LIMITS.rules}
-            />
-          </Field>
-          <Field id="gw-proc" label="Taratibu za kila siku" error={fieldErrors.procedures}>
-            <textarea
-              id="gw-proc"
-              className="psh-gw-input"
-              rows={3}
-              value={draft.procedures}
-              onChange={(e) => set({ procedures: e.target.value })}
-              maxLength={GROUP_TEXT_MAX}
-            />
-          </Field>
-          <Field id="gw-warn" label="Maonyo" error={fieldErrors.warnings}>
-            <textarea
-              id="gw-warn"
-              className="psh-gw-input"
-              rows={2}
-              value={draft.warnings}
-              onChange={(e) => set({ warnings: e.target.value })}
-              maxLength={GROUP_TEXT_MAX}
-            />
-          </Field>
-          <Field id="gw-cons" label="Matokeo ya ukiukaji" error={fieldErrors.consequences}>
-            <textarea
-              id="gw-cons"
-              className="psh-gw-input"
-              rows={2}
-              value={draft.consequences}
-              onChange={(e) => set({ consequences: e.target.value })}
-              maxLength={GROUP_TEXT_MAX}
-            />
-          </Field>
-        
-          <span className="psh-gw-seh">Kujiunga & ujumbe</span>
-          <OptionRow
-            label="Njia ya kujiunga"
-            value={draft.joinMethod}
-            onChange={(joinMethod) => set({ joinMethod })}
-            name="joinMethod"
-            options={GROUP_JOIN_METHODS.map((m) => ({ id: m, label: GROUP_JOIN_LABELS[m] }))}
-          />
-          <OptionRow
-            label="Nani anaweza kuongeza wanachama"
-            value={draft.whoCanAdd}
-            onChange={(whoCanAdd) => set({ whoCanAdd })}
-            name="whoCanAdd"
-            options={GROUP_WHO_CAN_ADD.map((v) => ({ id: v, label: GROUP_WHO_CAN_ADD_LABELS[v] }))}
-          />
-          <OptionRow
-            label="Nani anaweza kujibu"
-            value={draft.whoCanReply}
-            onChange={(whoCanReply) => set({ whoCanReply })}
-            name="whoCanReply"
-            options={GROUP_WHO_CAN_REPLY.map((v) => ({ id: v, label: GROUP_WHO_CAN_REPLY_LABELS[v] }))}
-          />
-          <OptionRow
-            label="Nani anaweza kutumia reactions"
-            value={draft.whoCanReact}
-            onChange={(whoCanReact) => set({ whoCanReact })}
-            name="whoCanReact"
-            options={GROUP_WHO_CAN_REACT.map((v) => ({ id: v, label: GROUP_WHO_CAN_REACT_LABELS[v] }))}
-          />
-          {draft.type === 'announcement' ? (
-            <OptionRow
-              label="Nani anatuma matangazo"
-              value={draft.announcementSenders}
-              onChange={(announcementSenders) => set({ announcementSenders })}
-              name="announcementSenders"
-              options={GROUP_ANNOUNCEMENT_SENDERS.map((v) => ({ id: v, label: GROUP_ANNOUNCEMENT_SENDERS_LABELS[v] }))}
-            />
-          ) : null}
-          <OptionRow
-            label="Slow mode"
-            value={draft.slowModeSeconds}
-            onChange={(v) => set({ slowModeSeconds: v })}
-            name="slowModeSeconds"
-            options={GROUP_SLOW_MODE.map((v) => ({ id: v, label: GROUP_SLOW_MODE_LABELS[v] }))}
-          />
-        
-        </>
-      ) : null}
-
-      {/* ── 5. Wanachama ─────────────────────────────────── */}
-      {stepDef.id === 'wanachama' ? (
-        <>
-          <div className="psh-panelstack__actions">
-            <Chip tone={atLimit ? 'gold' : 'soft'}>
-              Wanachama {picked.length + 1} / {limit}
-            </Chip>
-          </div>
-          {fieldErrors.members ? (
-            <span className="psh-gw-field__err" role="alert">
-              {fieldErrors.members}
-            </span>
-          ) : null}
-
-          <label className="psh-chat__search" style={{ cursor: 'text' }}>
-            <IconSearchSmall size={17} />
-            <input
-              className="psh-chat-lookup__input"
-              style={{ border: 0, background: 'transparent', minHeight: 0, padding: 0 }}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Tafuta wanachama…"
-              aria-label="Tafuta wanachama"
-            />
-          </label>
-
-          <ul>
-            {list.map((c) => {
-              const on = picked.includes(c.id)
-              const full = !on && atLimit
-              return (
-                <PersonRow
-                  key={c.id}
-                  name={c.name}
-                  meta={c.saved ? 'Saved Friend' : c.friend ? 'PASIHAI Friend' : 'Akaunti ya PASIHAI'}
-                  tone={c.tone}
-                  action={on ? '✓ Amechaguliwa' : full ? 'Kikomo kimefika' : 'Ongeza'}
-                  onSelect={() => toggle(c.id)}
-                  onAction={() => toggle(c.id)}
-                  selected={on}
-                />
-              )
-            })}
-          </ul>
-          {list.length === 0 ? (
-            <p className="psh-note">
-              <IconInfo size={16} /> Hakuna contact anayelingana na "{q}".
-            </p>
-          ) : null}
-        </>
-      ) : null}
-
-      {/* ── 6. Muhtasari ─────────────────────────────────── */}
-      {stepDef.id === 'muhtasari' ? (
-        <>
-          <dl className="psh-gw-sum">
-            <div>
-              <dt>Jina</dt>
-              <dd>{draft.name.trim() || '—'}</dd>
-            </div>
-            <div>
-              <dt>Aina</dt>
-              <dd>{GROUP_TYPE_LABELS[draft.type]}</dd>
-            </div>
-            <div>
-              <dt>Faragha</dt>
-              <dd>{GROUP_PRIVACY_LABELS[draft.privacy]}</dd>
-            </div>
-            <div>
-              <dt>Wanachama</dt>
-              <dd>
-                {picked.length + 1} / {limit}
-                {picked.length ? (
-                  <ul className="psh-gw-members">
-                    {picked.map((id) => (
-                      <li key={id}>{all.find((c) => c.id === id)?.name || id}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </dd>
-            </div>
-            <div>
-              <dt>Kujiunga</dt>
-              <dd>{GROUP_JOIN_LABELS[draft.joinMethod]}</dd>
-            </div>
-            <div>
-              <dt>Anaongeza</dt>
-              <dd>{GROUP_WHO_CAN_ADD_LABELS[draft.whoCanAdd]}</dd>
-            </div>
-            <div>
-              <dt>Anajibu</dt>
-              <dd>{GROUP_WHO_CAN_REPLY_LABELS[draft.whoCanReply]}</dd>
-            </div>
-            <div>
-              <dt>Reactions</dt>
-              <dd>{GROUP_WHO_CAN_REACT_LABELS[draft.whoCanReact]}</dd>
-            </div>
-            {draft.type === 'announcement' ? (
-              <div>
-                <dt>Matangazo</dt>
-                <dd>{GROUP_ANNOUNCEMENT_SENDERS_LABELS[draft.announcementSenders]}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Slow mode</dt>
-              <dd>{GROUP_SLOW_MODE_LABELS[draft.slowModeSeconds]}</dd>
-            </div>
-            <div>
-              <dt>Lugha</dt>
-              <dd>{GROUP_LANGUAGE_LABELS[draft.language] || '—'}</dd>
-            </div>
-            <div>
-              <dt>Mahali</dt>
-              <dd>
-                {draft.foundingLocation
-                  ? `${draft.foundingLocation} · ${GROUP_LOCATION_VISIBILITY_LABELS[draft.locationVisibility]}`
-                  : 'Hakuna'}
-              </dd>
-            </div>
-            <div>
-              <dt>Picha</dt>
-              <dd>
-                {dp ? 'DP imechaguliwa' : 'Rangi pekee'}
-                {cover ? ' · Cover imechaguliwa' : ''}
-              </dd>
-            </div>
-          </dl>
-          <p className="psh-note">
-            <IconInfo size={16} /> DP/cover zikishindwa kupakiwa, kikundi kinaundwa na onyo.
-          </p>
-        </>
-      ) : null}
-
-      {/* ── Navigation ──────────────────────────────────── */}
-      <div className="psh-gw-nav">
-        <div className="psh-gw-nav__left">
+      {/* ── Navigation ────────────────────────────────────────── */}
+      <div className="psh-swz__foot">
+        <div>
           {step > 0 ? (
             <button type="button" className="psh-btn" onClick={goBack} disabled={busy}>
-              Rudi
+              ← Back
             </button>
           ) : null}
         </div>
-        <span className="psh-gw-nav__count">
-          Hatua {step + 1} / {STEPS.length}
-        </span>
-        <div className="psh-gw-nav__right">
-          {stepDef.optional ? (
-            <button type="button" className="psh-btn" onClick={goNext} disabled={busy}>
-              Ruka
+        <p className="psh-swz__hint">
+          {stepKey === 'identity' && !nameOk
+            ? 'Jina la kikundi linahitajika.'
+            : `Stage ${step + 1} of 10 · ${stepDef.title}`}
+        </p>
+        <div className="psh-gw-foot__actions">
+          {step < GROUP_CREATION_STAGES.length - 1 ? (
+            <button type="button" className="psh-btn psh-btn--ghost" onClick={saveProgress} disabled={busy}>
+              Save Progress
             </button>
           ) : null}
-          {step < STEPS.length - 1 ? (
-            <button type="button" className="psh-btn psh-btn--primary" onClick={goNext} disabled={busy}>
-              Endelea
+          {stepKey === 'review' ? (
+            <button
+              type="button"
+              className="psh-btn psh-btn--primary"
+              onClick={submit}
+              disabled={busy || !nameOk}
+              aria-label="Create Group"
+            >
+              {busy ? 'Inaunda…' : 'Create Group'}
             </button>
           ) : (
-            <button type="button" className="psh-btn psh-btn--primary" onClick={submit} disabled={busy}>
-              {busy ? 'Inaunda…' : 'Unda kikundi'}
+            <button
+              type="button"
+              className="psh-btn psh-btn--primary"
+              onClick={goNext}
+              disabled={busy || (stepKey === 'identity' ? !nameOk : false)}
+            >
+              {stepKey === 'identity' ? 'Continue →' : 'Next →'}
             </button>
           )}
         </div>

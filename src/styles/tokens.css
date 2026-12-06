@@ -51,6 +51,10 @@
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Inter Tight', var(--font-ui);
+  /* Font ya brand (wordmark). Bila neno hili, `var(--font-brand)` iliyo
+     kwenye components.css haikuwa defined — wordmark ilirudi kwenye font
+     ya kawaida ya body na haikuendana na alama ya "P". */
+  --font-brand: var(--font-display);
 
   --fs-11: 11px;
   --fs-12: 12px;
@@ -104,7 +108,10 @@
 
   --z-nav: 30;
   --z-header: 40;
-  --z-overlay: 60;
+  /* 75 = JUU ya surface zilizofungwa kwenye skrini nzima (mobile
+     .psh-sp--detail / chat thread z-70) — paneli/sheet hazipaswi
+     kuwa NYUMA ya ukurasa unaolingana nayo. Chini ya toast (80). */
+  --z-overlay: 75;
   --z-toast: 80;
 
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);

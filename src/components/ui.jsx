@@ -47,8 +47,8 @@ export function EntityBadge({ type, size = 16 }) {
       title={
         type === 'channel'
           ? 'Channel'
-          : type === 'hub'
-            ? 'Hub'
+          : type === 'community'
+            ? 'Jumuiya'
             : type === 'business'
               ? 'Biashara'
               : 'Mbunifu'

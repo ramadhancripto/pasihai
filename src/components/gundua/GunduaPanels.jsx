@@ -18,18 +18,19 @@ import {
   IconGlobe,
   IconGroup,
   IconHeadset,
-  IconHub,
   IconInfo,
   IconLive,
   IconMapPin,
   IconMegaphone,
   IconPersonAdd,
+  IconPlay,
   IconQr,
   IconShield,
   IconSpark,
   IconStar,
   IconStorefront,
   IconTag,
+  IconText,
 } from '../icons.jsx'
 
 /* ══════════════════════════════════════════════════════════════
@@ -129,7 +130,7 @@ export function FiltersPanel(props) {
    ══════════════════════════════════════════════════════════════ */
 
 const ACTION_LABEL = {
-  business: 'Tazama Biashara', channel: 'Wasifu wa Channel', hub: 'Hub', community: 'Jumuiya',
+  business: 'Tazama Biashara', channel: 'Wasifu wa Channel', community: 'Jumuiya',
   group: 'Kikundi', person: 'Wasifu', live: 'Kikao', room: 'Kumbi ya Sauti',
 }
 
@@ -140,7 +141,7 @@ export function EntityBody({
   data, kind, onAdd, onAccept, onDecline, onChat, onFollow, onJoin, onOpenProfile, onGoChat, onToast, joined, following,
 }) {
   if (!data) return null
-  const Icon = kind === 'business' ? IconStorefront : kind === 'channel' ? IconMegaphone : kind === 'hub' ? IconHub : kind === 'community' ? IconGlobe : kind === 'group' ? IconGroup : kind === 'live' ? IconLive : kind === 'room' ? IconHeadset : IconSpark
+  const Icon = kind === 'business' ? IconStorefront : kind === 'channel' ? IconMegaphone : kind === 'community' ? IconGlobe : kind === 'group' ? IconGroup : kind === 'live' ? IconLive : kind === 'room' ? IconHeadset : IconSpark
   const isBiz = kind === 'business'
   const prof = data.profile
 
@@ -274,9 +275,9 @@ export function EntityBody({
         </ul>
       ) : null}
 
-      {kind === 'hub' || kind === 'community' ? (
+      {kind === 'community' ? (
         <p className="psh-gu-note">
-          <IconInfo size={15} /> Usimamizi wa {kind === 'hub' ? 'Hubs' : 'Jumuiya'} uko <b>Spaces</b> — Gundua ni ugunduzi pekee.
+          <IconInfo size={15} /> Usimamizi wa <b>Jumuiya</b> uko <b>Spaces</b> — Gundua ni ugunduzi pekee.
         </p>
       ) : null}
 
@@ -334,12 +335,12 @@ export function EntityBody({
           </button>
         ) : null}
 
-        {kind === 'hub' || kind === 'community' ? (
+        {kind === 'community' ? (
           joined ? (
             <span className="psh-gu-chip-ok"><IconCheck size={13} strokeWidth={2.2} /> Umejiunga</span>
           ) : (
             <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onJoin(data, kind)}>
-              {kind === 'community' ? 'Jiunge na Jumuiya' : 'Jiunge na Hub'}
+              {'Jiunge na Jumuiya'}
             </button>
           )
         ) : null}
@@ -682,6 +683,44 @@ export function QuickActionsBody({ item, onPrimary, onShare, onSave, onHide, onT
       </ul>
       <p className="psh-gu-note">
         <IconInfo size={15} /> Vitendo hivi vinapatikana pia kwa kitufe ⋯ kwenye kadi — gestures ni nyongeza pekee.
+      </p>
+    </div>
+  )
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Panel ya Video / Makala (feed iliyopo — publication system moja)
+   ══════════════════════════════════════════════════════════════ */
+
+export function PostBody({ data, onPlay }) {
+  if (!data) return <p className="psh-gu-empty"><IconInfo size={16} /> Inapakia…</p>
+  const isVideo = !!data.isVideo
+  return (
+    <div className="psh-gu-post">
+      <span className={`psh-gu-vthumb psh-gu-vthumb--${data.tone || 'green'} ${isVideo ? '' : 'psh-gu-vthumb--read'}`} aria-hidden="true">
+        {isVideo ? <IconPlay size={26} /> : <IconText size={24} />}
+        {data.duration ? <span className="psh-gu-vthumb__dur">{data.duration}</span> : null}
+      </span>
+      <p className="psh-gu-post__eyebrow">{data.label || (isVideo ? 'Video' : 'Makala')}</p>
+      <h3 className="psh-gu-post__title">{data.name}</h3>
+      <p className="psh-gu-post__by">
+        {data.publisher}
+        {data.at ? ` · ${data.at}` : ''}
+        {data.views ? ` · ${data.views} views` : ''}
+      </p>
+      <p className="psh-gu-post__text">{data.text || 'Chapisho la umma kutoka kwenye feed ya PASIHAI.'}</p>
+      <ul className="psh-gu-post__stats">
+        <li><IconStar size={14} /> {data.stats?.reactions ?? 0} hisia</li>
+        <li><IconComment size={14} /> {data.stats?.comments ?? 0} maoni</li>
+        {data.stats?.shares ? <li><IconArrowRight size={14} /> {data.stats.shares} mashirikisho</li> : null}
+      </ul>
+      {isVideo && onPlay ? (
+        <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onPlay(data)}>
+          <IconPlay size={15} /> Cheza Video
+        </button>
+      ) : null}
+      <p className="psh-gu-note">
+        <IconInfo size={14} /> Maudhui yanatoka kwenye feed iliyopo ya PASIHAI — Gundua ni ugunduzi pekee.
       </p>
     </div>
   )

@@ -5,7 +5,7 @@
 //   getModes() · getCategories() · getFilterGroups() · getFilterSchema(mode)
 //   getHighlights(filters)                    → sections za Mchanganyiko
 //   getPeople(filters) · getFriends(filters) · getBusinesses(filters)
-//   getGroups(filters) · getHubs(filters) · getCommunities(filters)
+//   getGroups(filters) · getCommunities(filters)
 //   getChannels(filters) · getLive(filters) · getRooms(filters)
 //   getMode(mode, filters)                    → results za mode yoyote
 //   getCounts(filters)                        → idadi kwa mode/kategoria
@@ -19,12 +19,13 @@
 //   1. PUBLIC pekee — `visibility !== 'public'` HAIRUDISHWI KAMWE.
 //   2. Eneo = relevance, SI ruhusa: `karibu` huchuja NDANI ya public.
 //   3. Entity vikanoniki: `users` (identity) + `liveSessions` (Home Live).
-//      Gundua haitengenezi watu/biashara/channels/hubs/jumia mpya.
+//      Gundua haitengenezi watu/biashara/channels/jumuiya mpya.
 //
 // IMPLEMENTATION YA SASA: Mock + in-memory store (mabadiliko ya kikao).
 // BAADAYE: FirebaseGunduaRepository (search + geo index) | LocalGunduaRepository.
 // ══════════════════════════════════════════════════════════════
 
+import { mockChatRepository } from './chatRepository.js'
 import {
   gunduaMyLink,
   users,
@@ -41,9 +42,11 @@ import {
   gunduaOffers,
   gunduaAudioRooms,
   gunduaPrivateEntities,
+  me,
 } from '../mock.js'
 
 import { mockIdentityRepository as identityRepository } from './identityRepository.js'
+import { mockContentRepository as contentRepository } from './contentRepository.js'
 
 /* ── Store (kikao kimoja) ───────────────────────────────────── */
 
@@ -55,9 +58,12 @@ async function allUsers() {
 
 const store = {
   friendStates: {},   // { personId: 'not_friend' | 'sent' | 'received' | 'friend' | 'blocked' }
-  joined: { hub: [], community: [], group: [] },
+  joined: { community: [], group: [] },
   joinedConversations: {},   // { groupId: conversationId } — kujiunga mara moja pekee
   requestsIn: [{ id: 'fr1', from: 'zawadiStyles', at: 'leo' }],
+  /* Orodha halisi ya wafuatiliaji kwa channel: { channelId: [{id,name,handle,at}] }
+     Imejazwa na vitendo vya kufuata VYA KWELI pekee (hakuna data ya kubuni). */
+  channelFollows: {},
   chosenPlace: 'Dar es Salaam',
   meCity: 'Dar es Salaam',
   meRegion: 'Dar es Salaam',
@@ -106,6 +112,7 @@ function personItem(u) {
     type: u.type,
     name: u.name,
     handle: u.handle,
+    img: u.img,
     subtitle: u.subtitle || u.relationship || '',
     bio: u.bio,
     tone: u.avatarTone,
@@ -113,9 +120,13 @@ function personItem(u) {
     followers: u.followers,
     interests: u.interests || [],
     friendState: state,
+    /* Kufuata kunahusu entities zenye "relationship" ya kufuata pekee
+       (chanzo kimoja: identity) — si kila mtu anaruhusu kufuatwa. */
+    followable: ['Unafuatilia', 'Hujafuatilia'].includes(u.relationship),
     discoverReason: u.discoverReason || '',
-    /* Sehemu za entity (biashara · channel · hub · jumuiya) — zilezile kutoka identity */
+    /* Sehemu za entity (biashara · channel · jumuiya) — zilezile kutoka identity */
     category: u.category || '',
+    location: u.location || '',
     open: !!u.open,
     openLabel: u.openLabel || '',
     offers: !!u.offers,
@@ -125,7 +136,7 @@ function personItem(u) {
     members: u.members || 0,
     activityToday: u.activityToday || 0,
     language: u.language || '',
-    joined: store.joined.hub.includes(u.id) || store.joined.community.includes(u.id),
+    joined: store.joined.community.includes(u.id),
     following: followed,
     preview: gunduaChannelProfiles[u.id]?.preview || null,
     profile: u.type === 'business' ? gunduaBusinessProfiles[u.id] || null : null,
@@ -168,11 +179,15 @@ function liveItem(s) {
 }
 
 function groupItem(g) {
+  const madaLabel = (g.mada || [])
+    .map((id) => gunduaFilterGroups.mada?.options?.find((o) => o.id === id)?.label)
+    .filter(Boolean)
   return {
     ...g,
     kind: 'group',
     type: 'group',
     tone: g.tone,
+    categoryLabel: madaLabel[0] || '',
     joined: store.joined.group.includes(g.id),
     friendState: store.friendStates[g.ownerId] || 'not_friend',
     visibility: 'public',
@@ -190,14 +205,49 @@ function notHidden(item) {
   return !hidden[id]
 }
 
+function createdDiscoverableGroups() {
+  try {
+    return mockChatRepository.listDiscoverableGroupListings() || []
+  } catch {
+    return []
+  }
+}
+
+function asDiscoveryGroup(g) {
+  const isPublic = g.visibility === 'public'
+  return {
+    ...g,
+    kind: 'group',
+    type: 'group',
+    visibility: isPublic ? 'public' : 'private',
+    discoverability: g.discoverability || 'discoverable',
+    listingSafe: true,
+    purpose: isPublic ? g.purpose || '' : '',
+    joined: !!g.joined,
+    mada: g.mada || [],
+    when: g.when || [],
+  }
+}
+
+function groupListed(item, f) {
+  if (item.discoverability === 'hidden') return false
+  if (item.visibility !== 'public' && !item.listingSafe) return false
+  if (item.visibility === 'public') return passes(item, f)
+  return passes({ ...item, visibility: 'public' }, f)
+}
+
 async function discoverableAll() {
   const directory = await allUsers()
   const people = directory
-    .filter((u) => ['friend', 'person', 'creator', 'business', 'channel', 'hub', 'community'].includes(u.type))
+    .filter((u) => ['friend', 'person', 'creator', 'business', 'channel', 'community'].includes(u.type))
     .map(personItem)
     .filter(notHidden)
   const live = liveSessions.map(liveItem).filter((l) => l.discoverable).filter(notHidden)
-  const groups = gunduaPublicGroups.map(groupItem).filter(notHidden)
+  const createdIds = new Set(gunduaPublicGroups.map((g) => g.id))
+  const created = createdDiscoverableGroups()
+    .filter((g) => !createdIds.has(g.id))
+    .map(asDiscoveryGroup)
+  const groups = [...gunduaPublicGroups.map(groupItem), ...created].filter(notHidden)
   const rooms = gunduaAudioRooms.map((r) => ({
     id: r.id, kind: 'room', type: 'room', name: r.room, title: r.title, host: r.host2,
     hostId: r.hostId, listeners: r.listeners, state: r.state, liveNow: r.state === 'live',
@@ -216,7 +266,6 @@ async function byKind(kind) {
   const d = await discoverableAll()
   if (kind === 'business') return d.people.filter((p) => p.type === 'business')
   if (kind === 'channel') return d.people.filter((p) => p.type === 'channel')
-  if (kind === 'hub') return d.people.filter((p) => p.type === 'hub')
   if (kind === 'community') return d.people.filter((p) => p.type === 'community')
   return []
 }
@@ -255,7 +304,7 @@ function passes(item, f) {
       (f.mahusiano.includes('friends') && item.friendState === 'friend') ||
       (f.mahusiano.includes('not_friends') && item.friendState !== 'friend') ||
       (f.mahusiano.includes('following') && item.following) ||
-      (f.mahusiano.includes('joined') && (item.joined || store.joined.hub.includes(item.id) || store.joined.community.includes(item.id))) ||
+      (f.mahusiano.includes('joined') && (item.joined || store.joined.community.includes(item.id))) ||
       (f.mahusiano.includes('new') && item.friendState !== 'friend' && !item.joined)
     if (!ok) return false
   }
@@ -275,6 +324,11 @@ async function applyFilters(items, filters) {
 }
 
 /* ── Sections za Mchanganyiko ───────────────────────────────── */
+
+const mockPrivacy = { isPrivate: false, readReceipts: true }
+const mockFollowRequests = [
+  { id: 'mock-follower-1', name: 'Neema Said', handle: '@neemasaid', avatarTone: 'blue', requestedAt: '2026-11-27T09:00:00Z' },
+]
 
 export const mockGunduaRepository = {
   async getModes() {
@@ -302,21 +356,31 @@ export const mockGunduaRepository = {
     const f = norm(filters)
     const business = (await byKind('business')).filter((i) => passes(i, f))
     const people = d.people.filter((p) => ['friend', 'person', 'creator'].includes(p.type)).filter((i) => passes(i, f))
-    const spaces = [...(await byKind('hub')), ...(await byKind('community'))].filter((i) => passes(i, f))
-    const groups = d.groups.filter((i) => passes(i, f))
+    const communities = (await byKind('community')).filter((i) => passes(i, f))
+    const groups = d.groups.filter((i) => groupListed(i, f))
     const channels = (await byKind('channel')).filter((i) => passes(i, f))
     const live = [...d.live.filter((i) => i.liveNow), ...d.rooms].filter((i) => passes(i, f))
 
+    /* Mpangilio wa dashboard (§4): kila sehemu ina KIPENGELE KIMOJA —
+       hakuna sehemu tupu, hakuna rekodi za kubuni. */
     const sections = [
-      { id: 'near', title: 'Zilizo Karibu Nawe', hint: 'Biashara na huduma zilizothibitishwa karibu na ulipo', mode: 'businesses', kind: 'business', items: business.filter((b) => typeof b.distanceKm === 'number').sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 4) },
-      { id: 'live', title: 'Vipindi vya Moja kwa Moja', hint: 'Live sasa — vikao vya umma', mode: 'live', kind: 'live', items: live.slice(0, 3) },
-      // ⛔ HAKUNA "People You May Know" (§7): kila mtu ana SABABU MOJA ya muktadha
-      { id: 'people', title: 'Watu wa Kugundua', hint: 'Kila mmoja ana sababu moja ya muktadha', mode: 'people', kind: 'person', items: people.filter((p) => p.friendState !== 'friend').slice(0, 3) },
-      { id: 'spaces', title: 'Jumuiya na Hubs za Wazi', hint: 'Makundi makubwa yenye maslahi kama yako', mode: 'hubs', kind: 'hub', items: spaces.slice(0, 3) },
-      { id: 'groups', title: 'Vikundi vya Wazi Vinavyovuma', hint: 'Jiunge — mazungumzo yanaendelea kwenye Chat', mode: 'groups', kind: 'group', items: groups.slice(0, 3) },
-      { id: 'channels', title: 'Channels za Kipekee', hint: 'Maudhui ya kuaminika kwa kufuata', mode: 'channels', kind: 'channel', items: channels.slice(0, 3) },
+      { id: 'people', title: 'Watu Unaoweza Kuungana Nao', hint: 'Urafiki wa makusudi — ombi, kisha kibali', mode: 'people', kind: 'person', items: people.filter((p) => p.friendState !== 'friend').slice(0, 4) },
+      { id: 'groups', title: 'Vikundi Vipya', hint: 'Mazungumzo yanatumia Chat ya PASIHAI', mode: 'groups', kind: 'group', items: groups.slice(0, 3) },
+      { id: 'channels', title: 'Channels za Kuvutia', hint: 'Maudhui ya kuaminika kwa kufuata', mode: 'channels', kind: 'channel', items: channels.slice(0, 3) },
+      { id: 'communities', title: 'Communities za Umma', hint: 'Makundi ya maslahi kama yako', mode: 'communities', kind: 'community', items: communities.slice(0, 3) },
+      { id: 'businesses', title: 'Biashara na Huduma', hint: 'Zilizothibitishwa karibu na ulipo', mode: 'businesses', kind: 'business', items: business.slice(0, 3) },
+      { id: 'live', title: 'Kinachoendelea Sasa', hint: 'Live sasa — vikao vya umma', mode: 'live', kind: 'live', items: live.slice(0, 3) },
+      // 'media' (Video na Makala) hongeziwa na SERVICE kutoka feed iliyopo
     ]
     return sections.filter((s) => s.items.length > 0)
+  },
+
+  /* Viongozi wa Live (hero): liveNow kwa watazamaji zaidi — hadi 5 */
+  async getHeroes() {
+    const d = await discoverableAll()
+    return [...d.live.filter((i) => i.liveNow), ...d.rooms]
+      .sort((a, b) => (b.viewers || b.listeners || 0) - (a.viewers || a.listeners || 0))
+      .slice(0, 5)
   },
 
   async getPeople(filters) {
@@ -332,7 +396,7 @@ export const mockGunduaRepository = {
       requests: all.filter((p) => p.friendState === 'received'),
       sent: all.filter((p) => p.friendState === 'sent'),
       discover: all.filter((p) => p.friendState === 'not_friend'),
-      fromSpaces: all.filter((p) => /hub|channel|kikundi|jumuiya/i.test(p.discoverReason)),
+      fromSpaces: all.filter((p) => /channel|kikundi|jumuiya/i.test(p.discoverReason)),
       // `fromContacts` HAIPO hapa: chanzo chake ni orodha ya simu ya Chat
       // (chatRepository.getPhoneBook) — service inaijaza (§ friends).
       nearby: all
@@ -348,12 +412,10 @@ export const mockGunduaRepository = {
   },
 
   async getGroups(filters) {
-    return applyFilters((await discoverableAll()).groups, filters)
+    const f = norm(filters)
+    return (await discoverableAll()).groups.filter((i) => groupListed(i, f))
   },
 
-  async getHubs(filters) {
-    return applyFilters(await byKind('hub'), filters)
-  },
 
   async getCommunities(filters) {
     return applyFilters(await byKind('community'), filters)
@@ -381,7 +443,6 @@ export const mockGunduaRepository = {
       }
       case 'people': return this.getPeople(filters)
       case 'groups': return this.getGroups(filters)
-      case 'hubs': return this.getHubs(filters)
       case 'communities': return this.getCommunities(filters)
       case 'channels': return this.getChannels(filters)
       case 'live': return this.getLive(filters)
@@ -401,7 +462,7 @@ export const mockGunduaRepository = {
       businesses: people.filter((i) => i.type === 'business').length,
       people: people.filter((i) => ['friend', 'person', 'creator'].includes(i.type)).length,
       groups: d.groups.filter((i) => passes(i, f)).length,
-      hubs: people.filter((i) => i.type === 'hub').length,
+
       communities: people.filter((i) => i.type === 'community').length,
     }
   },
@@ -413,10 +474,38 @@ export const mockGunduaRepository = {
   /* ── Entity detail (taarifa za UMAA pekee) ───────────────── */
 
   async getEntity(type, id) {
+    /* Chapisho/Video/Makala: chanzo kimoja = feed (contentRepository). */
+    if (type === 'post') {
+      const all = await contentRepository.listFeed()
+      const post = all.find((x) => x.id === id)
+      if (!post) return null
+      const author = (await allUsers()).find((x) => x.id === post.userId)
+      return {
+        id: post.id,
+        kind: 'post',
+        type: post.sourceKind || post.kind,
+        isVideo: post.kind === 'video' || post.kind === 'reel',
+        name: (post.text || '').split('.')[0].slice(0, 90) || post.label || 'Chapisho',
+        text: post.text || '',
+        label: post.label || '',
+        duration: post.media?.duration || '',
+        views: post.media?.views || '',
+        tone: post.media?.tone || 'green',
+        publisher: author?.name || post.relationship || 'PASIHAI',
+        publisherId: post.userId || null,
+        at: typeof post.ageMinutes === 'number'
+          ? (post.ageMinutes < 60 ? `dakika ${post.ageMinutes}` : post.ageMinutes < 1440 ? `saa ${Math.round(post.ageMinutes / 60)}` : `siku ${Math.round(post.ageMinutes / 1440)}`)
+          : '',
+        stats: post.stats || { reactions: 0, comments: 0, shares: 0 },
+        visibility: 'public',
+      }
+    }
     const u = (await allUsers()).find((x) => x.id === id)
     if (type === 'group') {
       const g = gunduaPublicGroups.find((x) => x.id === id)
-      return g ? { ...groupItem(g) } : null
+      if (g) return { ...groupItem(g) }
+      const listing = createdDiscoverableGroups().find((x) => x.id === id)
+      return listing ? asDiscoveryGroup(listing) : null
     }
     if (type === 'live' || type === 'room') {
       const l = liveSessions.map(liveItem).find((x) => x.id === id) || gunduaAudioRooms.find((r) => r.id === id)
@@ -426,7 +515,6 @@ export const mockGunduaRepository = {
     const base = personItem(u)
     if (u.type === 'business') return { ...base, profile: gunduaBusinessProfiles[id] || null, offer: gunduaOffers.find((o) => o.businessId === id) || null }
     if (u.type === 'channel') return { ...base, profile: gunduaChannelProfiles[id] || null, following: base.following }
-    if (u.type === 'hub') return { ...base, members: u.members || u.followers, activityToday: u.activityToday || 0, joined: store.joined.hub.includes(id) }
     if (u.type === 'community') return { ...base, members: u.members || u.followers, joined: store.joined.community.includes(id) }
     return base
   },
@@ -436,7 +524,7 @@ export const mockGunduaRepository = {
   async search(query = '', filters) {
     const f = norm(filters)
     const q = String(query).trim().toLowerCase()
-    if (!q) return { people: [], businesses: [], channels: [], communities: [], hubs: [], groups: [], live: [], total: 0 }
+    if (!q) return { people: [], businesses: [], channels: [], communities: [], groups: [], live: [], total: 0 }
     const d = await discoverableAll()
     const hit = (i) =>
       [i.name, i.handle, i.title, i.bio, i.purpose, i.subtitle, i.category].filter(Boolean).join(' ').toLowerCase().includes(q) ||
@@ -448,8 +536,7 @@ export const mockGunduaRepository = {
       businesses: d.people.filter((p) => p.type === 'business').filter(hit).filter(pass),
       channels: d.people.filter((p) => p.type === 'channel').filter(hit).filter(pass),
       communities: d.people.filter((p) => p.type === 'community').filter(hit).filter(pass),
-      hubs: d.people.filter((p) => p.type === 'hub').filter(hit).filter(pass),
-      groups: d.groups.filter(hit).filter(pass),
+      groups: d.groups.filter(hit).filter((i) => groupListed(i, f)),
       live: [...d.live, ...d.rooms].filter(hit).filter(pass),
     }
     out.total = Object.values(out).reduce((n, arr) => n + arr.length, 0)
@@ -495,12 +582,49 @@ export const mockGunduaRepository = {
      Gundua na Home wanasoma hali ileile ya uhusiano. */
   async followChannel(id) {
     const res = await identityRepository.toggleFollow(id, true)
+    if (res.following) {
+      const list = store.channelFollows[id] || (store.channelFollows[id] = [])
+      if (!list.some((f) => f.id === me.id)) {
+        list.unshift({ id: me.id, name: me.name || 'Wewe', handle: me.handle || '', at: Date.now() })
+      }
+    } else {
+      store.channelFollows[id] = (store.channelFollows[id] || []).filter((f) => f.id !== me.id)
+    }
     return { id: res.id, following: res.following }
+  },
+
+  /* ── Mock: faragha ya akaunti + maombi ya kufuata (kumbukumbu ya kikao tu) ── */
+  async getPrivacySettings() {
+    return { ...mockPrivacy }
+  },
+  async setAccountPrivate(isPrivate) {
+    mockPrivacy.isPrivate = Boolean(isPrivate)
+    return { ok: true, isPrivate: mockPrivacy.isPrivate }
+  },
+  async setReadReceipts(on) {
+    mockPrivacy.readReceipts = Boolean(on)
+    return { ok: true, readReceipts: mockPrivacy.readReceipts }
+  },
+  async listFollowRequests() {
+    return mockFollowRequests.map((r) => ({ ...r }))
+  },
+  async respondFollowRequest(followerId, accept) {
+    const i = mockFollowRequests.findIndex((r) => r.id === followerId)
+    if (i < 0) return { id: followerId, ok: false, state: 'error' }
+    mockFollowRequests.splice(i, 1)
+    return { id: followerId, ok: true, state: accept ? 'accepted' : 'declined' }
   },
 
   async unfollowChannel(id) {
     const res = await identityRepository.toggleFollow(id, false)
+    store.channelFollows[id] = (store.channelFollows[id] || []).filter((f) => f.id !== me.id)
     return { id: res.id, following: res.following }
+  },
+
+  /** Orodha ya wafuatiliaji wa channel — vitendo vya kufuata vya kikao hiki.
+      Hakuna rekodi za kubuni: channel mpya huanza na orodha tupu. */
+  listChannelFollowers(id) {
+    return (store.channelFollows[id] || []).map((f) => ({ ...f }))
   },
 
   async join(type, id, conversationId = null) {
@@ -512,7 +636,7 @@ export const mockGunduaRepository = {
     return { type, id, joined: true, conversationId: store.joinedConversations[id] || null }
   },
 
-  /** Kutoka kwenye hub/jumuiya (hali ya kikao — chanzo kimoja) */
+  /** Kutoka kwenye jumuiya (hali ya kikao — chanzo kimoja) */
   async leave(type, id) {
     const bucket = store.joined[type] || []
     store.joined[type] = bucket.filter((x) => x !== id)

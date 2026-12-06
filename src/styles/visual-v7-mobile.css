@@ -61,8 +61,23 @@ html[data-chrome='hidden'] .psh-nav {
   .psh-app:has(.psh-route:not([hidden]) .psh-chat[data-mobile-view='thread']) > .psh-header,
   .psh-app:has(.psh-route:not([hidden]) .psh-chat[data-mobile-view='thread']) > .psh-nav,
   .psh-app:has(.psh-route:not([hidden]) .psh-sp--detail) > .psh-header,
-  .psh-app:has(.psh-route:not([hidden]) .psh-sp--detail) > .psh-nav {
+  .psh-app:has(.psh-route:not([hidden]) .psh-sp--detail) > .psh-nav,
+  .psh-app:has(.psh-route:not([hidden]) .psh-spaces:not([data-view='landing'])) > .psh-header,
+  .psh-app:has(.psh-route:not([hidden]) .psh-spaces:not([data-view='landing'])) > .psh-nav {
     display: none;
+  }
+
+  /* Ukurasa wa aina (Hubs · Communities · Channels): SKRINI NZIMA
+     kama picha ya mockup — subbar ya 'Rudi | Jina' ndio kichwa,
+     hakuna header/nav ya app nyuma yake. */
+  .psh-spaces:not([data-view='landing']) {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    background: var(--bg);
   }
 
   .psh-chat[data-mobile-view='thread'] {

@@ -1,0 +1,23 @@
+{
+  "name": "@pasihai/bluetooth",
+  "version": "1.0.0",
+  "description": "PasiHai Bluetooth plugin for iOS",
+  "main": "src/PasihaiBluetoothPlugin.swift",
+  "capacitor": {
+    "ios": {
+      "src": "src"
+    }
+  },
+  "scripts": {
+    "build": "echo 'Swift plugin - built with Xcode'"
+  },
+  "keywords": [
+    "capacitor",
+    "plugin",
+    "bluetooth",
+    "ble",
+    "p2p"
+  ],
+  "author": "PasiHai Team",
+  "license": "MIT"
+}

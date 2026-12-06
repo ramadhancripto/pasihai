@@ -172,6 +172,20 @@ function MessageBubble({ m, group, onAction, onReplySwipe, onResolve, onReact, o
             </div>
           ) : null}
 
+          {/* Kiambatisho halisi (live): signed URL ya bucket ya PRIVATE. */}
+          {m.mediaPath && !m.media ? (
+            m.mediaUrl ? (
+              <div className="psh-msg__attachment">
+                {m.kind === 'image' ? <img src={m.mediaUrl} alt="Picha iliyotumwa" loading="lazy" style={{ maxWidth: '100%', borderRadius: 12, display: 'block' }} /> : null}
+                {m.kind === 'video' ? <video src={m.mediaUrl} controls preload="metadata" style={{ maxWidth: '100%', borderRadius: 12, display: 'block' }} /> : null}
+                {m.kind === 'audio' ? <audio src={m.mediaUrl} controls preload="metadata" /> : null}
+                {m.kind === 'file' ? <a href={m.mediaUrl} target="_blank" rel="noopener noreferrer">Fungua faili (PDF)</a> : null}
+              </div>
+            ) : (
+              <div className="psh-msg__attachment psh-msg__attachment--missing">Kiambatisho hakipatikani</div>
+            )
+          ) : null}
+
           {(m.kind === 'video' || m.kind === 'image') && m.media ? (
             <div className="psh-msg__guard">
               <div className="psh-msg__videoframe">

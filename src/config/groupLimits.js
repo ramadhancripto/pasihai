@@ -69,11 +69,19 @@ export const GROUP_WHO_CAN_ADD_LABELS = {
   members: 'Wanachama wote',
 }
 
-export const GROUP_WHO_CAN_REPLY = ['all', 'admins']
-export const GROUP_WHO_CAN_REPLY_LABELS = { all: 'Wanachama wote', admins: 'Admins pekee' }
+export const GROUP_WHO_CAN_REPLY = ['all', 'admins', 'admins_moderators']
+export const GROUP_WHO_CAN_REPLY_LABELS = {
+  all: 'Wanachama wote',
+  admins: 'Admins pekee',
+  admins_moderators: 'Admins + Moderators',
+}
 
-export const GROUP_WHO_CAN_REACT = ['all', 'admins']
-export const GROUP_WHO_CAN_REACT_LABELS = { all: 'Wanachama wote', admins: 'Admins pekee' }
+export const GROUP_WHO_CAN_REACT = ['all', 'admins', 'none']
+export const GROUP_WHO_CAN_REACT_LABELS = {
+  all: 'Wanachama wote',
+  admins: 'Admins pekee',
+  none: 'Hakuna reactions',
+}
 
 export const GROUP_ANNOUNCEMENT_SENDERS = ['owner', 'owner_admins']
 export const GROUP_ANNOUNCEMENT_SENDERS_LABELS = {

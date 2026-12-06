@@ -11,7 +11,7 @@
 // hatubadili kwenda internet kimya kimya (hakuna silent fallback).
 // ══════════════════════════════════════════════════════════════
 
-import { chatRepository, identityRepository, systemRepository, REPOSITORY_MODE } from '../data/repositories/index.js'
+import { chatRepository, identityRepository, systemRepository, spacesRepository, REPOSITORY_MODE } from '../data/repositories/index.js'
 import { systemService } from './systemService.js'
 import { contactsService } from './contactsService.js'
 import {
@@ -32,7 +32,10 @@ import {
   isGroupType,
 } from '../config/groupLimits.js'
 import { normalizeDraftSettings } from '../data/repositories/groupSettingsShape.js'
+import { initMemberNotifPrefs, readMemberNotifPrefs, writeMemberNotifPrefs } from '../data/groupMemberPrefs.js'
 import { GROUP_GRANTABLE_ACTIONS, groupRoleMax } from '../config/groupPermissions.js'
+import { evaluateContentPost, evaluateGroupPermission, evaluateSensitiveContent, normalizeGovernance } from '../config/groupGovernance.js'
+import { groupGovernanceService } from './groupGovernanceService.js'
 
 /* ── Ufafanuzi wa hali za ujumbe (state vocabulary) ───────── */
 
@@ -180,6 +183,7 @@ async function assertMembersAllowedImpl(memberIds = []) {
    kikundi kimoja, si mawili. Baada ya kumaliza, kikundi kingine cha
    jina lilelile bado kinaweza kuundwa kwa kawaida. */
 let inflightGroupCreate = null
+const completedGroupCreates = new Map()
 
 function groupCreateKey(payload = {}) {
   const members = [...(payload.members || [])].map(String).sort().join(',')
@@ -190,6 +194,34 @@ function groupCreateKey(payload = {}) {
     dp: !!payload.files?.dp,
     cv: !!payload.files?.cover,
   })
+}
+
+
+async function assertParentCommunity(spaceId) {
+  const space = await spacesRepository.getSpace('community', spaceId)
+  if (!space) {
+    const e = new Error('Jumuiya ya mzazi haipatikani.')
+    e.code = 'invalid_parent'
+    throw e
+  }
+  const team = space.team || space.people?.team || []
+  const role = team.find((t) => t.userId === 'me' || t.id === 'me')?.role
+  /* Mwanachama aliyejiunga, Owner, au Admin — si mgeni.
+     Hii inalingana na metadata ya parent iliyokuwepo (smoke N19)
+     na bado inakataa ID isiyo halali au jumuiya usiyo mwanachama. */
+  const allowed =
+    space.owned === true ||
+    space.joined === true ||
+    space.membership?.owned === true ||
+    space.membership?.joined === true ||
+    space.canManage === true ||
+    role === 'Owner' ||
+    role === 'Admin'
+  if (!allowed) {
+    const e = new Error('Huna ruhusa ya kuunda kikundi katika jumuiya hii.')
+    e.code = 'forbidden'
+    throw e
+  }
 }
 
 export const chatService = {
@@ -280,14 +312,109 @@ export const chatService = {
 
   /* ── Tuma ujumbe: hali inatoka kwa safu ya mfumo ────────── */
   async sendMessage(convId, payload = {}) {
-    // Live: ujumbe ni 'synced' tu INSERT ikirudisha safu. Hakuna relay/mesh/foleni ya mock.
-    // Kosa lolote linatupwa ili UI ionyeshe kushindwa kwa uaminifu.
-    if (REPOSITORY_MODE === 'supabase') {
-      const message = await chatRepository.sendMessage(convId, payload)
-      return { message: { ...message, route: 'internet', stateInfo: MESSAGE_STATES.synced }, conversation: null }
+    const text = payload.text || ''
+    const kind = payload.kind || 'text'
+    let settings = null
+    try { settings = await chatRepository.getGroupSettings?.(convId) } catch { settings = null }
+    let actorRole = 'member'
+    try {
+      const members = await chatRepository.getGroupMembers?.(convId)
+      actorRole = (members || []).find((m) => m.isMe)?.role || 'member'
+    } catch { actorRole = 'member' }
+    const content = evaluateContentPost({ role: actorRole, settings, kind })
+    if (content.decision === 'DENIED') {
+      const e = new Error('Aina hii ya ujumbe haijaruhusiwa kwenye kikundi hiki.')
+      e.code = 'content_policy'
+      throw e
     }
-    const connection = await systemRepository.getConnection()
-    const { message, conversation } = await chatRepository.sendMessage(convId, payload)
+    const safety = evaluateSensitiveContent({
+      text,
+      kind,
+      policy: {
+        ...(settings?.stageConfig?.governance?.sensitive || {}),
+        requireScanForMedia: settings?.stageConfig?.governance?.policies?.requireScanForMedia === true,
+        scanned: !!payload.scanned,
+      },
+    })
+    if (safety.decision === 'BLOCKED' || safety.decision === 'QUARANTINED' || safety.decision === 'REVIEW_REQUIRED') {
+      const e = new Error(
+        safety.support
+          ? 'Ujumbe umezuiwa. Ikiwa uko hatarini, wasiliana na mtu unayemwamini au huduma ya dharura ya eneo lako.'
+          : 'Ujumbe haujawekwa. Sera ya usalama ya jukwaa imezuia maudhui haya.',
+      )
+      e.code = safety.decision === 'REVIEW_REQUIRED' ? 'content_review' : 'content_blocked'
+      e.safety = { decision: safety.decision, category: safety.category }
+      throw e
+    }
+    // 071: key moja kwa ujumbe huu — kutuma tena (au outbox) hakutaunda nakala.
+    const clientId = payload.clientId || globalThis.crypto.randomUUID()
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    const textOnly = !payload.mediaUrl && !payload.file && (payload.kind || 'text') === 'text'
+
+    try {
+      if (offline && textOnly) { const e = new Error('offline'); e.code = 'NETWORK'; throw e }
+      const message = await chatRepository.sendMessage(convId, { ...payload, clientId })
+
+      // Determine route/state based on actual connection state
+      const connection = await systemRepository.getConnection()
+      const { message: sentMessage, conversation } = await chatRepository.sendMessage(convId, { ...payload, clientId })
+
+      // Text ndogo pekee inaweza kupita Internet Relay; media haipiti kabisa.
+      const eligible = (sentMessage.text || '').length <= 480 && (payload.kind || 'text') === 'text'
+      const NOTES = {
+        vault: 'Imehifadhiwa (Offline Vault) · itasafiri mtandao ukirudi',
+        local: 'Local Mesh · kupitia ukaribu (bila data)',
+        relayed: 'Imepitishwa kwa Internet Relay (ujumbe mfupi pekee)',
+        waiting: 'Kwenye foleni · itasafiri mtandao ukirudi',
+        synced: '',
+      }
+      let state = 'sent'
+      let route = 'internet'
+
+      if (connection.state === 'OFFLINE') {
+        state = 'vault'
+        route = 'local'
+        // Ujumbe uningia kwenye foleni ILEILE ya mfumo (System → Sync)
+        await systemRepository.enqueue({
+          kind: 'message',
+          label: `Ujumbe kwa ${conversation?.title || 'mazungumzo'}`,
+          detail: 'Chat · maandishi',
+        })
+      } else if (connection.state === 'LOCAL') {
+        state = 'local'
+        route = 'mesh'
+      } else if (connection.state === 'LIMITED' || connection.state === 'WAITING_SYNC') {
+        state = eligible ? 'relayed' : 'waiting'
+        route = eligible ? 'relay' : 'local'
+      } else {
+        state = 'synced'
+      }
+
+      const updated = await chatRepository.setMessageState(convId, sentMessage.id, {
+        state,
+        route,
+        note: NOTES[state] || '',
+      })
+
+      // The proxy handles offline/enqueue logic - don't duplicate here
+      const fresh = Array.isArray(updated)
+        ? updated.find((m) => m.id === sentMessage.id) || sentMessage
+        : { ...sentMessage, ...(updated || {}) }
+      return {
+        message: { ...fresh, route, stateInfo: MESSAGE_STATES[fresh.state] || MESSAGE_STATES.sent },
+        conversation,
+      }
+    } catch (err) {
+      if (err?.code !== 'NETWORK' || !textOnly) throw err
+      // Mtandao umeshindwa: ujumbe unaingia kwenye outbox ILEILE (syncEngine) na
+      // unaonyeshwa "kwenye foleni" — si "umetumwa". Utatumwa mtandao ukirudi.
+      const { outboxManager } = await import('../utils/outboxManager.js')
+      await outboxManager.enqueue({ type: 'sendChatMessage', payload: { convId, text: payload.text || '' }, idempotencyKey: clientId, priority: 1 })
+      return {
+        message: { id: `pending-${clientId}`, clientId, from: 'me', kind: 'text', text: payload.text || '', state: 'waiting', route: 'local', stateInfo: MESSAGE_STATES.waiting, queued: true },
+        conversation: null,
+      }
+    }
 
     // Text ndogo pekee inaweza kupita Internet Relay; media haipiti kabisa.
     const eligible = (message.text || '').length <= 480 && (payload.kind || 'text') === 'text'
@@ -345,21 +472,33 @@ export const chatService = {
           : []
     chatRepository.demoDelivery?.(convId, message.id, demoSteps)
 
-    const fresh = updated.find((m) => m.id === message.id) || message
+    // Mock inarudisha orodha ya ujumbe; live inarudisha patch ya hali (si array).
+    // Bila ukaguzi huu, kutuma ujumbe kwenye live kulirusha TypeError BAADA ya
+    // ujumbe kuhifadhiwa — UI ingeonyesha kushindwa kwa ujumbe uliofika.
+    const fresh = Array.isArray(updated)
+      ? updated.find((m) => m.id === message.id) || message
+      : { ...message, ...(updated || {}) }
     return {
       message: { ...fresh, route, stateInfo: MESSAGE_STATES[fresh.state] || MESSAGE_STATES.sent },
       conversation,
     }
   },
 
-  /* ── Kufuatilia mabadiliko ya thread (risiti zinapoingia) ───
-     Mock ina notify ya ndani; mfumo halisi (Supabase) HAUna realtime
-     bado — hivyo hii inarudi no-op, na UI haidai mabadiliko yoyote. */
+  /* ── Kufuatilia mabadiliko ya thread ─────────────────────────
+     Mock: notify ya ndani. Live: Supabase Realtime, na polling ya
+     akiba Realtime isipopatikana (src/lib/liveUpdates.js). */
   subscribeThread(convId, onUpdate) {
     if (typeof chatRepository.subscribe !== 'function') return () => {}
     const off = chatRepository.subscribe((changedConvId) => {
       if (!changedConvId || changedConvId === convId) onUpdate?.()
     })
+    return typeof off === 'function' ? off : () => {}
+  },
+
+  /** Mabadiliko yoyote ya mazungumzo yangu (orodha + thread). */
+  subscribeAll(onUpdate) {
+    if (typeof chatRepository.subscribe !== 'function') return () => {}
+    const off = chatRepository.subscribe(() => onUpdate?.())
     return typeof off === 'function' ? off : () => {}
   },
 
@@ -385,6 +524,11 @@ export const chatService = {
         ? 'Internet Relay inapitisha maandishi pekee — media haipiti.'
         : 'Internet Relay imezimwa. Hata ikiwashwa hupitisha maandishi pekee — media haipiti.',
     }
+  },
+
+  /** Live: tuma faili halisi (picha/video/sauti/PDF) kwenye mazungumzo. Inatupa kosa la kweli likishindikana. */
+  async sendAttachment(convId, file, { text = '', replyToId = null } = {}) {
+    return chatRepository.attachMedia(convId, { file, text, replyToId })
   },
 
   async resolveMedia(convId, msgId, choice) {
@@ -514,22 +658,54 @@ export const chatService = {
     if ((opts.memberPolicy || 'contacts') !== 'system') {
       await assertMembersAllowedImpl(payload.members || [])
     }
-    const key = groupCreateKey(payload)
+    const key = payload.creationRequestId || groupCreateKey(payload)
+    if (payload.creationRequestId && completedGroupCreates.has(payload.creationRequestId)) {
+      return completedGroupCreates.get(payload.creationRequestId)
+    }
     if (inflightGroupCreate && inflightGroupCreate.key === key) {
       return inflightGroupCreate.promise
     }
     const run = (async () => {
       const type = payload.type || 'normal'
       const limit = groupMemberLimit(type)
-      const settings = normalizeDraftSettings(payload, { type, memberLimit: limit })
-      return chatRepository.createGroup({
+      const parent = payload.parentContext || null
+      if (parent?.spaceId) await assertParentCommunity(parent.spaceId)
+      const stageConfig = {
+        ...(payload.stageConfig || {}),
+        governance: normalizeGovernance({
+          ...(payload.stageConfig?.governance || {}),
+          policies: {
+            ...(payload.stageConfig?.governance?.policies || {}),
+            strictDelegation: true,
+            ownershipProtected: true,
+          },
+        }),
+        parent: parent?.spaceId
+          ? {
+              type: 'community',
+              spaceId: parent.spaceId,
+              label: parent.label || '',
+              visibility: parent.visibility || '',
+            }
+          : payload.stageConfig?.parent || null,
+      }
+      const settings = normalizeDraftSettings({ ...payload, stageConfig }, { type, memberLimit: limit })
+      const created = await chatRepository.createGroup({
         name: payload.name,
         members: payload.members,
         tone: payload.tone || settings.tone,
         files: payload.files || null,
         settings,
-        parentContext: payload.parentContext || null,
+        parentContext: parent,
       })
+      const convId = created?.id
+      if (convId) {
+        const notif = settings.stageConfig?.notifications
+        initMemberNotifPrefs(convId, 'me', notif)
+        for (const mid of payload.members || []) initMemberNotifPrefs(convId, mid, notif)
+      }
+      if (payload.creationRequestId) completedGroupCreates.set(payload.creationRequestId, created)
+      return created
     })()
     inflightGroupCreate = { key, promise: run }
     run
@@ -545,11 +721,57 @@ export const chatService = {
     return chatRepository.getGroupSettings(convId)
   },
 
+  /** Mapendeleo binafsi — hayajaandikwa kwenye settings za kikundi. */
+  getMyGroupNotifPrefs(convId) {
+    return readMemberNotifPrefs(convId, 'me')
+  },
+
+  setMyGroupNotifPrefs(convId, patch = {}) {
+    const cur = readMemberNotifPrefs(convId, 'me') || { initialized: true, level: 'all', quietHours: {} }
+    const next = {
+      ...cur,
+      ...patch,
+      initialized: true,
+      quietHours: { ...(cur.quietHours || {}), ...(patch.quietHours || {}) },
+    }
+    return writeMemberNotifPrefs(convId, 'me', next)
+  },
+
   async updateGroupSettings(convId, patch) {
     if (!patch || typeof patch !== 'object' || Object.keys(patch).length === 0) {
       const e = new Error('Hakuna mabadiliko yaliyotolewa.')
       e.code = 'validation'
       throw e
+    }
+    if (patch.stageConfig) {
+      const current = await chatRepository.getGroupSettings(convId)
+      const prev = current?.stageConfig || {}
+      const incoming = patch.stageConfig
+      if (incoming.governance && JSON.stringify(incoming.governance) !== JSON.stringify(prev.governance || null)) {
+        const members = await chatRepository.getGroupMembers(convId)
+        const me = (members || []).find((m) => m.isMe)
+        const res = evaluateGroupPermission({
+          role: me?.role || null,
+          status: me?.status || 'active',
+          userId: me?.userId || 'me',
+          settings: current,
+          permissions: me?.permissions ?? null,
+          action: 'group.governance.delegate',
+        })
+        if (res.decision !== 'ALLOWED') {
+          const e = new Error('Mabadiliko ya utawala yanahitaji Owner au mgao halali.')
+          e.code = 'governance_denied'
+          throw e
+        }
+      }
+      patch = {
+        ...patch,
+        stageConfig: {
+          ...prev,
+          ...incoming,
+          governance: incoming.governance !== undefined ? incoming.governance : prev.governance,
+        },
+      }
     }
     return chatRepository.updateGroupSettings(convId, patch)
   },
@@ -570,6 +792,30 @@ export const chatService = {
   },
 
   async groupSetMember(convId, accountId, patch) {
+    if (patch?.role && patch.role !== 'member') {
+      const [members, settings] = await Promise.all([
+        chatRepository.getGroupMembers(convId),
+        chatRepository.getGroupSettings(convId),
+      ])
+      const me = (members || []).find((m) => m.isMe)
+      const strict = settings?.stageConfig?.governance?.policies?.strictDelegation === true
+      if (strict && me && me.role !== 'owner') {
+        const action = patch.role === 'moderator' ? 'group.moderators.manage' : 'group.admins.appoint'
+        const res = evaluateGroupPermission({
+          role: me.role,
+          status: me.status || 'active',
+          userId: me.userId,
+          settings,
+          permissions: me.permissions ?? null,
+          action,
+        })
+        if (res.decision !== 'ALLOWED') {
+          const e = new Error('Mgao wa utawala haukuruhusu kubadilisha role hii.')
+          e.code = 'governance_denied'
+          throw e
+        }
+      }
+    }
     return chatRepository.groupSetMember(convId, accountId, patch)
   },
 
@@ -582,8 +828,29 @@ export const chatService = {
   },
 
   async groupTransferOwnership(convId, newOwnerId) {
-    return chatRepository.groupTransferOwnership(convId, newOwnerId)
+    const created = await chatRepository.groupTransferOwnership(convId, newOwnerId)
+    try {
+      const settings = await chatRepository.getGroupSettings(convId)
+      const gov = normalizeGovernance(settings?.stageConfig?.governance)
+      gov.adminLead = gov.adminLead === newOwnerId ? null : gov.adminLead
+      gov.audit = [...(gov.audit || []), {
+        id: `ga-own-${Date.now().toString(36)}`,
+        at: new Date().toISOString(),
+        type: 'ownership.transferred',
+        actor: 'me',
+        target: newOwnerId,
+        outcome: 'ok',
+      }].slice(-80)
+      await chatRepository.updateGroupSettings(convId, {
+        stageConfig: { ...(settings?.stageConfig || {}), governance: gov },
+      })
+    } catch {
+      /* umiliki umeshahamishwa; kumbukumbu ikishindwa haiwezi kurudisha hatua */
+    }
+    return created
   },
+
+  governance: groupGovernanceService,
 
   /** Ruhusa za msingi za role (kwa "weka upya/defaults") — mirror ya DB maxcaps. */
   groupRoleDefaults(role) {
@@ -592,7 +859,14 @@ export const chatService = {
 
   /* ── Search · More · Settings ───────────────────────────── */
   async search(query) {
-    return chatRepository.search(query)
+    const result = await chatRepository.search(query)
+    const messages = []
+    for (const row of result.messages || []) {
+      const safety = evaluateSensitiveContent({ text: row.text || '', kind: 'text' })
+      if (safety.decision === 'BLOCKED' || safety.decision === 'QUARANTINED' || safety.decision === 'REVIEW_REQUIRED') continue
+      messages.push(row)
+    }
+    return { ...result, messages }
   },
 
   async getMore() {

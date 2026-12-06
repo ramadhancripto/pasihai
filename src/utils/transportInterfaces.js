@@ -1,366 +1,185 @@
 // ══════════════════════════════════════════════════════════════
 // PASIHAI — TRANSPORT INTERFACES
 //
-// Interfaces za transport layers tatu za PASIHAI:
-//   1. ContentProvider / ContentSharingService - Automatic Content Sharing
-//   2. LocalMessagingTransport - Local Group Messaging (bila internet)
-//   3. InternetRelayTransport - Internet Relay (ujumbe mdogo tu)
+// Interfaces for transport layers:
+//  1. Bluetooth - Native BLE on Android/iOS, Web Bluetooth on Web
+//  2. Wi-Fi Direct - Native Wi-Fi Direct on Android, Network Framework on iOS
+//  3. Internet Relay - Server-side relay via Supabase
+//  4. Local Wi-Fi - Local network communication
 //
-// MUHIMU:
-//   - Hizi ni INTERFACES tu (hazijatekelezwa kikamilifu)
-//   - Transport halisi itatekelezwa katika Batch C na kuendelea
-//   - Kila interface inaeleza contract na madhumuni yake
+// IMPORTANT:
+//   - These are now IMPLEMENTED transports with native Capacitor plugins
+//   - Transport implementations use native bridges where available
+//   - Use get*Transport() functions to get platform-appropriate instances
 //
-// KANUNI:
-//   - Tofautisha content sharing na messaging
-//   - Internet relay ni kwa ujumbe mdogo tu (si media kubwa)
-//   - Local messaging inaweza kufanya kazi bila internet
-//   - Heshimu privacy na access permissions
-// ══════════════════════════════════════════════════════════════
+// RULES:
+//   - Content sharing ≠ messaging
+//   - Internet relay = small messages only (no media)
+//   - Local messaging works without internet
+//   - Respect privacy and access permissions
+// ═══════════════════════════════════════════════════════════════
 
-/* ══════════════════════════════════════════════════════════════
-   1. CONTENT PROVIDER / CONTENT SHARING SERVICE
-   ══════════════════════════════════════════════════════════════
-   
-   Madhumuni:
-   - Kusambaza content (posts, videos, n.k.) iliyohifadhiwa kwenye
-     kifaa kwa vifaa vingine vinavyoshiriki
-   - Content inayoshirikiwa lazima iheshimu access permissions
-   - Haipaswi kutumia internet relay (ni tofauti)
-   
-   Mfano wa Matumizi:
-   - Mtumiaji A anaona video ya umma
-   - Video inahifadhiwa kwenye cache ya kifaa cha A
-   - Mtumiaji B (karibu na A) anaweza kupata video hiyo kupitia
-     local connection (Bluetooth, Wi-Fi Direct, n.k.)
-   - B anaweza kuona video hata kama hana internet
-   
-   Access Control:
-   - Public content: inaweza kushirikiwa kwa mtu yeyote
-   - Followers-only content: inaweza kushirikiwa kwa followers tu
-   - Private content: HAISHIRIKIWI (isipokuwa kwa ruhusa maalum)
-   ══════════════════════════════════════════════════════════════ */
+// Platform detection
+const isNativeAndroid = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.getPlatform() === 'android';
+const isNativeIOS = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.getPlatform() === 'ios';
+const isWeb = !isNativeAndroid && !isNativeIOS;
 
 /**
- * @interface ContentProvider
- * @description Interface ya kutoa content kwa vifaa vingine
+ * Get the Bluetooth transport instance (uses native plugin on Android/iOS)
  */
-export class ContentProvider {
-  /**
-   * Pata content inayopatikana kwa kusambazwa.
-   * @param {Object} request - Ombi la content
-   * @param {string} request.contentId - ID ya content inayohitajika
-   * @param {string} request.requestorId - ID ya mtumiaji anayeomba
-   * @param {string} [request.contentType] - Aina ya content (post, reel, n.k.)
-   * @returns {Promise<ContentResponse>} - Content au error
-   */
-  async getContent(request) {
-    throw new Error('Not implemented: ContentProvider.getContent')
-  }
-  
-  /**
-   * Tangaza content mpya inayopatikana.
-   * @param {Object} announcement - Tangazo la content
-   * @param {string} announcement.contentId - ID ya content
-   * @param {string} announcement.contentType - Aina ya content
-   * @param {Object} announcement.metadata - Metadata (size, visibility, n.k.)
-   * @returns {Promise<void>}
-   */
-  async announceContent(announcement) {
-    throw new Error('Not implemented: ContentProvider.announceContent')
-  }
-  
-  /**
-   * Pata orodha ya content inayopatikana.
-   * @param {Object} [filters] - Filters za utafutaji
-   * @param {string} [filters.contentType] - Chuja kwa aina
-   * @param {string} [filters.visibility] - Chuja kwa visibility
-   * @returns {Promise<ContentListItem[]>}
-   */
-  async listAvailableContent(filters = {}) {
-    throw new Error('Not implemented: ContentProvider.listAvailableContent')
+export function getBluetoothTransport() {
+  if (isNativeAndroid) {
+    return import('./bluetoothTransportAndroid.js').then(m => m.getBluetoothTransport())
+  } else if (isNativeIOS) {
+    return import('./bluetoothTransportIOS.js').then(m => m.getBluetoothTransport())
+  } else {
+    return import('./bluetoothTransport.js').then(m => m.getBluetoothTransport())
   }
 }
 
 /**
- * @typedef {Object} ContentResponse
- * @property {string} contentId - ID ya content
- * @property {string} contentType - Aina ya content
- * @property {*} data - Data ya content (post, media, n.k.)
- * @property {Object} metadata - Metadata (size, version, n.k.)
- * @property {Object} accessPermissions - Ruhusa za ufikivu
+ * Get the Wi-Fi Direct transport instance (uses native plugin on Android/iOS)
  */
-
-/**
- * @typedef {Object} ContentListItem
- * @property {string} contentId - ID ya content
- * @property {string} contentType - Aina ya content
- * @property {Object} metadata - Metadata
- * @property {boolean} canAccess - Je, mtumiaji anaweza kuipata?
- */
-
-/* ══════════════════════════════════════════════════════════════
-   2. LOCAL MESSAGING TRANSPORT
-   ══════════════════════════════════════════════════════════════
-   
-   Madhumuni:
-   - Kutuma ujumbe kati ya watu wa group/community/channel moja
-     kupitia local connection (bila internet)
-   - Ujumbe unaweza kusubiri kwenye outbox hadi connection ipatikane
-   - Haipaswi kutumia internet relay
-   
-   Mfano wa Matumizi:
-   - Watumiaji A, B, C wako kwenye group moja "Wanafunzi wa Chuo"
-   - A anatuma ujumbe "Tukutane saa 10"
-   - Ujumbe unatolewa kwa B na C kupitia Bluetooth/Wi-Fi Direct
-   - Hakuna internet inayohitajika
-   
-   Delivery Guarantees:
-   - Ujumbe unahifadhiwa kwenye outbox hadi uwasilishwe
-   - Acknowledgements zinathibitisha kuwa ujumbe umefika
-   - Duplicates zinakataliwa (idempotency keys)
-   
-   Security:
-   - Ujumbe wa group unaweza kuwa E2E encrypted
-   - Hakuna mtu nje ya group anayeweza kusoma ujumbe
-   ══════════════════════════════════════════════════════════════ */
-
-/**
- * @interface LocalMessagingTransport
- * @description Interface ya kutuma ujumbe kupitia local connections
- */
-export class LocalMessagingTransport {
-  /**
-   * Tuma ujumbe kwa group/community/channel.
-   * @param {Object} message - Ujumbe kutuma
-   * @param {string} message.groupId - ID ya group/community/channel
-   * @param {string} message.senderId - ID ya mtumaji
-   * @param {string} message.text - Maandishi ya ujumbe
-   * @param {Object} [message.metadata] - Metadata ya ziada
-   * @returns {Promise<SendResult>} - Matokeo ya kutuma
-   */
-  async sendMessage(message) {
-    throw new Error('Not implemented: LocalMessagingTransport.sendMessage')
-  }
-  
-  /**
-   * Pokea ujumbe kutoka kwa vifaa vingine.
-   * @param {string} groupId - ID ya group/community/channel
-   * @param {Object} [options] - Chaguzi za ziada
-   * @param {number} [options.timeout] - Muda wa kusubiri (ms)
-   * @returns {Promise<ReceivedMessage[]>} - Ujumbe uliopokelewa
-   */
-  async receiveMessages(groupId, options = {}) {
-    throw new Error('Not implemented: LocalMessagingTransport.receiveMessages')
-  }
-  
-  /**
-   * Angalia kama kifaa kingine kinapatikana.
-   * @param {string} deviceId - ID ya kifaa
-   * @returns {Promise<boolean>}
-   */
-  async isDeviceAvailable(deviceId) {
-    throw new Error('Not implemented: LocalMessagingTransport.isDeviceAvailable')
-  }
-  
-  /**
-   * Pata orodha ya vifaa vilivyo karibu.
-   * @returns {Promise<DeviceInfo[]>}
-   */
-  async discoverNearbyDevices() {
-    throw new Error('Not implemented: LocalMessagingTransport.discoverNearbyDevices')
-  }
-  
-  /**
-   * Thibitisha kuwa ujumbe umewasilishwa.
-   * @param {string} messageId - ID ya ujumbe
-   * @returns {Promise<DeliveryAcknowledgement>}
-   */
-  async acknowledgeDelivery(messageId) {
-    throw new Error('Not implemented: LocalMessagingTransport.acknowledgeDelivery')
+export function getWiFiDirectTransport() {
+  if (isNativeAndroid) {
+    return import('./wifiDirectTransportAndroid.js').then(m => m.getWiFiDirectTransport())
+  } else if (isNativeIOS) {
+    return import('./wifiDirectTransportIOS.js').then(m => m.getWiFiDirectTransport())
+  } else {
+    return import('./wifiDirectTransport.js').then(m => m.getWiFiDirectTransport())
   }
 }
 
 /**
- * @typedef {Object} SendResult
- * @property {boolean} success - Je, ujumbe umetumwa?
- * @property {string} messageId - ID ya ujumbe
- * @property {string[]} deliveredTo - Orodha ya vifaa vilivyopokea
- * @property {string[]} pendingFor - Orodha ya vifaa vinavyosubiri
+ * Get the Internet Relay transport instance
  */
-
-/**
- * @typedef {Object} ReceivedMessage
- * @property {string} messageId - ID ya ujumbe
- * @property {string} groupId - ID ya group
- * @property {string} senderId - ID ya mtumaji
- * @property {string} text - Maandishi ya ujumbe
- * @property {Object} metadata - Metadata
- * @property {string} receivedAt - Wakati wa kupokea (ISO timestamp)
- */
-
-/**
- * @typedef {Object} DeviceInfo
- * @property {string} deviceId - ID ya kifaa
- * @property {string} deviceName - Jina la kifaa
- * @property {string} connectionType - Aina ya connection (bluetooth, wifi-direct, n.k.)
- * @property {number} signalStrength - Nguvu ya signal (dBm)
- */
-
-/**
- * @typedef {Object} DeliveryAcknowledgement
- * @property {string} messageId - ID ya ujumbe
- * @property {boolean} delivered - Je, umewasilishwa?
- * @property {string[]} acknowledgedBy - Orodha ya waliotambua
- * @property {string} acknowledgedAt - Wakati wa kutambua (ISO timestamp)
- */
-
-/* ══════════════════════════════════════════════════════════════
-   3. INTERNET RELAY TRANSPORT
-   ══════════════════════════════════════════════════════════════
-   
-   Madhumuni:
-   - Kutuma ujumbe mdogo na metadata kupitia internet
-   - NI KWA RUhusa YA MTUMIAJI (OFF by default)
-   - HAIPASWI kutumika kusambaza media kubwa (videos, picha, n.k.)
-   
-   Sera:
-   - Quota: ~3 MB/siku (kawaida), 5 MB/siku (hard cap)
-   - Ujumbe mdogo tu (maandishi, metadata, acknowledgements)
-   - Hakuna media kubwa (videos, picha, files)
-   - TTL: 24 masaa (ujumbe unaisha muda)
-   - Hop limit: 5 (kuzuia loops)
-   
-   Mfano wa Matumizi:
-   - Mtumiaji A anatuma ujumbe "Niko njiani" kwa B
-   - B hana internet kwa sasa
-   - Ujumbe unasubiri kwenye relay server
-   - B anapopata internet, ujumbe unapokelewa
-   
-   Security:
-   - Ujumbe unaweza kuwa E2E encrypted
-   - Relay server HAWEZI kusoma plaintext (ikiwa E2E)
-   - Metadata tu inaweza kuonekana na relay
-   ══════════════════════════════════════════════════════════════ */
-
-/**
- * @interface InternetRelayTransport
- * @description Interface ya kutuma ujumbe mdogo kupitia internet relay
- */
-export class InternetRelayTransport {
-  /**
-   * Tuma ujumbe kupitia relay.
-   * @param {Object} message - Ujumbe kutuma
-   * @param {string} message.recipientId - ID ya mpokeaji
-   * @param {string} message.senderId - ID ya mtumaji
-   * @param {string} message.text - Maandishi ya ujumbe
-   * @param {Object} [message.metadata] - Metadata ndogo
-   * @param {Object} [message.relayOptions] - Chaguzi za relay
-   * @param {number} [message.relayOptions.ttl] - TTL kwa masaa (default: 24)
-   * @param {number} [message.relayOptions.maxHops] - Hop limit (default: 5)
-   * @returns {Promise<RelaySendResult>} - Matokeo ya kutuma
-   */
-  async relayMessage(message) {
-    throw new Error('Not implemented: InternetRelayTransport.relayMessage')
-  }
-  
-  /**
-   * Pokea ujumbe kutoka relay.
-   * @param {string} recipientId - ID ya mpokeaji
-   * @param {Object} [options] - Chaguzi za ziada
-   * @param {number} [options.limit] - Idadi ya juu ya ujumbe
-   * @returns {Promise<RelayMessage[]>} - Ujumbe uliopokelewa
-   */
-  async fetchRelayedMessages(recipientId, options = {}) {
-    throw new Error('Not implemented: InternetRelayTransport.fetchRelayedMessages')
-  }
-  
-  /**
-   * Angalia quota iliyobaki.
-   * @returns {Promise<QuotaInfo>}
-   */
-  async getQuotaInfo() {
-    throw new Error('Not implemented: InternetRelayTransport.getQuotaInfo')
-  }
-  
-  /**
-   * Wezesha relay (opt-in).
-   * @param {Object} options - Chaguzi za relay
-   * @param {number} [options.dailyLimitMB] - Quota ya kila siku (MB)
-   * @returns {Promise<void>}
-   */
-  async enableRelay(options = {}) {
-    throw new Error('Not implemented: InternetRelayTransport.enableRelay')
-  }
-  
-  /**
-   * Zima relay (opt-out).
-   * @returns {Promise<void>}
-   */
-  async disableRelay() {
-    throw new Error('Not implemented: InternetRelayTransport.disableRelay')
-  }
-  
-  /**
-   * Angalia kama relay imewezeshwa.
-   * @returns {Promise<boolean>}
-   */
-  async isRelayEnabled() {
-    throw new Error('Not implemented: InternetRelayTransport.isRelayEnabled')
-  }
-  
-  /**
-   * Thibitisha kuwa ujumbe umepokelewa na relay.
-   * @param {string} messageId - ID ya ujumbe
-   * @returns {Promise<RelayAcknowledgement>}
-   */
-  async acknowledgeRelay(messageId) {
-    throw new Error('Not implemented: InternetRelayTransport.acknowledgeRelay')
-  }
+export function getInternetRelayTransport() {
+  return import('./internetRelayTransport.js').then(m => m.getInternetRelayTransport())
 }
 
 /**
- * @typedef {Object} RelaySendResult
- * @property {boolean} success - Je, ujumbe umetumwa kwa relay?
- * @property {string} messageId - ID ya ujumbe
- * @property {number} sizeBytes - Ukubwa wa ujumbe (bytes)
- * @property {number} quotaRemaining - Quota iliyobaki (bytes)
+ * Get the routing engine instance
  */
+export function getRoutingEngine() {
+  return import('./routingEngine.js').then(m => m.getRoutingEngine())
+}
 
 /**
- * @typedef {Object} RelayMessage
- * @property {string} messageId - ID ya ujumbe
- * @property {string} senderId - ID ya mtumaji
- * @property {string} text - Maandishi ya ujumbe
- * @property {Object} metadata - Metadata
- * @property {string} relayedAt - Wakati wa relay (ISO timestamp)
- * @property {number} hops - Idadi ya hops
- * @property {string} expiresAt - Wakati wa kuisha (ISO timestamp)
+ * Get the multi-peer relay engine instance
  */
+export function getMultiPeerRelay() {
+  return import('./multiPeerRelay.js').then(m => m.getMultiPeerRelay())
+}
 
 /**
- * @typedef {Object} QuotaInfo
- * @property {number} dailyLimitMB - Quota ya kila siku (MB)
- * @property {number} usedMB - Quota iliyotumika (MB)
- * @property {number} remainingMB - Quota iliyobaki (MB)
- * @property {string} resetAt - Wakati wa reset (ISO timestamp)
- * @property {boolean} isEnabled - Je, relay imewezeshwa?
+ * Get the offline engine instance
  */
+export function getOfflineEngine() {
+  return import('./offlineEngine.js').then(m => m.getOfflineEngine())
+}
 
 /**
- * @typedef {Object} RelayAcknowledgement
- * @property {string} messageId - ID ya ujumbe
- * @property {boolean} relayed - Je, umewekwa kwenye relay?
- * @property {string} relayedAt - Wakati wa relay (ISO timestamp)
- * @property {number} hops - Idadi ya hops
+ * Transport type constants
  */
+export const TRANSPORT_TYPES = {
+  INTERNET: 'internet',
+  RELAY: 'relay',
+  WIFI_DIRECT: 'wifi_direct',
+  LOCAL_WIFI: 'local_wifi',
+  BLUETOOTH: 'bluetooth',
+  MULTI_PEER: 'multi_peer'
+}
 
-/* ══════════════════════════════════════════════════════════════
-   EXPORTS
-   ══════════════════════════════════════════════════════════════ */
+/**
+ * Content type constants
+ */
+export const CONTENT_TYPES = {
+  MESSAGE: 'message',
+  POST: 'post',
+  IMAGE: 'image',
+  VIDEO: 'video',
+  AUDIO: 'audio',
+  FILE: 'file',
+  COMMENT: 'comment',
+  REACTION: 'reaction',
+  GROUP: 'group',
+  COMMUNITY: 'community',
+  CHANNEL: 'channel'
+}
+
+/**
+ * Priority levels
+ */
+export const PRIORITY = {
+  P0: 0, // Critical emergency
+  P1: 1, // Direct personal
+  P2: 2, // Groups/Communities/Channels
+  P3: 3, // Recommended
+  P4: 4  // Low interest
+}
+
+/**
+ * Delivery states
+ */
+export const DELIVERY_STATES = {
+  CREATED: 'created',
+  QUEUED: 'queued',
+  WAITING_CONNECTION: 'waiting_connection',
+  WAITING_RELAY: 'waiting_relay',
+  RELAY_FOUND: 'relay_found',
+  PROVIDER_ACCEPTED: 'provider_accepted',
+  TRANSFERRING: 'transferring',
+  RECEIVED_BY_BACKEND: 'received_by_backend',
+  DELIVERED_TO_RECIPIENT: 'delivered_to_recipient',
+  STORED_LOCALLY: 'stored_locally',
+  FAILED: 'failed',
+  EXPIRED: 'expired',
+  CANCELLED: 'cancelled'
+}
+
+export { createMessageEnvelope } from './transmissionProtocol.js'
 
 export default {
-  ContentProvider,
-  LocalMessagingTransport,
-  InternetRelayTransport,
+  getBluetoothTransport,
+  getWiFiDirectTransport,
+  getInternetRelayTransport,
+  getRoutingEngine,
+  getMultiPeerRelay,
+  getOfflineEngine,
+  TRANSPORT_TYPES,
+  CONTENT_TYPES: {
+    MESSAGE: 'message',
+    POST: 'post',
+    IMAGE: 'image',
+    VIDEO: 'video',
+    AUDIO: 'audio',
+    FILE: 'file',
+    COMMENT: 'comment',
+    REACTION: 'reaction',
+    GROUP: 'group',
+    COMMUNITY: 'community',
+    CHANNEL: 'channel'
+  },
+  PRIORITY: {
+    P0: 0,
+    P1: 1,
+    P2: 2,
+    P3: 3,
+    P4: 4
+  },
+  DELIVERY_STATES: {
+    CREATED: 'created',
+    QUEUED: 'queued',
+    WAITING_CONNECTION: 'waiting_connection',
+    WAITING_RELAY: 'waiting_relay',
+    RELAY_FOUND: 'relay_found',
+    PROVIDER_ACCEPTED: 'provider_accepted',
+    TRANSFERRING: 'transferring',
+    RECEIVED_BY_BACKEND: 'received_by_backend',
+    DELIVERED_TO_RECIPIENT: 'delivered_to_recipient',
+    STORED_LOCALLY: 'stored_locally',
+    FAILED: 'failed',
+    EXPIRED: 'expired',
+    CANCELLED: 'cancelled'
+  }
 }

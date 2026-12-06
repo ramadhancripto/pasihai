@@ -14,6 +14,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
+import { getLiveUpdates } from '../../lib/liveUpdates.js'
 
 /* ── Error handling helper ────────────────────────────────── */
 function handleError(error, context) {
@@ -40,6 +41,11 @@ function mapNotification(row) {
     title: row.title,
     body: row.body || '',
     read: row.read_at !== null,
+    // Contract ya notificationService (sawa na mock): `unread` na `userId`.
+    // Bila haya, kichujio "mpya", hesabu ya unread na kufungua profile ya
+    // mtendaji havikufanya kazi kwenye live mode.
+    unread: row.read_at === null,
+    userId: row.actor_id ?? row.actor_profile?.user_id ?? null,
     createdAt: row.created_at,
     ageMinutes: Math.max(0, Math.floor((Date.now() - new Date(row.created_at).getTime()) / 60000)),
   }
@@ -47,6 +53,13 @@ function mapNotification(row) {
 
 /* ── Supabase Activity Repository ────────────────────────── */
 export const supabaseActivityRepository = {
+  /* Notification mpya (Realtime, au polling kama Realtime haipo). */
+  subscribeNotifications(cb) {
+    let off = null
+    let cancelled = false
+    getLiveUpdates().then((lu) => { if (!cancelled) off = lu.subscribeNotifications(cb) }).catch(() => {})
+    return () => { cancelled = true; if (off) off() }
+  },
   /* ── READ: List notifications ───────────────────────────── */
   async listNotifications(filter = 'all') {
     if (!isSupabaseLive || !supabase) return []
@@ -169,27 +182,45 @@ export const supabaseActivityRepository = {
 
   /* ── WRITE: Create notification (system/internal use) ──── */
   async createNotification(userId, type, actorId, postId, title, body) {
-    if (!userId || !type || !title || !isSupabaseLive || !supabase) return null
-
+    if (!userId || !type || !isSupabaseLive || !supabase) return null
+    // Usalama: table ya notifications haiandikiki moja kwa moja tena (migration 057).
+    // notify_user() inaamua mtendaji kutoka session, inahitaji tukio halisi
+    // (k.m. ombi la urafiki lipo), na inaunda kichwa yenyewe. `actorId`/`title`
+    // vinabaki kwa ulinganifu wa signature lakini HAVITUMWI.
     try {
-      const { data: notification, error } = await supabase
-        .from('notifications')
-        .insert({
-          user_id: userId,
-          type,
-          actor_id: actorId,
-          post_id: postId,
-          title,
-          body: body || null,
-        })
-        .select('id')
-        .single()
-
+      const { data, error } = await supabase.rpc('notify_user', {
+        p_target_user: userId,
+        p_type: type,
+        p_title: title || type,
+        p_body: body || null,
+        p_post_id: postId || null,
+      })
       if (error) throw error
-      return { id: notification.id }
+      return { id: data }
     } catch (err) {
       handleError(err, 'createNotification')
       return null
     }
+  },
+
+
+  /* ── Majina ya contract ya mock (notificationService huyaita) ──
+     Repository Proxy ilikuwa ikiyageuza kuwa LIVE_NOT_IMPLEMENTED kwa sababu
+     live ilitumia markAsRead/markAllAsRead/getUnreadCount pekee. Kosa
+     linarushwa (si `false` kimya) ili UI ionyeshe kushindwa kwa kweli. */
+  async markRead(notificationId) {
+    const ok = await this.markAsRead(notificationId)
+    if (!ok) throw new Error('Taarifa haikuwekwa kama imesomwa. Jaribu tena.')
+    return true
+  },
+
+  async markAllRead() {
+    const ok = await this.markAllAsRead()
+    if (!ok) throw new Error('Taarifa hazikuwekwa kama zimesomwa. Jaribu tena.')
+    return true
+  },
+
+  async countUnread() {
+    return this.getUnreadCount()
   },
 }

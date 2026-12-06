@@ -23,13 +23,14 @@ import {
   IconChevronLeft,
   IconDownload,
   IconFile,
+  IconFollow,
   IconGlobe,
   IconGroup,
-  IconHub,
   IconMapPin,
   IconMegaphone,
   IconPeople,
   IconPlus,
+  IconSettings,
   IconShield,
   IconStar,
 } from '../icons.jsx'
@@ -40,14 +41,13 @@ export { Rail, SectionHead }
 
 export function spaceIcon(type) {
   if (type === 'channel') return IconMegaphone
-  if (type === 'community') return IconGlobe
-  return IconHub
+  return IconGlobe
 }
 
 export function familyLabel(type) {
   if (type === 'channel') return 'Channel'
   if (type === 'community') return 'Jumuiya'
-  return 'Hub'
+  return 'Jumuiya'
 }
 
 /* ── Alama ya ufikivu (hali, si aina ya kitu — §5/§15) ─────── */
@@ -79,6 +79,7 @@ export function SpaceCard({ s, onOpen, onJoin, busy = false }) {
         aria-label={`${s.name} — ${familyLabel(s.type)}`}
         data-tone={s.cover || 'green'}
       >
+        {s.img ? <img className="psh-spc__bandImg" src={s.img} alt="" aria-hidden="true" /> : null}
         <span className="psh-spc__ic" aria-hidden="true">
           <Icon size={22} />
         </span>
@@ -147,6 +148,7 @@ export function ChannelCard({ c, onOpen, onFollow, busy = false }) {
         aria-label={`${c.name} — Channel`}
         data-tone={c.cover || 'blue'}
       >
+        {c.img ? <img className="psh-spc__bandImg" src={c.img} alt="" aria-hidden="true" /> : null}
         <span className="psh-spc__ic" aria-hidden="true">
           <IconMegaphone size={22} />
         </span>
@@ -203,11 +205,13 @@ export function ChannelCard({ c, onOpen, onFollow, busy = false }) {
 
 /* ── Kichwa cha Space (Hub · Jumuiya · Channel) ────────────── */
 
-export function SpaceHeader({ s, onBack, onJoin, onLeave, busy = false }) {
+export function SpaceHeader({ s, onBack, onJoin, onLeave, onManage, busy = false }) {
   const Icon = spaceIcon(s.type)
   return (
     <header className="psh-sph">
-      <div className="psh-sph__band" data-tone={s.cover || 'green'} aria-hidden="true" />
+      <div className="psh-sph__band" data-tone={s.cover || 'green'} aria-hidden="true">
+        {s.img ? <img className="psh-sph__bandImg" src={s.img} alt="" /> : null}
+      </div>
       <div className="psh-sph__top">
         <button type="button" className="psh-sph__back" onClick={onBack} aria-label="Rudi kwenye orodha ya Spaces">
           <IconChevronLeft size={20} />
@@ -244,6 +248,20 @@ export function SpaceHeader({ s, onBack, onJoin, onLeave, busy = false }) {
       </div>
 
       <div className="psh-sph__acts">
+        {/* Entry ya workspace (Owner/Admin — PUBLIC na PRIVATE zinatumia
+            workspace MOJA; hutoka kwenye `manageEntry` ya service — si UI ya kubuni) */}
+        {s.manageEntry && onManage ? (
+          <button
+            type="button"
+            className="psh-btn psh-btn--sm psh-btn--primary psh-sph__manage"
+            onClick={onManage}
+            aria-label="Simamia channel — workspace ya Owner na Admin"
+            data-ws-entry
+          >
+            <IconSettings size={14} />
+            <span>Simamia</span>
+          </button>
+        ) : null}
         {s.membership?.owned ? (
           <span className="psh-sph__rel">
             <IconStar size={14} />
@@ -340,10 +358,18 @@ export function MembersBlock({ team = [], members = [], lead, onOpenProfile, tit
                 >
                   <Avatar user={m} size={40} shape="square" badge={false} />
                   <span className="psh-spw__id">
-                    <span className="psh-spw__name">{m.name}</span>
-                    <span className="psh-spw__sub">{m.handle}</span>
+                    <span className="psh-spw__name">
+                      {m.name}
+                      {m.online ? (
+                        <span className="psh-spw__online" title="Mtandaoni" aria-label="Mtandaoni"> ●</span>
+                      ) : null}
+                    </span>
+                    <span className="psh-spw__sub">
+                      {m.handle}
+                      {m.joinedAt ? ` · tangu ${new Date(m.joinedAt).toLocaleDateString('en-GB')}` : ''}
+                    </span>
                   </span>
-                  <span className={`psh-spw__role psh-spw__role--${m.role.toLowerCase()}`}>{m.role}</span>
+                  <span className={`psh-spw__role psh-spw__role--${String(m.role).toLowerCase()}`}>{m.role}</span>
                 </button>
               </li>
             ))}
@@ -365,8 +391,16 @@ export function MembersBlock({ team = [], members = [], lead, onOpenProfile, tit
                 >
                   <Avatar user={m} size={40} shape="square" badge={false} />
                   <span className="psh-spw__id">
-                    <span className="psh-spw__name">{m.name}</span>
-                    <span className="psh-spw__sub">{m.handle}</span>
+                    <span className="psh-spw__name">
+                      {m.name}
+                      {m.online ? (
+                        <span className="psh-spw__online" title="Mtandaoni" aria-label="Mtandaoni"> ●</span>
+                      ) : null}
+                    </span>
+                    <span className="psh-spw__sub">
+                      {m.handle}
+                      {m.joinedAt ? ` · tangu ${new Date(m.joinedAt).toLocaleDateString('en-GB')}` : ''}
+                    </span>
                   </span>
                   <span className="psh-spw__member">{m.role}</span>
                 </button>
@@ -508,13 +542,16 @@ export function StatGrid({ stats, type = 'place' }) {
 
 /* ── Hali tupu (§47) ───────────────────────────────────────── */
 
-export function SpaceEmpty({ onAction }) {
+export function SpaceEmpty({ title, text, onAction, actionLabel = 'Unda Space' }) {
   return (
     <div className="psh-spe">
-      <IconHub size={22} />
+      <IconGlobe size={22} />
+      {title ? <p className="psh-spe__t">{title}</p> : null}
+      {text ? <p className="psh-spe__x">{text}</p> : null}
       {onAction ? (
-        <button type="button" className="psh-btn psh-btn--sm psh-btn--primary" onClick={onAction} aria-label="Unda Space">
+        <button type="button" className="psh-btn psh-btn--sm psh-btn--primary" onClick={onAction} aria-label={actionLabel}>
           <IconPlus size={15} />
+          {actionLabel !== 'Unda Space' ? actionLabel : null}
         </button>
       ) : null}
     </div>
@@ -523,8 +560,8 @@ export function SpaceEmpty({ onAction }) {
 
 /* ── Kadi ndogo ya mapitio (Muhtasari) ────────────────────── */
 
-export function MiniRow({ icon = 'hub', title, text, actionLabel, onAction }) {
-  const Icon = icon === 'file' ? IconFile : icon === 'group' ? IconGroup : icon === 'event' ? IconCalendarAdd : IconHub
+export function MiniRow({ icon = 'globe', title, text, actionLabel, onAction }) {
+  const Icon = icon === 'file' ? IconFile : icon === 'group' ? IconGroup : icon === 'event' ? IconCalendarAdd : IconGlobe
   return (
     <article className="psh-spmini">
       <span className="psh-spmini__ic" aria-hidden="true">

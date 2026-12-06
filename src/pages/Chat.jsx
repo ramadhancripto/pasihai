@@ -13,10 +13,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import useAsyncData from '../hooks/useAsyncData.js'
 import { chatService } from '../services/chatService.js'
+import { isSupabaseLive } from '../lib/supabaseClient.js'
+import { CHAT_MEDIA_MIME_TYPES } from '../utils/chatMedia.js'
 import { systemService } from '../services/systemService.js'
 import Sheet from '../components/Sheet.jsx'
 import Thread from '../components/chat/Thread.jsx'
 import GroupWizard from '../components/chat/GroupWizard.jsx'
+import GroupGovernance from '../components/chat/GroupGovernance.jsx'
 import { ChatAvatar } from '../components/chat/ChatBits.jsx'
 import {
   NewChatPanel,
@@ -79,13 +82,24 @@ export default function Chat({ onToast, onOpenContacts }) {
 
   const refresh = useCallback(() => setKey((k) => k + 1), [])
 
-  /* Risiti za thread zinapoingia (mock: majaribio · halisi: realtime
-     itakapokuwepo) — thread inajirefresh. Mfumo halisi hauna realtime
-     bado, hivyo hii inarudi no-op na UI haidai mabadiliko yoyote. */
+  /* Ujumbe mpya / risiti: orodha na thread zinajirefresh.
+     Mock: notify ya ndani. Live: Realtime au polling ya akiba. */
+  useEffect(() => chatService.subscribeAll(refresh), [refresh])
+
+  /* Open Group Home kutoka GroupWizard (App panel): fungua kikundi
+     kilichoundwa mara moja — bendera inafutwa mara moja (hakuna
+     ufunguzi wa kimya wa kikundi kila ukurasa). */
   useEffect(() => {
-    if (!activeId) return undefined
-    return chatService.subscribeThread(activeId, refresh)
-  }, [activeId, refresh])
+    const open = (id) => {
+      if (!id) return
+      try { sessionStorage.removeItem('pasihai_open_group') } catch {}
+      setActiveId(id)
+    }
+    try { open(sessionStorage.getItem('pasihai_open_group')) } catch {}
+    const onEvt = (e) => open(e.detail?.id)
+    window.addEventListener('pasihai-open-group', onEvt)
+    return () => window.removeEventListener('pasihai-open-group', onEvt)
+  }, [])
 
   /* Panel navigation: fungua (kwa mrundi) · rudi · funga */
   const go = (id) => {
@@ -145,12 +159,21 @@ export default function Chat({ onToast, onOpenContacts }) {
   }
 
   const react = async (msgId, reaction) => {
-    await chatService.reactToMessage(activeId, msgId, reaction)
-    refresh()
+    try {
+      await chatService.reactToMessage(activeId, msgId, reaction)
+      refresh()
+    } catch (e) {
+      onToast?.(e?.message || 'Hisia haikuwekwa. Jaribu tena.')
+    }
   }
 
   const resolveMedia = async (msgId, choice) => {
-    await chatService.resolveMedia(activeId, msgId, choice)
+    try {
+      await chatService.resolveMedia(activeId, msgId, choice)
+    } catch (e) {
+      onToast?.(e?.message || 'Haikuwezekana kuchagua njia ya kutuma.')
+      return
+    }
     onToast?.(
       choice === 'data-now'
         ? 'Inatumwa kwa Data yako — uamuzi wako'
@@ -161,8 +184,39 @@ export default function Chat({ onToast, onOpenContacts }) {
     refresh()
   }
 
+  /* Live: chagua faili halisi → pakia (bucket PRIVATE) → ujumbe. Mock: mtiririko wa sera ya media. */
+  const pickFile = () => new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = CHAT_MEDIA_MIME_TYPES.join(',')
+    input.onchange = () => resolve(input.files?.[0] || null)
+    input.addEventListener('cancel', () => resolve(null))
+    input.click()
+  })
+
   const attach = async (convId) => {
-    const g = await chatService.attachMedia(convId)
+    if (isSupabaseLive) {
+      const file = await pickFile()
+      if (!file) return
+      setBusy(true)
+      try {
+        await chatService.sendAttachment(convId, file)
+        onToast?.('Faili limetumwa')
+        refresh()
+      } catch (e) {
+        onToast?.(e?.message || 'Faili halikutumwa.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+    let g
+    try {
+      g = await chatService.attachMedia(convId)
+    } catch (e) {
+      onToast?.(e?.message || 'Faili halikuambatishwa.')
+      return
+    }
     setGuard(g)
     go('mediaguard')
     refresh() /* ujumbe mpya unaonekana kwenye thread (inasubiri chaguo) */
@@ -218,10 +272,11 @@ export default function Chat({ onToast, onOpenContacts }) {
 
   /* Uundaji wa kikundi — wizard (M1) inaita hii. Hitilafu HAIFICHWI:
      wizard inaonyesha ujumbe halisi wa backend (hakuna “success” ya uongo, §56). */
-  const createGroup = async (draft) => {
-    const created = await chatService.createGroup(draft)
-    close()
-    setActiveId(created.id)
+  /* HATUFUNGI session hapa: GroupWizard inaonyesha "Group Created!"
+     (hatua 8) na View Group ndio unafungua kikundi (§56). */
+  const createGroup = async (payload) => {
+    /* files ndani ya payload (si opts) — dp/cover hupakiwa */
+    const created = await chatService.createGroup(payload || {})
     const warn =
       Array.isArray(created?.warnings) && created.warnings.length ? ` — ${created.warnings.join('; ')}` : ''
     onToast?.(`Kikundi “${created.title}” kimeundwa — wanachama ${created.members}${warn}`)
@@ -265,7 +320,17 @@ export default function Chat({ onToast, onOpenContacts }) {
         return {
           title: 'Kikundi Kipya',
           back: true,
-          body: <GroupWizard onCreate={createGroup} onToast={onToast} />,
+          body: (
+            <GroupWizard
+              onCreate={createGroup}
+              onOpenGroup={(c) => {
+                close()
+                setActiveId(c.id)
+              }}
+              onClose={close}
+              onToast={onToast}
+            />
+          ),
         }
       case 'requests':
         return {
@@ -349,6 +414,12 @@ export default function Chat({ onToast, onOpenContacts }) {
           title: 'Mipangilio ya kikundi',
           back: true,
           body: <GroupSettingsGroupBody convId={activeId} onToast={onToast} onRefresh={refresh} />,
+        }
+      case 'governance':
+        return {
+          title: 'Uongozi wa kikundi',
+          back: true,
+          body: <GroupGovernance convId={activeId} onToast={onToast} />,
         }
       case 'groupedit':
         return {
@@ -570,7 +641,7 @@ export default function Chat({ onToast, onOpenContacts }) {
                     </span>
                     {c.parentContext ? (
                       <span className="psh-chat__context">
-                        {c.parentContext.type === 'hub' ? <IconHub size={12} /> : <IconSpaces size={12} />}
+                        <IconSpaces size={12} />
                       </span>
                     ) : null}
                     <span className="psh-chat__rowtext">{c.last?.text}</span>

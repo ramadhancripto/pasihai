@@ -1,7 +1,7 @@
 // ══════════════════════════════════════════════════════════════
 // PASIHAI — CHANNEL PAGE (tawi la KUCHAPISHA)
 //
-// Tofauti na Hub/Jumuiya: Channel ni creator → content → hadhira.
+// Tofauti na Jumuiya: Channel ni creator → content → hadhira.
 // Kwa hivyo muundo ni tofauti (§30/§31):
 //   Header → Tabs → [Vilivyoteuliwa · Mapya · Media · Kuhusu]
 //   + sehemu ya msimamizi (creator view) kwa channel zangu.
@@ -15,6 +15,9 @@
 import { useCallback, useState } from 'react'
 
 import FeedList from '../feed/FeedList.jsx'
+import ChannelWorkspace from './ChannelWorkspace.jsx'
+import SpaceListing from './SpaceListing.jsx'
+import ChannelLearning from './ChannelLearning.jsx'
 import useAsyncData from '../../hooks/useAsyncData.js'
 import { spacesService } from '../../services/spacesService.js'
 import {
@@ -50,9 +53,10 @@ export default function ChannelPage({
   onRefreshFeed,
   feedVersion = 0,
 }) {
-  const [tab, setTab] = useState('vilivyoteuliwa')
+  const [tab, setTab] = useState(null) /* default = nav[0] (private=home · public=featured) */
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [manage, setManage] = useState(false)
   const channel = useAsyncData(() => spacesService.getChannel(id), [id, version])
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
@@ -87,6 +91,25 @@ export default function ChannelPage({
       reload()
     })
 
+  /* Hatua 3: member nav (private) vs tabs zilizopo (public) */
+  const nav = channel?.tabs?.length ? channel.tabs : []
+  const cur = tab && nav.some((t) => t.id === tab) ? tab : nav[0]?.id
+  const goPosts = () => setTab(channel.privateChannel ? 'posts' : 'mapya')
+  const goAbout = () => setTab(channel.privateChannel ? 'about' : 'kuhusu')
+
+  if (channel?.missing) {
+    return (
+      <div className="psh-sp">
+        <p className="psh-sp__loading">
+          Channel haipo kwenye kikao hiki — inaweza kuwa imeondolewa au haipo tena.
+        </p>
+        <button type="button" className="psh-btn" onClick={onBack}>
+          Rudi kwenye orodha ya Spaces
+        </button>
+      </div>
+    )
+  }
+
   if (!channel) {
     return (
       <div className="psh-sp">
@@ -97,12 +120,18 @@ export default function ChannelPage({
     )
   }
 
+  /* ── Owner/Admin Workspace (private channel pekee) ───────── */
+  if (manage) {
+    return <ChannelWorkspace id={id} onBack={() => { setManage(false); reload() }} onToast={onToast} onOpenPanel={onOpenPanel} />
+  }
+
   const compose = () =>
     onOpenPanel?.({ type: 'compose', payload: { kind: 'text', spaceId: id, spaceName: channel.name } })
 
   const feedProps = {
     spaceId: id,
     spaceLabel: channel.name,
+    engagement: channel.engagement,
     onOpenProfile,
     onToast,
     onOpenPanel,
@@ -116,12 +145,19 @@ export default function ChannelPage({
 
   return (
     <div className="psh-sp psh-sp--channel psh-sp--detail" data-space={id} data-type="channel">
-      <SpaceHeader s={channel} onBack={onBack} onJoin={follow} onLeave={unfollow} busy={busy} />
+      <SpaceHeader
+        s={channel}
+        onBack={onBack}
+        onJoin={follow}
+        onLeave={unfollow}
+        onManage={channel.manageEntry ? () => setManage(true) : undefined}
+        busy={busy}
+      />
 
-      <SpaceTabs tabs={channel.tabs} active={tab} onChange={setTab} label={`Sehemu za ${channel.name}`} />
+      <SpaceTabs tabs={channel.tabs} active={cur} onChange={setTab} label={`Sehemu za ${channel.name}`} />
 
       {/* ── Vilivyoteuliwa ────────────────────────────────── */}
-      {tab === 'vilivyoteuliwa' ? (
+      {cur === 'home' || cur === 'vilivyoteuliwa' ? (
         <div className="psh-sp__pane">
           <div className="psh-sp__bar">
             <p className="psh-sp__barlabel">Vilivyoteuliwa na msimamizi</p>
@@ -143,20 +179,21 @@ export default function ChannelPage({
         </div>
       ) : null}
 
-      {/* ── Mapya ─────────────────────────────────────────── */}
-      {tab === 'mapya' ? (
+      {/* ── Machapisho/Mapya — private: unified listing (Hatua 4);
+             public: feed ile ile (haibadiliki) ───────────────── */}
+      {cur === 'posts' || cur === 'mapya' ? (
         <div className="psh-sp__pane">
           <div className="psh-sp__bar">
             <p className="psh-sp__barlabel">
               Machapisho {channel.stats?.posts ?? 0} · hadhira {channel.membersLabel}
             </p>
           </div>
-          <FeedList {...feedProps} filter="all" />
+          {channel.privateChannel ? <SpaceListing id={id} /> : <FeedList {...feedProps} filter="all" />}
         </div>
       ) : null}
 
       {/* ── Media (uwasilishaji kwa aina) ─────────────────── */}
-      {tab === 'media' ? (
+      {cur === 'media' ? (
         <div className="psh-sp__pane">
           <div className="psh-sp__bar">
             <p className="psh-sp__barlabel">Media {channel.sections.media.length}</p>
@@ -172,8 +209,62 @@ export default function ChannelPage({
         </div>
       ) : null}
 
+      {/* ── Mafunzo (Hatua 3 — hakuna rekodi → hali halisi) ── */}
+      {cur === 'learning' ? (
+        <div className="psh-sp__pane">
+          <div className="psh-sp__bar">
+            <p className="psh-sp__barlabel">Mafunzo</p>
+          </div>
+          <ChannelLearning />
+        </div>
+      ) : null}
+
+      {/* ── Rasilimali (Save Offline ileile — halisi) ─────── */}
+      {cur === 'resources' ? (
+        <div className="psh-sp__pane">
+          <div className="psh-sp__bar">
+            <p className="psh-sp__barlabel">Rasilimali {channel.sections.about.resources.length}</p>
+          </div>
+          {channel.sections.about.resources.length ? (
+            channel.sections.about.resources.map((r) => (
+              <ResourceRow key={r.id} r={r} onSave={saveResource} busy={busy} />
+            ))
+          ) : (
+            <SpaceEmpty
+              title="Hakuna rasilimali bado"
+              text="Rasilimali ni hati, video au sauti ambazo zinaweza kuhifadhiwa bila mtandao."
+            />
+          )}
+        </div>
+      ) : null}
+
+      {/* ── Wanachama (timu halisi + faragha ya hidden) ──── */}
+      {cur === 'members' ? (
+        <div className="psh-sp__pane">
+          <div className="psh-sp__bar">
+            <p className="psh-sp__barlabel">
+              Wanachama {channel.stats?.members ?? '—'} · orodha hapa {(channel.people?.members || []).filter((m) => !m.isTeam).length}
+            </p>
+          </div>
+          <MembersBlock
+            team={channel.people?.team || []}
+            members={(channel.people?.members || []).filter((m) => !m.isTeam)}
+            lead={channel.people?.lead || null}
+            onOpenProfile={onOpenProfile}
+            title={`Wanachama wa ${channel.name}`}
+          />
+          {(channel.people?.members || []).filter((m) => !m.isTeam).length === 0 &&
+          (channel.stats?.members ?? 0) > 0 ? (
+            <p className="psh-sp__text">
+              Orodha ya wanachama wa kawaida ni faragha kwenye channel hii (muonekano {channel.visibilityLabel}) —
+              timu inaonyeshwa hapo juu. Jumla: {channel.stats?.members ?? '—'} wanachama.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* ── Kuhusu (+ msimamizi) ──────────────────────────── */}
-      {tab === 'kuhusu' ? (
+      {cur === 'about' || cur === 'kuhusu' ? (
         <div className="psh-sp__pane">
           <section className="psh-sp__card" aria-label="Kuhusu channel">
             <h2 className="psh-sp__h">Kuhusu</h2>
@@ -211,7 +302,7 @@ export default function ChannelPage({
                   </button>
                 </li>
                 <li>
-                  <button type="button" className="psh-sp__manageRow" onClick={() => setTab('mapya')}>
+                  <button type="button" className="psh-sp__manageRow" onClick={goPosts}>
                     <span className="psh-sp__mgicon" aria-hidden="true"><IconPeople size={18} /></span>
                     <span>Hadhira — machapisho na mwingiliano</span>
                   </button>
@@ -267,7 +358,7 @@ export default function ChannelPage({
                   </button>
                 </li>
                 <li>
-                  <button type="button" className="psh-sp__manageRow" onClick={() => setTab('kuhusu')}>
+                  <button type="button" className="psh-sp__manageRow" onClick={goAbout}>
                     <span className="psh-sp__mgicon" aria-hidden="true"><IconGauge size={18} /></span>
                     <span>Takwimu — zinazoonekana hapa chini</span>
                   </button>
@@ -300,7 +391,7 @@ export default function ChannelPage({
               title={channel.sections.about.events[0].media?.caption || 'Tukio'}
               text={channel.sections.about.events[0].text}
               actionLabel="Mapya"
-              onAction={() => setTab('mapya')}
+              onAction={goPosts}
             />
           ) : null}
 

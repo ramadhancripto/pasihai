@@ -42,7 +42,7 @@ const ENTITY_VOCABULARY = {
     member: 'Mwanachama',
   },
   actions: {
-    person: 'Fuata',
+    person: 'Omba urafiki',
     channel: 'Fuata',
     hub: 'Jiunge',
     community: 'Jiunge',
@@ -275,6 +275,36 @@ export const supabaseIdentityRepository = {
     }
   },
 
+  /* ── USERNAME UNIQUENESS (Private Channel · Page1) ─────────
+     Ukaguzi wa moja kwa moja kwenye profiles (username au handle).
+     Tofauti na searchUsers: makosa ya mtandau HURIUSHIWA hapa —
+     hurushwa juu ili UI ionyeshe hali ya "error" na SIITANGAZE
+     username kuwa available bila kuhakiki. */
+  async findUserByUsername(username) {
+    if (!isSupabaseLive || !supabase) return null
+    const u = String(username || '')
+      .toLowerCase()
+      .replace(/^@+/, '')
+    if (!u) return null
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('user_id, username, handle, display_name')
+      .or(`username.eq.${u},handle.eq.@${u}`)
+      .is('deleted_at', null)
+      .limit(1)
+    if (error) {
+      throw new Error('Imeshindwa kuhakiki jina la mtumiaji. Angalia mtandao na ujaribu tena.')
+    }
+    const row = data?.[0]
+    if (!row) return null
+    return {
+      id: row.user_id,
+      name: row.display_name || '',
+      handle: row.handle || (row.username ? `@${row.username}` : ''),
+    }
+  },
+
   /* ── SEARCH: Users by name/handle (for @mentions) ───────── */
   async searchUsers(query, limit = 8) {
     if (!isSupabaseLive || !supabase) return []
@@ -420,51 +450,34 @@ export const supabaseIdentityRepository = {
   },
 
   /* ── WRITE: Toggle follow ────────────────────────────────── */
+  /* Ukaguzi 2026-11-28: ilirudisha boolean, lakini kila caller (panels, FeedList,
+     FeedPanels) inasoma `res.following` — kwenye live kufuata kulionyesha
+     "Umekoma kufuata". Sasa umbo ni sawa na mock: { id, following, state },
+     na status inasomwa kutoka DB (067: akaunti binafsi → 'requested'). */
   async toggleFollow(id, on, options = {}) {
-    if (!isSupabaseLive || !supabase) return false
-
+    const fail = { id, following: !on, state: 'error' }
+    if (!isSupabaseLive || !supabase) return fail
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
+      if (!user) return fail
       if (on) {
-        // Follow - INSERT inahitaji idempotency_key
-        const insertData = {
-          follower_id: user.id,
-          followee_id: id,
-        }
-
-        if (options.idempotencyKey) {
-          insertData.idempotency_key = options.idempotencyKey
-        }
-
-        const { error } = await supabase
-          .from('follows')
-          .insert(insertData)
-
-        if (error) {
-          // Ignore duplicate key error (already following au idempotency conflict)
-          if (error.code === '23505') {
-            console.log('[IdentityRepo] Duplicate follow detected, already following')
-            return true
-          }
-          throw error
-        }
-        return true
-      } else {
-        // Unfollow - DELETE ni idempotent
-        const { error } = await supabase
-          .from('follows')
-          .delete()
-          .eq('follower_id', user.id)
-          .eq('followee_id', id)
-
-        if (error) throw error
-        return false
+        const insertData = { follower_id: user.id, followee_id: id }
+        if (options.idempotencyKey) insertData.idempotency_key = options.idempotencyKey
+        const { error } = await supabase.from('follows').insert(insertData)
+        if (error && error.code !== '23505') throw error
+        const { data: row, error: readErr } = await supabase
+          .from('follows').select('status').eq('follower_id', user.id).eq('followee_id', id).maybeSingle()
+        if (readErr) throw readErr
+        if (row?.status === 'accepted') return { id, following: true, state: 'following' }
+        if (row?.status === 'pending') return { id, following: false, state: 'requested' }
+        return fail
       }
+      const { error } = await supabase.from('follows').delete().eq('follower_id', user.id).eq('followee_id', id)
+      if (error) throw error
+      return { id, following: false, state: 'unfollowed' }
     } catch (err) {
       handleError(err, 'toggleFollow')
-      return false
+      return fail
     }
   },
 

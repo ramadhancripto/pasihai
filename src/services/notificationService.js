@@ -27,6 +27,13 @@ export const notificationService = {
     const items = await activityRepository.listNotifications()
     return items.filter((n) => n.unread).length
   },
+  /** cb() inaitwa notification mpya inapoingia (live). Mock: hakuna chanzo → no-op. */
+  subscribe(cb) {
+    if (typeof activityRepository.subscribeNotifications !== 'function') return () => {}
+    const off = activityRepository.subscribeNotifications(cb)
+    return typeof off === 'function' ? off : () => {}
+  },
+
   async markRead(id) {
     return activityRepository.markRead(id)
   },

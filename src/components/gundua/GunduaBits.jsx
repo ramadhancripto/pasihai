@@ -3,7 +3,7 @@
 //
 // Lugha ya kuona ya PASIHAI (si ya WhatsApp):
 //   · kila AINA ya entity ina kadi YAKE: mtu · biashara · channel ·
-//     jumuiya · hub · kikundi · live
+//     jumuiya · kikundi · live
 //   · kichwa cha kadi = "band" ya rangi ya PASIHAI yenye icon ya aina
 //     (green = msingi · blue = taarifa · gold = tahadhari/highlight)
 //   · vitendo ni vya MUKTADHA (Tazama Biashara · Fuata · Jiunge · Anza Chat)
@@ -17,6 +17,7 @@ import {
   IconCheck,
   IconComment,
   IconGlobe,
+  IconGrid,
   IconGroup,
   IconHeadset,
   IconHub,
@@ -33,16 +34,17 @@ import {
   IconStar,
   IconStorefront,
   IconTag,
+  IconText,
 } from '../icons.jsx'
 
 export const MODULE_ICON = { spark: IconSpark, people: IconPeople, megaphone: IconMegaphone, live: IconLive }
 export const CAT_ICON = {
-  store: IconStorefront, personSearch: IconPersonSearch, group: IconGroup, hub: IconHub,
+  store: IconStorefront, personSearch: IconPersonSearch, group: IconGroup,
   globe: IconGlobe, personAdd: IconPersonAdd, channel: IconMegaphone, people: IconPeople,
-  live: IconLive, spark: IconSpark,
+  live: IconLive, spark: IconSpark, grid: IconGrid, play: IconPlay, text: IconText,
 }
 export const KIND_ICON = {
-  business: IconStorefront, channel: IconMegaphone, hub: IconHub, community: IconGlobe,
+  business: IconStorefront, channel: IconMegaphone, community: IconGlobe,
   group: IconGroup, person: IconPersonSearch, live: IconLive, room: IconHeadset,
 }
 
@@ -88,15 +90,21 @@ export function CategoryModule({ cat, onSelect }) {
 
 /* Maelezo ya sehemu (hint) hayaonyeshwi kwa default — majina tu.
    Weka showHint kwa hali ya kutokuwa na matokeo (kazi ya kiutendaji). */
-export function SectionHead({ title, hint, showHint = false, actionLabel = 'Zote', onAction }) {
+export function SectionHead({ title, hint, showHint = false, icon: Icon = null, actionLabel = 'Ona zote', onAction }) {
   return (
     <header className="psh-gu-sechead">
       <div className="psh-gu-sechead__text">
+        {Icon ? (
+          <span className="psh-gu-sechead__ic" aria-hidden="true">
+            <Icon size={15} />
+          </span>
+        ) : null}
         <h2 className="psh-gu-sechead__title">{title}</h2>
       </div>
       {onAction ? (
-        <button type="button" className="psh-gu-sechead__action" onClick={onAction} aria-label={actionLabel}>
-          <IconArrowRight size={15} />
+        <button type="button" className="psh-gu-sechead__action" onClick={onAction} aria-label={`${actionLabel}: ${title}`}>
+          <span className="psh-gu-sechead__actionlabel">{actionLabel}</span>
+          <IconArrowRight size={14} />
         </button>
       ) : null}
     </header>
@@ -117,11 +125,16 @@ export function Rail({ children, name }) {
 
 export function PersonCard({ p, onOpen, onMore, onAdd, onAccept, onDecline, onChat, onInvite, onFollow, onConnect }) {
   const state = p.friendState
+  const canFollow = p.followable || p.following
   return (
     <article className="psh-gu-card psh-gu-card--person" data-kind="person">
       <button type="button" className="psh-gu-card__main" onClick={() => onOpen(p)} aria-label={`${p.name} — wasifu`}>
         <span className="psh-gu-card__top">
-          <span className={`psh-gu-ava psh-gu-ava--${p.tone || 'green'}`}>{initialsOf(p.name)}</span>
+          {p.img ? (
+            <img className="psh-gu-ava psh-gu-ava--img" src={p.img} alt="" width="40" height="40" loading="lazy" />
+          ) : (
+            <span className={`psh-gu-ava psh-gu-ava--${p.tone || 'green'}`}>{initialsOf(p.name)}</span>
+          )}
           <span className="psh-gu-card__id">
             <span className="psh-gu-card__name">
               {p.name}
@@ -170,9 +183,21 @@ export function PersonCard({ p, onOpen, onMore, onAdd, onAccept, onDecline, onCh
             <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onAdd(p)}>
               <IconPersonAdd size={15} /> Omba Urafiki
             </button>
-            <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onChat(p)}>
-              <IconComment size={15} /> Ujumbe
-            </button>
+            {canFollow ? (
+              p.following ? (
+                <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onFollow?.(p, false)}>
+                  <IconCheck size={15} /> Unafuatilia
+                </button>
+              ) : (
+                <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onFollow?.(p, true)}>
+                  Fuata
+                </button>
+              )
+            ) : (
+              <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onChat(p)}>
+                <IconComment size={15} /> Ujumbe
+              </button>
+            )}
           </>
         ) : null}
         {state === 'no_account' ? (
@@ -224,6 +249,11 @@ export function BusinessCard({ b, onOpen, onMore, onChat }) {
           {b.verified ? <IconCheck size={13} strokeWidth={2.2} className="psh-gu-verified" /> : null}
         </span>
         <span className="psh-gu-card__sub">{b.subtitle || b.category}</span>
+        {b.location ? (
+          <span className="psh-gu-meta">
+            <IconMapPin size={12} /> {b.location}
+          </span>
+        ) : null}
         {typeof b.distanceKm === 'number' ? (
           <span className="psh-gu-meta">
             <IconMapPin size={12} /> {b.distanceKm} km kutoka hapa
@@ -253,7 +283,7 @@ export function BusinessCard({ b, onOpen, onMore, onChat }) {
       <span className="psh-gu-card__acts">
         <QuickMore label={`Vitendo zaidi: ${b.name}`} onClick={() => onMore(b)} />
         <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onOpen(b)}>
-          Tazama
+          Tembelea
         </button>
         <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onChat(b)}>
           <IconComment size={15} /> Chat
@@ -268,19 +298,25 @@ export function BusinessCard({ b, onOpen, onMore, onChat }) {
 export function ChannelCard({ c, onOpen, onMore, onFollow }) {
   return (
     <article className="psh-gu-card psh-gu-card--channel" data-kind="channel">
-      <span className="psh-gu-band psh-gu-band--channel" aria-hidden="true">
-        <IconMegaphone size={22} />
-        {c.category ? <span className="psh-gu-band__label">{c.category}</span> : null}
-      </span>
-
       <button type="button" className="psh-gu-card__main" onClick={() => onOpen(c)} aria-label={`${c.name} — channel`}>
-        <span className="psh-gu-card__name">
-          {c.name}
-          {c.verified ? <IconCheck size={13} strokeWidth={2.2} className="psh-gu-verified" /> : null}
+        <span className="psh-gu-card__top">
+          {c.img ? (
+            <img className="psh-gu-ava psh-gu-ava--img" src={c.img} alt="" width="40" height="40" loading="lazy" />
+          ) : (
+            <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'blue'}`}>{initialsOf(c.name)}</span>
+          )}
+          <span className="psh-gu-card__id">
+            <span className="psh-gu-card__name">
+              {c.name}
+              {c.verified ? <IconCheck size={13} strokeWidth={2.2} className="psh-gu-verified" /> : null}
+            </span>
+            <span className="psh-gu-card__sub">{c.handle}</span>
+          </span>
         </span>
         <span className="psh-gu-meta">
-          {formatCount(c.followers)} wafuatiliaji · {c.language || 'Kiswahili'}
+          ★ {formatCount(c.followers)} wafuasi{c.category ? ` · ${c.category}` : ''}
         </span>
+        {c.bio ? <span className="psh-gu-card__desc">{c.bio}</span> : null}
         {c.preview ? (
           <span className="psh-gu-preview">
             <span className="psh-gu-preview__label">Kutoka channel · {c.preview.at}</span>
@@ -292,6 +328,9 @@ export function ChannelCard({ c, onOpen, onMore, onFollow }) {
 
       <span className="psh-gu-card__acts">
         <QuickMore label={`Vitendo zaidi: ${c.name}`} onClick={() => onMore(c)} />
+        <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onOpen(c)}>
+          Tazama
+        </button>
         {c.following ? (
           <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onFollow(c, false)}>
             <IconCheck size={15} /> Unafuatilia
@@ -306,21 +345,33 @@ export function ChannelCard({ c, onOpen, onMore, onFollow }) {
   )
 }
 
-/* ── Kadi: hub · jumuiya (spaces za umma) ──────────────────── */
+/* ── Kadi: jumuiya (spaces za umma) ─────────────────────────── */
 
 export function SpaceCard({ s, variant, onOpen, onMore, onJoin }) {
-  const Icon = variant === 'community' ? IconGlobe : IconHub
+  const Icon = variant === 'community' ? IconGlobe : IconGlobe
   const joined = !!s.joined
+  const isCommunity = variant === 'community'
   return (
     <article className={`psh-gu-card psh-gu-card--space`} data-kind={variant}>
-      <span className={`psh-gu-band psh-gu-band--${variant}`} aria-hidden="true">
-        <Icon size={22} />
-        <span className="psh-gu-band__label">{variant === 'community' ? 'Jumuiya ya Wazi' : 'Hub ya Wazi'}</span>
-      </span>
+      {s.img ? (
+        <span className="psh-gu-cover" aria-hidden="true">
+          <img src={s.img} alt="" loading="lazy" />
+        </span>
+      ) : (
+        <span className={`psh-gu-band psh-gu-band--${variant}`} aria-hidden="true">
+          <Icon size={22} />
+          <span className="psh-gu-band__label">{isCommunity ? 'Jumuiya ya Wazi' : 'Hub ya Wazi'}</span>
+        </span>
+      )}
 
       <button type="button" className="psh-gu-card__main" onClick={() => onOpen(s)} aria-label={`${s.name} — ${variant}`}>
-        <span className="psh-gu-card__name">{s.name}</span>
+        <span className="psh-gu-card__name">
+          {s.name}
+          {s.verified ? <IconCheck size={13} strokeWidth={2.2} className="psh-gu-verified" /> : null}
+        </span>
+        {s.bio ? <span className="psh-gu-card__desc">{s.bio}</span> : null}
         <span className="psh-gu-meta">
+          {s.category ? <span className="psh-gu-tag">{s.category}</span> : null}
           <IconMapPin size={12} />
           {s.place ? `${s.place.mji}${s.place.mkoa && s.place.mkoa !== s.place.mji ? `, ${s.place.mkoa}` : ''}` : 'Tanzania'}
           <span className="psh-gu-meta__sep">· Wanachama {formatCount(s.members || s.followers)}</span>
@@ -332,13 +383,29 @@ export function SpaceCard({ s, variant, onOpen, onMore, onJoin }) {
 
       <span className="psh-gu-card__acts">
         <QuickMore label={`Vitendo zaidi: ${s.name}`} onClick={() => onMore(s)} />
-        {joined ? (
+        {joined && isCommunity ? (
           <span className="psh-gu-chip-ok">
             <IconCheck size={13} strokeWidth={2.2} /> Umejiunga
           </span>
+        ) : null}
+        {isCommunity ? (
+          joined ? (
+            <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onOpen(s)}>
+              Angalia
+            </button>
+          ) : (
+            <>
+              <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onOpen(s)}>
+                Angalia
+              </button>
+              <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onJoin(s, variant)}>
+                Jiunge
+              </button>
+            </>
+          )
         ) : (
-          <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onJoin(s, variant)}>
-            {variant === 'community' ? 'Jiunge na Jumuiya' : 'Jiunge na Hub'}
+          <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onOpen(s)}>
+            Explore Hub
           </button>
         )}
       </span>
@@ -358,26 +425,103 @@ export function GroupCard({ g, onOpen, onMore, onJoin }) {
 
       <button type="button" className="psh-gu-card__main" onClick={() => onOpen(g)} aria-label={`${g.name} — kikundi`}>
         <span className="psh-gu-card__name">{g.name}</span>
+        {g.purpose ? <span className="psh-gu-card__desc">{g.purpose}</span> : null}
         <span className="psh-gu-meta">
+          {g.categoryLabel ? <span className="psh-gu-tag">{g.categoryLabel}</span> : null}
           {formatCount(g.members)} wanachama
           {g.nextSession ? <span className="psh-gu-meta__sep">· Safari ijayo: {g.nextSession}</span> : null}
-        </span>
-        <span className="psh-gu-note-inline">
-          <IconComment size={12} /> Mazungumzo yanatumia Chat ya PASIHAI
         </span>
       </button>
 
       <span className="psh-gu-card__acts">
         <QuickMore label={`Vitendo zaidi: ${g.name}`} onClick={() => onMore(g)} />
         {g.joined ? (
-          <span className="psh-gu-chip-ok">
-            <IconCheck size={13} strokeWidth={2.2} /> Umejiunga · ipo kwenye Chat
-          </span>
+          <>
+            <span className="psh-gu-chip-ok">
+              <IconCheck size={13} strokeWidth={2.2} /> Umejiunga
+            </span>
+            <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onOpen(g)}>
+              Angalia
+            </button>
+          </>
         ) : (
           <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={() => onJoin(g, 'group')}>
-            Jiunge na Kikundi
+            Jiunge
           </button>
         )}
+      </span>
+    </article>
+  )
+}
+
+/* ── Kadi: Maombi ya Urafiki (sehemu ya watu) ─────────────── */
+
+export function RequestsCard({ count, onOpen }) {
+  if (!count) return null
+  return (
+    <article className="psh-gu-card psh-gu-card--req" data-kind="requests">
+      <button type="button" className="psh-gu-card__main" onClick={onOpen} aria-label={`${count} maombi ya urafiki — angalia`}>
+        <span className="psh-gu-reqbadge" aria-hidden="true">
+          <IconPeople size={22} />
+          <i className="psh-gu-reqbadge__n">{count > 9 ? '9+' : count}</i>
+        </span>
+        <span className="psh-gu-card__name">Maombi ya Urafiki</span>
+        <span className="psh-gu-card__sub">Una maombi {count} mapya ya urafiki.</span>
+      </button>
+      <span className="psh-gu-card__acts">
+        <button type="button" className="psh-gu-btn psh-gu-btn--primary" onClick={onOpen}>
+          Angalia <IconArrowRight size={14} />
+        </button>
+      </span>
+    </article>
+  )
+}
+
+/* ── Kadi: Video (feed iliyopo — muda · mwonekaji) ──────────── */
+
+export function VideoCard({ v, onOpen, onPlay }) {
+  return (
+    <article className="psh-gu-card psh-gu-card--media" data-kind="video">
+      <button type="button" className="psh-gu-card__main" onClick={() => onOpen(v)} aria-label={`${v.title} — video`}>
+        <span className={`psh-gu-vthumb psh-gu-vthumb--${v.tone || 'green'}`} aria-hidden="true">
+          <IconPlay size={22} />
+          {v.duration ? <span className="psh-gu-vthumb__dur">{v.duration}</span> : null}
+        </span>
+        <span className="psh-gu-card__name">{v.title}</span>
+        <span className="psh-gu-card__sub">
+          {v.publisher}
+          {v.views ? ` · ${v.views} views` : ''}
+          {v.at ? ` · ${v.at}` : ''}
+        </span>
+      </button>
+      <span className="psh-gu-card__acts">
+        <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onPlay?.(v)}>
+          <IconPlay size={14} /> Cheza
+        </button>
+      </span>
+    </article>
+  )
+}
+
+/* ── Kadi: Makala (feed iliyopo — kichwa · mwandishi) ───────── */
+
+export function ArticleCard({ a, onOpen }) {
+  return (
+    <article className="psh-gu-card psh-gu-card--media" data-kind="article">
+      <button type="button" className="psh-gu-card__main" onClick={() => onOpen(a)} aria-label={`${a.title} — makala`}>
+        <span className={`psh-gu-vthumb psh-gu-vthumb--${a.tone || 'green'} psh-gu-vthumb--read`} aria-hidden="true">
+          <IconText size={20} />
+        </span>
+        <span className="psh-gu-card__name">{a.title}</span>
+        <span className="psh-gu-card__sub">
+          {a.publisher}
+          {a.at ? ` · ${a.at}` : ''}
+        </span>
+      </button>
+      <span className="psh-gu-card__acts">
+        <button type="button" className="psh-gu-btn psh-gu-btn--ghost" onClick={() => onOpen(a)}>
+          Soma Zaidi <IconArrowRight size={14} />
+        </button>
       </span>
     </article>
   )

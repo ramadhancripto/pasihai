@@ -91,9 +91,10 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
       .then((nextItems) => {
         if (!active) return
         const liveItems = nextItems.filter((i) => i.statuses && i.statuses.length > 0)
-        // Wakati data halisi haitoi yoyote, tumia maonekeo ili muonekano uwe mzuri.
+        // 2026-11-28: hakuna status za kubuni tena. Bila status halisi row
+        // inaonyesha kitufe cha kuunda pekee (hali tupu ya kweli).
         if (liveItems.length === 0) {
-          setUseMock(true)
+          setUseMock(false)
           setItems(liveItems)
           setLoading(false)
           return
@@ -103,7 +104,10 @@ export default function StatusRow({ onOpenStatus, onOpenAll, version = 0 }) {
       })
       .catch((loadError) => {
         if (active) {
-          setUseMock(true)
+          // Kosa halisi linaonyeshwa (na kitufe cha kujaribu tena) badala ya
+          // kuficha kushindwa nyuma ya status za maonekeo.
+          setUseMock(false)
+          setError(loadError)
           setItems([])
           setLoading(false)
         }

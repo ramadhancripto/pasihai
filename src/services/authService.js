@@ -30,6 +30,35 @@ function formatAuthError(error) {
 }
 
 /* ── Auth Service ─────────────────────────────────────────── */
+
+/* ── Usafishaji wa data binafsi ya kifaa wakati wa logout ───── */
+export async function wipeLocalPrivateData(pendingBefore = 0) {
+  let discarded = 0
+  // Simamisha usikilizaji wa live wa akaunti iliyotoka (channels + polling).
+  try {
+    const { getLiveUpdates } = await import('../lib/liveUpdates.js')
+    ;(await getLiveUpdates()).stopAll()
+  } catch { /* hakuna live updates (mock / SSR) */ }
+  try {
+    const { outboxManager } = await import('../utils/outboxManager.js')
+    discarded = (await outboxManager.count())?.pending || 0
+  } catch { discarded = pendingBefore }
+  try {
+    const { localDb } = await import('../utils/localDatabase.js')
+    await localDb.destroy()
+  } catch { /* IndexedDB haipatikani */ }
+  try {
+    const { storage } = await import('../utils/storage.js')
+    storage?.clearAll?.()
+  } catch { /* localStorage haipatikani */ }
+  try {
+    if (typeof caches !== 'undefined') {
+      for (const key of await caches.keys()) if (/api|data|pasihai-data/i.test(key)) await caches.delete(key)
+    }
+  } catch { /* Cache API haipatikani */ }
+  return discarded
+}
+
 export const authService = {
   /**
    * Sajili mtumiaji mpya kwa email na password.
@@ -118,15 +147,32 @@ export const authService = {
       return { error: null } // Mock mode - hakuna session ya kufuta
     }
 
+    // 1. Jaribu kutuma vitendo vinavyosubiri (outbox) KABLA session haijaondoka —
+    //    baada ya hapo haviwezi tena kuthibitishwa kwa jina la mtumiaji huyu.
+    let pendingBefore = 0
+    try {
+      const { outboxManager } = await import('../utils/outboxManager.js')
+      pendingBefore = (await outboxManager.count())?.pending || 0
+      if (pendingBefore > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        const { syncEngine } = await import('../utils/syncEngine.js')
+        await Promise.race([syncEngine.processQueue(), new Promise((r) => setTimeout(r, 8000))])
+      }
+    } catch { /* outbox haipatikani (SSR/test) — endelea na logout */ }
+
+    let result
     try {
       const { error } = await supabase.auth.signOut()
-      if (error) {
-        return { error: formatAuthError(error) }
-      }
-      return { error: null }
+      result = error ? { error: formatAuthError(error) } : { error: null }
     } catch (err) {
-      return { error: formatAuthError(err) }
+      result = { error: formatAuthError(err) }
     }
+
+    // 2. Futa data binafsi iliyohifadhiwa kwenye kifaa (cache ya feed/ujumbe,
+    //    outbox, mapendeleo ya ndani) ili mtumiaji anayefuata kwenye kifaa
+    //    hichi asiione wala kuituma kwa jina lake. Inafanyika hata kama
+    //    signOut ya server imeshindwa.
+    result.discardedPending = await wipeLocalPrivateData(pendingBefore)
+    return result
   },
 
   /**

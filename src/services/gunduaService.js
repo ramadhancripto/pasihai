@@ -2,17 +2,20 @@
 // PASIHAI — APPLICATION SERVICE: GUNDUA (safu ya ugunduzi)
 //
 // Gundua NI SAFU YA UGUNDUZI — haitengenezi entity wala engine mpya:
-//   · Watu / Biashara / Channels / Hubs / Jumuiya  → identityRepository (users)
+//   · Watu / Biashara / Channels / Jumuiya  → identityRepository (users)
 //   · Live / Kumbi za sauti                        → liveSessions (Home Live)
 //   · Vikundi                                      → Chat: join → chatService.createGroup (njia moja)
 //   · Mazungumzo ("Wasiliana kwa Chat")            → chatRepository.startDirect
 //   · Hali za urafiki                              → friend model ileile ya Chat/identity
 //
 // ⛔ Hakuna: Network/Relay/Sync control · Friends management · Business engine ·
-//    Community/Hub/Channel admin · Home feed ndani ya Gundua.
+//    Community/Channel admin · Home feed ndani ya Gundua.
 // ══════════════════════════════════════════════════════════════
 
-import { gunduaRepository, chatRepository, identityRepository } from '../data/repositories/index.js'
+import { isSupabaseLive } from '../lib/supabaseClient.js'
+import { gunduaRepository, chatRepository, identityRepository, contentRepository, spacesRepository } from '../data/repositories/index.js'
+import { channelOf } from '../data/privateChannelRuntime.js'
+import { directoryVisible } from '../config/privateChannelPolicy.js'
 import { chatService } from './chatService.js'
 import { contactsService } from './contactsService.js'
 
@@ -84,6 +87,71 @@ function personFromContact(contact, peopleById) {
   return person ? { ...person, ...base } : base
 }
 
+/* ── Video · Makala: chanzo kimoja = feed (contentRepository) ──
+   Gundua inagundua MAUDHUI ya umma — hakuna kizuizi cha "unafuatwa"
+   cha tab za Home (ugunduzi ndiyo kazi ya Gundua). Visibility bado
+   inaheshimiwa: private HAIPITISHI. */
+
+function ageLabel(ageMinutes) {
+  if (typeof ageMinutes !== 'number') return ''
+  if (ageMinutes < 60) return `dakika ${ageMinutes}`
+  if (ageMinutes < 1440) return `saa ${Math.round(ageMinutes / 60)}`
+  return `siku ${Math.round(ageMinutes / 1440)}`
+}
+
+function firstSentence(text = '', max = 90) {
+  const s = String(text).split('.')[0].trim()
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s
+}
+
+async function getMedia() {
+  const [feed, directory] = await Promise.all([
+    contentRepository.listFeed(),
+    identityRepository.listUsers(),
+  ])
+  const byId = new Map(directory.map((u) => [u.id, u]))
+  const videos = []
+  const articles = []
+  for (const i of feed) {
+    if ((i.visibility ?? 'public') !== 'public') continue
+    const author = byId.get(i.userId)
+    const publisher = author?.name || i.relationship || 'PASIHAI'
+    if (i.kind === 'video' || i.kind === 'reel') {
+      videos.push({
+        id: i.id,
+        kind: 'video',
+        type: 'video',
+        title: firstSentence(i.text) || i.label || 'Video ya umma',
+        publisher,
+        userId: i.userId || null,
+        duration: i.media?.duration || '',
+        views: i.media?.views || '',
+        tone: i.media?.tone || 'green',
+        ratio: i.media?.ratio || '16 / 9',
+        at: ageLabel(i.ageMinutes),
+        stats: i.stats || { reactions: 0, comments: 0, shares: 0 },
+        visibility: 'public',
+      })
+    } else if (i.kind === 'announcement' || i.sourceKind === 'product' || i.sourceKind === 'event') {
+      articles.push({
+        id: i.id,
+        kind: 'article',
+        type: 'article',
+        title: firstSentence(i.text) || i.label || 'Makala',
+        excerpt: i.text || '',
+        label: i.label || '',
+        publisher,
+        userId: i.userId || null,
+        tone: i.media?.tone || 'green',
+        at: ageLabel(i.ageMinutes),
+        stats: i.stats || { reactions: 0, comments: 0, shares: 0 },
+        visibility: 'public',
+      })
+    }
+  }
+  return { videos, articles }
+}
+
 export const gunduaService = {
   EMPTY,
 
@@ -91,8 +159,10 @@ export const gunduaService = {
 
   async getPage({ mode = 'mchanganyiko', filters = EMPTY, query = '' } = {}) {
     const active = { ...EMPTY, ...filters }
+    const dashboard = mode === 'mchanganyiko' && !query
     const [
       modes, categories, counts, filterSchema, highlights, ideas, me, offers,
+      heroes, requestsIn, media,
     ] = await Promise.all([
       gunduaRepository.getModes(),
       gunduaRepository.getCategories(),
@@ -102,7 +172,22 @@ export const gunduaService = {
       gunduaRepository.getSearchIdeas(),
       identityRepository.getCurrentUser(),
       gunduaRepository.getOffers(),
+      dashboard ? gunduaRepository.getHeroes() : [],
+      dashboard ? gunduaRepository.getFriendRequests() : [],
+      dashboard ? getMedia() : null,
     ])
+    /* Sehemu ya mwisho ya dashboard: Video na Makala (feed iliyopo) */
+    const mediaSection = media && (media.videos.length || media.articles.length)
+      ? {
+          id: 'media',
+          title: 'Video na Makala',
+          hint: 'Maudhui ya kusoma na kutazama',
+          mode: 'video',
+          kind: 'video',
+          items: [...media.videos.slice(0, 2), ...media.articles.slice(0, 2)],
+        }
+      : null
+    const dashHighlights = mediaSection ? [...highlights, mediaSection] : highlights
 
     /* Matokeo ya mode (au search) */
     let results = []
@@ -129,6 +214,10 @@ export const gunduaService = {
         ...book.filter((c) => c.accountId).map((c) => c.accountId),
       ])
       friendsView.discover = (friendsView.discover || []).filter((p) => !seen.has(p.id))
+    } else if (mode === 'video' || mode === 'makala') {
+      /* Maudhui ya umma kutoka feed — hakuna kizuizi cha kufuata */
+      const m = await getMedia()
+      results = mode === 'video' ? m.videos : m.articles
     } else if (mode !== 'mchanganyiko' && mode !== 'addfriend') {
       results = await gunduaRepository.getMode(mode, active)
     }
@@ -143,7 +232,9 @@ export const gunduaService = {
       filterSchema,
       activeFilters: filterSummary(active),
       activeCount: activeCount(active),
-      highlights: mode === 'mchanganyiko' && !query ? highlights : [],
+      highlights: dashHighlights,
+      hero: heroes,
+      requestsIn: requestsIn.length,
       results,
       friendsView,
       searchView,
@@ -181,17 +272,35 @@ export const gunduaService = {
     const raw = await gunduaRepository.search(query, filters)
     const active = { ...EMPTY, ...filters }
     const shown = activeCount(active) > 0 ? raw : raw
+    const q = String(query).trim().toLowerCase()
+    const hitMedia = (i) =>
+      [i.title, i.excerpt, i.publisher, i.label].filter(Boolean).join(' ').toLowerCase().includes(q)
+    const m = await getMedia()
     return {
       ...shown,
       query,
       sections: [
         { id: 'people', title: 'Watu', kind: 'person', items: shown.people },
         { id: 'businesses', title: 'Biashara', kind: 'business', items: shown.businesses },
-        { id: 'channels', title: 'Channels', kind: 'channel', items: shown.channels },
+        { id: 'channels', title: 'Channels', kind: 'channel', items: [
+            ...(shown.channels || []).filter((item) => {
+              const space = channelOf(item.id)
+              if (!space?.privateConfig) return true
+              return directoryVisible(space.privateConfig)
+            }).map((item) => {
+              const space = channelOf(item.id)
+              if (!space?.privateConfig) return item
+              return { id: item.id, title: item.title || item.name, name: item.name, handle: item.handle }
+            }),
+            ...(spacesRepository.listPrivateDirectory?.() || []).filter((card) => !q || `${card.name} ${card.handle}`.toLowerCase().includes(q)).map((card) => ({
+              id: card.id, name: card.name, handle: card.handle, title: card.name, kind: 'channel', identityOnly: true,
+            })),
+          ] },
         { id: 'communities', title: 'Jumuiya', kind: 'community', items: shown.communities },
-        { id: 'hubs', title: 'Public Hubs', kind: 'hub', items: shown.hubs },
         { id: 'groups', title: 'Vikundi', kind: 'group', items: shown.groups },
         { id: 'live', title: 'Live', kind: 'live', items: shown.live },
+        { id: 'video', title: 'Video', kind: 'video', items: m.videos.filter(hitMedia) },
+        { id: 'makala', title: 'Makala', kind: 'article', items: m.articles.filter(hitMedia) },
       ].filter((s) => s.items.length > 0),
     }
   },
@@ -209,6 +318,23 @@ export const gunduaService = {
       ...res,
       hint: action === 'accept' ? 'Sasa ni rafiki wa PASIHAI' : action === 'decline' ? 'Ombi limekataliwa kimya kimya' : 'Hakuna mabadiliko',
     }
+  },
+
+  /* ── Faragha ya akaunti + maombi ya kufuata (067/069/070) ── */
+  async getPrivacySettings() {
+    return gunduaRepository.getPrivacySettings()
+  },
+  async setAccountPrivate(isPrivate) {
+    return gunduaRepository.setAccountPrivate(isPrivate)
+  },
+  async setReadReceipts(on) {
+    return gunduaRepository.setReadReceipts(on)
+  },
+  async listFollowRequests() {
+    return gunduaRepository.listFollowRequests()
+  },
+  async respondFollowRequest(followerId, accept) {
+    return gunduaRepository.respondFollowRequest(followerId, accept)
   },
 
   async getFriendRequests() {
@@ -231,7 +357,7 @@ export const gunduaService = {
     return follow ? gunduaRepository.followChannel(id) : gunduaRepository.unfollowChannel(id)
   },
 
-  /* ── Kujiunga: Hubs · Jumuiya · KIKUNDI (→ Chat iliyopo) ── */
+  /* ── Kujiunga: Jumuiya · KIKUNDI (→ Chat iliyopo) ── */
 
   async join(type, id) {
     if (type === 'group') {
@@ -270,6 +396,13 @@ export const gunduaService = {
         conversationId: created?.id || null,
         chatNote: 'Kikundi kimeongezwa kwenye Chat (mazungumzo yako)',
       }
+    }
+    // Ukaguzi 2026-11-28: kwenye live, gunduaRepository.join haina utekelezaji — "Jiunge"
+    // ya Community/Channel ilishindwa kila mara. Njia halisi ni spacesRepository.join (RLS + space_members).
+    if (isSupabaseLive && type !== 'group') {
+      const res = await spacesRepository.join(type, id)
+      if (!res?.joined) throw new Error('Haikuwezekana kujiunga. Jaribu tena.')
+      return { type, ...res, chatNote: '' }
     }
     const res = await gunduaRepository.join(type, id)
     return { ...res, chatNote: '' }

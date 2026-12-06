@@ -34,7 +34,22 @@ import {
   GROUP_SLOW_MODE_LABELS,
   GROUP_TEXT_MAX,
   GROUP_TYPE_LABELS,
+  GROUP_WHO_CAN_REPLY,
+  GROUP_WHO_CAN_REPLY_LABELS,
+  GROUP_WHO_CAN_REACT,
+  GROUP_WHO_CAN_REACT_LABELS,
 } from '../../config/groupLimits.js'
+import {
+  GROUP_DISCOVERABILITY,
+  GROUP_DISCOVERABILITY_LABELS,
+  CHAT_MEDIA_OPTIONS,
+  CHAT_MEDIA_LABELS,
+  CHAT_EDIT_OPTIONS,
+  CHAT_EDIT_LABELS,
+  CHAT_HISTORY_OPTIONS,
+  CHAT_HISTORY_LABELS,
+  roleTemplateGrants,
+} from '../../config/groupCreationStages.js'
 import { Chip } from '../ui.jsx'
 import { ChatAvatar } from './ChatBits.jsx'
 import { PersonRow } from './ChatPanels.jsx'
@@ -144,6 +159,48 @@ function ConfirmRow({ prompt, label = 'Thibitisha', busy, onConfirm, onCancel })
 /* ══════════════════════════════════════════════════════════════
    E) TAARIFA ZA KIKUNDI — kitovu cha vitendo (compact rows)
    ══════════════════════════════════════════════════════════════ */
+
+function GroupNotifPrefs({ convId, onToast }) {
+  const [tick, setTick] = useState(0)
+  const prefs = chatService.getMyGroupNotifPrefs(convId) || {
+    level: 'all',
+    quietHours: { enabled: false, start: '22:00', end: '07:00', timeZone: 'Africa/Dar_es_Salaam' },
+  }
+  const qh = prefs.quietHours || {}
+  const save = (patch) => {
+    chatService.setMyGroupNotifPrefs(convId, patch)
+    setTick((n) => n + 1)
+    onToast?.('Mapendeleo yako ya arifa yamehifadhiwa — hayabadilishi default ya kikundi.')
+  }
+  return (
+    <div className="psh-gi-card psh-gi-section" data-prefs-tick={tick}>
+      <span className="psh-gi-seh">Arifa zangu</span>
+      <p className="psh-note">
+        <IconInfo size={16} /> Hii ni mapendeleo yako binafsi. Owner hawezi kuyabadilisha.
+      </p>
+      <label className="psh-gw-field__hint" htmlFor="gi-notif-level">
+        Kiwango
+      </label>
+      <select id="gi-notif-level" className="psh-gw-input" value={prefs.level || 'all'} onChange={(e) => save({ level: e.target.value, messages: e.target.value === 'muted' ? 'off' : e.target.value === 'important' ? 'mentions' : 'all' })}>
+        <option value="all">Arifa zote za kikundi</option>
+        <option value="important">Muhimu pekee</option>
+        <option value="muted">Nimezima (bado mwanachama)</option>
+      </select>
+      <label className="psh-gw-field__hint" htmlFor="gi-quiet">
+        Quiet hours (binafsi)
+      </label>
+      <select
+        id="gi-quiet"
+        className="psh-gw-input"
+        value={qh.enabled ? 'on' : 'off'}
+        onChange={(e) => save({ quietHours: { ...qh, enabled: e.target.value === 'on', start: qh.start || '22:00', end: qh.end || '07:00', timeZone: qh.timeZone || 'Africa/Dar_es_Salaam' } })}
+      >
+        <option value="off">Zima</option>
+        <option value="on">Washa (22:00–07:00)</option>
+      </select>
+    </div>
+  )
+}
 
 export function GroupInfoBody({ conv, convId, onOpen, onToast, onRefresh, onLeft }) {
   const [askLeave, setAskLeave] = useState(false)
@@ -255,8 +312,11 @@ export function GroupInfoBody({ conv, convId, onOpen, onToast, onRefresh, onLeft
         {can('edit_settings') ? (
           <ActionRow id="gi-settings" icon={IconSettings} label="Mipangilio ya kikundi" onClick={() => onOpen?.('groupsettings')} />
         ) : null}
+        <ActionRow id="gi-governance" icon={IconShield} label="Uongozi na utawala" onClick={() => onOpen?.('governance')} />
         <ActionRow id="gi-invite" icon={IconShare} label="Karibisha kwa mwaliko" onClick={invite} />
       </div>
+
+      <GroupNotifPrefs convId={convId} onToast={onToast} />
 
       {/* Ondoka — kitendo cha kuharibu: uthibitisho wa hatua mbili */}
       {!askLeave ? (
@@ -508,7 +568,9 @@ export function GroupMembersBody({ convId, onToast, onRefresh, onAddMembers }) {
     const canGrants = canRole && (m.role === 'admin' || m.role === 'moderator')
     const roleOptions = ['admin', 'moderator', 'member'].filter((r) => (GROUP_ROLE_RANK[r] ?? 0) < myRank)
     const grantables = GROUP_GRANTABLE_ACTIONS.filter((a) => groupRoleMax(m.role, a))
-    const grantList = grantsDraft || (Array.isArray(m.permissions) ? m.permissions : chatService.groupRoleDefaults(m.role))
+    const roleTemplate = roleTemplateGrants(settings?.stageConfig, m.role)
+    const roleFallback = roleTemplate || chatService.groupRoleDefaults(m.role)
+    const grantList = grantsDraft || (Array.isArray(m.permissions) ? m.permissions : roleFallback)
     const pendingKey = confirm?.userId === m.userId ? confirm.action : null
 
     return (
@@ -648,8 +710,8 @@ export function GroupMembersBody({ convId, onToast, onRefresh, onAddMembers }) {
             >
               Hifadhi ruhusa
             </button>
-            <button type="button" className="psh-btn psh-btn--sm" disabled={!!busy} onClick={() => setGrantsDraft(chatService.groupRoleDefaults(m.role))}>
-              Weka upya (defaults)
+            <button type="button" className="psh-btn psh-btn--sm" disabled={!!busy} onClick={() => setGrantsDraft(roleFallback)}>
+              Weka upya (template)
             </button>
           </div>
         ) : null}
@@ -766,12 +828,22 @@ export function GroupSettingsGroupBody({ convId, onToast, onRefresh }) {
   })
   const eff = {
     privacy: draft?.privacy ?? settings?.privacy ?? 'private',
+    discoverability: draft?.discoverability ?? settings?.discoverability ?? 'hidden',
     joinMethod: draft?.joinMethod ?? settings?.joinMethod ?? 'request',
     whoCanAdd: draft?.whoCanAdd ?? settings?.whoCanAdd ?? 'owner_admins',
     whoCanReply: draft?.whoCanReply ?? settings?.whoCanReply ?? 'all',
     whoCanReact: draft?.whoCanReact ?? settings?.whoCanReact ?? 'all',
     announcementSenders: draft?.announcementSenders ?? settings?.announcementSenders ?? 'owner_admins',
     slowModeSeconds: draft?.slowModeSeconds ?? settings?.slowModeSeconds ?? 0,
+    stageConfig: draft?.stageConfig ?? settings?.stageConfig ?? null,
+  }
+  const chatCfg = eff.stageConfig?.chat || {}
+  const setChatCfg = (key, value) => {
+    const stageConfig = {
+      ...(eff.stageConfig || {}),
+      chat: { ...(eff.stageConfig?.chat || {}), [key]: value },
+    }
+    set('stageConfig', stageConfig)
   }
   const set = (key, value) => setDraft({ ...(draft || {}), [key]: value })
   const goingPublic = eff.privacy === 'public' && (settings?.privacy || 'private') !== 'public'
@@ -818,6 +890,16 @@ export function GroupSettingsGroupBody({ convId, onToast, onRefresh }) {
             <IconInfo size={16} /> Kikundi kitaonekana kwa wote — hifadhi ili kuthibitisha.
           </p>
         ) : null}
+        <label className="psh-gw-field__hint" htmlFor="gs-disc">
+          Discoverability
+        </label>
+        <select id="gs-disc" className="psh-gw-input" disabled={!canEdit} value={eff.discoverability} onChange={(e) => set('discoverability', e.target.value)}>
+          {GROUP_DISCOVERABILITY.map((d) => (
+            <option key={d} value={d}>
+              {GROUP_DISCOVERABILITY_LABELS[d]}
+            </option>
+          ))}
+        </select>
         <label className="psh-gw-field__hint" htmlFor="gs-join">
           Njia ya kujiunga
         </label>
@@ -847,15 +929,51 @@ export function GroupSettingsGroupBody({ convId, onToast, onRefresh }) {
           Nani anaweza kujibu ujumbe
         </label>
         <select id="gm-reply" className="psh-gw-input" disabled={!canEdit} value={eff.whoCanReply} onChange={(e) => set('whoCanReply', e.target.value)}>
-          <option value="all">Wote</option>
-          <option value="admins">Admins pekee</option>
+          {GROUP_WHO_CAN_REPLY.map((v) => (
+            <option key={v} value={v}>
+              {GROUP_WHO_CAN_REPLY_LABELS[v]}
+            </option>
+          ))}
         </select>
         <label className="psh-gw-field__hint" htmlFor="gm-react">
           Nani anaweza kugusa (reactions)
         </label>
         <select id="gm-react" className="psh-gw-input" disabled={!canEdit} value={eff.whoCanReact} onChange={(e) => set('whoCanReact', e.target.value)}>
-          <option value="all">Wote</option>
-          <option value="admins">Admins pekee</option>
+          {GROUP_WHO_CAN_REACT.map((v) => (
+            <option key={v} value={v}>
+              {GROUP_WHO_CAN_REACT_LABELS[v]}
+            </option>
+          ))}
+        </select>
+        <label className="psh-gw-field__hint" htmlFor="gm-media">
+          Media (Stage 6)
+        </label>
+        <select id="gm-media" className="psh-gw-input" disabled={!canEdit} value={chatCfg.mediaPolicy || 'all'} onChange={(e) => setChatCfg('mediaPolicy', e.target.value)}>
+          {CHAT_MEDIA_OPTIONS.map((v) => (
+            <option key={v} value={v}>
+              {CHAT_MEDIA_LABELS[v]}
+            </option>
+          ))}
+        </select>
+        <label className="psh-gw-field__hint" htmlFor="gm-edit">
+          Kuhariri ujumbe
+        </label>
+        <select id="gm-edit" className="psh-gw-input" disabled={!canEdit} value={chatCfg.editPolicy || 'author'} onChange={(e) => setChatCfg('editPolicy', e.target.value)}>
+          {CHAT_EDIT_OPTIONS.map((v) => (
+            <option key={v} value={v}>
+              {CHAT_EDIT_LABELS[v]}
+            </option>
+          ))}
+        </select>
+        <label className="psh-gw-field__hint" htmlFor="gm-hist">
+          Historia kwa wanachama wapya
+        </label>
+        <select id="gm-hist" className="psh-gw-input" disabled={!canEdit} value={chatCfg.historyPolicy || 'all'} onChange={(e) => setChatCfg('historyPolicy', e.target.value)}>
+          {CHAT_HISTORY_OPTIONS.map((v) => (
+            <option key={v} value={v}>
+              {CHAT_HISTORY_LABELS[v]}
+            </option>
+          ))}
         </select>
         {settings?.type === 'announcement' ? (
           <>

@@ -845,10 +845,15 @@ export function StorageBody({ onToast }) {
 
   const clear = async () => {
     setBusy(true)
-    const res = await chatService.clearMedia()
-    setBusy(false)
-    setVersion((v) => v + 1)
-    onToast?.(res.cleared ? 'Media ya zamani imesafishwa kwenye kikao hiki' : 'Hakuna media ya kusafisha')
+    try {
+      const res = await chatService.clearMedia()
+      setVersion((v) => v + 1)
+      onToast?.(res.cleared ? 'Media ya zamani imesafishwa kwenye kikao hiki' : 'Hakuna media ya kusafisha')
+    } catch (e) {
+      onToast?.(e?.message || 'Media haikusafishwa.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   if (!snapshot) return null

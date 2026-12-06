@@ -350,9 +350,9 @@ export const mockSystemRepository = {
     return {
       people: systemNearby.people.slice(0, qty.people),
       content: systemNearby.content.slice(0, qty.content),
-      hubs: systemNearby.hubs.slice(0, qty.hubs),
+      communities: (systemNearby.communities || []).slice(0, qty.communities ?? 0),
       notes: qty.people || qty.content ? systemNearby.notes : [],
-      available: qty.people + qty.content + qty.hubs > 0,
+      available: qty.people + qty.content + (qty.communities ?? 0) > 0,
     }
   },
 

@@ -50,7 +50,8 @@ await test('supabaseGunduaRepository exports object', () => {
   assert(typeof gdr === 'object', 'not an object')
 })
 
-for (const method of ['getModes', 'getCategories', 'getFilterGroups', 'getFilterSchema', 'getSearchIdeas', 'getHighlights', 'getPeople', 'getBusinesses', 'getChannels', 'getHubs', 'getCommunities', 'getGroups', 'getLive', 'getRooms', 'getMode', 'getCounts', 'getEntity', 'getOffers', 'search', 'getMyLink', 'getPrivateRegistry', 'getFriendState', 'hideEntity', 'unhideEntity', 'listHidden']) {
+// Hubs ziliunganishwa na Communities (037_remove_hubs) — getHubs haipo tena kwa makusudi.
+for (const method of ['getModes', 'getCategories', 'getFilterGroups', 'getFilterSchema', 'getSearchIdeas', 'getHighlights', 'getPeople', 'getBusinesses', 'getChannels', 'getCommunities', 'getGroups', 'getLive', 'getRooms', 'getMode', 'getCounts', 'getEntity', 'getOffers', 'search', 'getMyLink', 'getPrivateRegistry', 'getFriendState', 'hideEntity', 'unhideEntity', 'listHidden']) {
   await test(`gunduaDiscovery.${method} is a function`, () => {
     assert(typeof gdr[method] === 'function', `${method} is ${typeof gdr[method]}`)
   })

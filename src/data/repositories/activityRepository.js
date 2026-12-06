@@ -12,6 +12,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { notifications } from '../mock.js'
+import { redactNotice } from '../privateChannelRuntime.js'
 
 /* ── Hali ya kikao: taarifa zilizosomwa (halisi, bila backend) ── */
 const read = {}
@@ -22,7 +23,7 @@ function withReadState(n) {
 
 export const mockActivityRepository = {
   async listNotifications(scope = 'zote') {
-    const all = notifications.map(withReadState)
+    const all = notifications.map((n) => withReadState(redactNotice(n)))
     if (scope === 'mpya') return all.filter((n) => n.unread)
     return all
   },
@@ -39,5 +40,14 @@ export const mockActivityRepository = {
 
   async countUnread() {
     return notifications.filter((n) => n.unread && !read[n.id]).length
+  },
+
+  /* Public Channel · Page3: kumbukumbu ya mwaliko wa Admin
+     (pending — seva pekee ndiyo hukubali; hapa ni tukio tu). */
+  pushNotification(n) {
+    if (!n || !n.id) return null
+    const safe = redactNotice(n)
+    notifications.unshift(safe)
+    return { ...safe }
   },
 }

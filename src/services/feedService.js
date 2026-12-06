@@ -22,6 +22,8 @@ import {
 import { ValidationError } from '../utils/errors.js'
 import { validatePostMediaFile, PostMediaConfigurationError } from '../utils/postMedia.js'
 import { StatusConfigurationError, validateStatusDraft } from '../utils/statusMedia.js'
+import { evaluateSensitiveContent } from '../config/groupGovernance.js'
+import { isRestrictedPost } from '../data/privateChannelRuntime.js'
 
 /* ── Uzito wa uhusiano (deterministic mock relevance) ─────── */
 const RELATIONSHIP_WEIGHT = {
@@ -185,13 +187,14 @@ export const feedService = {
   async getFeed({ tab = 'mchanganyiko', filter = 'all' } = {}) {
     const [feed, myPosts, state] = await Promise.all([
       contentRepository.listFeed(),
-      contentRepository.listMyPosts(),
+      contentRepository.listMyPosts().then((rows) => rows.filter((p) => (p.status || 'published') === 'published')),
       this.loadFeedState(),
     ])
     // Posts zangu zinafuata sheria za feed (si pinned).
     // Dedupe kwa id: listFeed() inaweza kujumuisha posts zangu pia (Supabase).
     const seenIds = new Set()
     const all = [...myPosts, ...feed]
+      .filter((i) => !isRestrictedPost(i))
       .filter((i) => {
         if (!i?.id) return true // items bila id hazifutwi
         if (seenIds.has(i.id)) return false
@@ -248,8 +251,26 @@ export const feedService = {
   /* ── Vitendo halisi vya mtumiaji (hali ya kikao) ─────────
      Zote zinapita contentRepository — chanzo kimoja, bila backend. */
 
-  async toggleLike(itemId) {
+  async toggleLike(itemId, options = {}) {
+    if (options.spaceId) {
+      const { spacesRepository } = await import('../data/repositories/index.js')
+      if (spacesRepository.assertPrivateInteract) {
+        await spacesRepository.assertPrivateInteract(options.spaceId, 'reaction')
+      }
+    }
     return contentRepository.toggleLike(itemId)
+  },
+
+  async repost(itemId) {
+    return contentRepository.repost(itemId)
+  },
+
+  async preparePrivateShare(item = {}) {
+    const { channelForPost, channelOf, assertInteract, getSessionActor } = await import('../data/privateChannelRuntime.js')
+    const space = channelForPost(item.id) || (item.spaceId ? channelOf(item.spaceId) : null)
+    if (!space?.privateConfig) return { private: false }
+    assertInteract(space, getSessionActor(), 'share')
+    return { private: true, text: null, granted: false }
   },
 
   async toggleSaved(item) {
@@ -277,6 +298,19 @@ export const feedService = {
   },
 
   async addComment(itemId, text, options = {}) {
+    const safety = evaluateSensitiveContent({ text: text || '', kind: 'text' })
+    if (safety.decision === 'BLOCKED' || safety.decision === 'QUARANTINED') {
+      const e = new Error('Maoni hayajahifadhiwa. Sera ya usalama ya jukwaa imezuia maandishi haya.')
+      e.code = 'content_blocked'
+      throw e
+    }
+    if (options.spaceId) {
+      const { spacesRepository } = await import('../data/repositories/index.js')
+      if (spacesRepository.assertPrivateInteract) {
+        await spacesRepository.assertPrivateInteract(options.spaceId, 'comment')
+        if (/@\w/.test(text || '')) await spacesRepository.assertPrivateInteract(options.spaceId, 'mention')
+      }
+    }
     return contentRepository.addComment(itemId, text, options)
   },
 
@@ -284,12 +318,30 @@ export const feedService = {
     return contentRepository.hideItem(itemId)
   },
 
-  async reportPost(itemId, reason) {
+  async reportPost(itemId, reason, options = {}) {
+    if (options.spaceId) {
+      const { spacesRepository } = await import('../data/repositories/index.js')
+      if (spacesRepository.assertPrivateInteract) {
+        await spacesRepository.assertPrivateInteract(options.spaceId, 'report')
+      }
+    }
     return contentRepository.reportItem(itemId, reason)
   },
 
   /** Hifadhi post; picha/video lazima zitokane na faili halisi na Storage. */
   async createPost(draft = {}) {
+    const safety = evaluateSensitiveContent({ text: `${draft.text || ''} ${draft.title || ''}`, kind: draft.kind || 'text' })
+    if (safety.decision === 'BLOCKED' || safety.decision === 'QUARANTINED') {
+      const e = new Error('Chapisho halijahifadhiwa. Sera ya usalama ya jukwaa imezuia maandishi haya.')
+      e.code = 'content_blocked'
+      throw e
+    }
+    if (draft.spaceId) {
+      const { spacesRepository } = await import('../data/repositories/index.js')
+      if (spacesRepository.assertPrivatePublish) {
+        await spacesRepository.assertPrivatePublish(draft.spaceId, draft)
+      }
+    }
     const requestedKind = draft.kind ?? 'text'
     const normalizedKind = requestedKind === 'post'
       ? 'text'

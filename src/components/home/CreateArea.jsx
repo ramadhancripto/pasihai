@@ -327,7 +327,7 @@ const [dockOpen, setDockOpen] = useState(false)
               </label>
               <SizeSelect label="Ukubwa wa kichwa" value={article.heading.size} options={HEADING_SIZES}
                 onChange={(v) => setArticle((a) => sanitizeContent({ ...a, heading: { ...a.heading, size: v } }))} />
-              <Swatches label="Rangi ya kichwa" value={article.heading.color}
+              <Swatches label="Rangi ya kichwa" value={article.heading.color} background={article.background}
                 onChange={(v) => setArticle((a) => sanitizeContent({ ...a, heading: { ...a.heading, color: v } }))} />
               <SizeSelect label="Ukubwa wa body" value={article.body.size} options={BODY_SIZES}
                 onChange={(v) => setArticle((a) => sanitizeContent({ ...a, body: { ...a.body, size: v } }))} />
@@ -338,7 +338,7 @@ const [dockOpen, setDockOpen] = useState(false)
               </label>
               <SizeSelect label="Ukubwa wa hitimisho" value={article.conclusion.size} options={CONCLUSION_SIZES}
                 onChange={(v) => setArticle((a) => sanitizeContent({ ...a, conclusion: { ...a.conclusion, size: v } }))} />
-              <Swatches label="Rangi ya hitimisho" value={article.conclusion.color}
+              <Swatches label="Rangi ya hitimisho" value={article.conclusion.color} background={article.background}
                 onChange={(v) => setArticle((a) => sanitizeContent({ ...a, conclusion: { ...a.conclusion, color: v } }))} />
               <button type="button" className="psh-btn psh-btn--quiet psh-btn--sm"
                 onClick={() => { setArticleOn(false); setTool(null) }}>

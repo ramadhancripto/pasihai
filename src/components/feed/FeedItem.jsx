@@ -26,7 +26,6 @@ import {
   IconCheck,
   IconGroup,
   IconConnect,
-  IconBookmark,
   IconMoreVertical,
 } from '../icons.jsx'
 
@@ -49,6 +48,7 @@ export default function FeedItem({
   onFriendRequest,
   onMessage,
   socialState = {},
+  hideActions = [],
 }) {
   const Body = BODIES[item.kind]
   if (!Body || !item.entity) return null
@@ -60,7 +60,7 @@ export default function FeedItem({
   const isSelf = item.entity?.type === 'you'
   const isFriend = rel === 'Rafiki' || rel === 'saved' || rel === 'friend'
   const isChannel = item.entity?.type === 'channel'
-  const isHub = item.entity?.type === 'hub'
+  const isCommunity = item.entity?.type === 'community'
   const isGroup = item.entity?.type === 'group'
   const showSocial = !isSelf && !isFriend
 
@@ -71,7 +71,7 @@ export default function FeedItem({
     <SocialButtons
       entity={item.entity}
       isChannel={isChannel}
-      isHub={isHub}
+      isCommunity={isCommunity}
       isGroup={isGroup}
       state={entitySocialState}
       onFollow={() => onFollow?.(item.entity)}
@@ -97,6 +97,18 @@ export default function FeedItem({
       data-media-count={layout.mediaCount}
       data-caption={layout.captionLength}
       aria-label={`Chapisho kutoka ${item.entity.name}`}
+      onClick={(event) => {
+        /* FULLSCREEN KWA POST ZOTE (maombi ya mtumiaji): bonyeza popote
+           kwenye post (si vitufe/vihifadhi) → fullscreen view yenye
+           engagement rail. Video/reel: tappable yenyewe ndiyo inafungua
+           (hapa tunaacha isipate wito wa pili). */
+        if (event.target?.closest?.('.psh-feeditem__video-tappable')) return
+        const hit = event.target?.closest?.(
+          'button, a, input, select, textarea, [role="button"], [role="link"], video',
+        )
+        if (hit) return
+        onOpenVideo?.(item)
+      }}
     >
       <header className="psh-feeditem__head">
         <Identity
@@ -107,20 +119,13 @@ export default function FeedItem({
           }
           action={socialAction}
           time={showTime && item.ageMinutes != null ? formatAge(item.ageMinutes) : undefined}
+          showHandle
           onOpen={() => onOpenProfile?.(item.entity.id)}
         />
-        {/* Hifadhi + menyu: vilikuwa chini kwenye bar; sasa viko juu
-            kulia kama kwenye post-card ya kawaida. */}
+        {/* Menyu pekee kwenye kichwa (kama reference): Hifadhi imehamia
+            kwenye bar ya engagement chini — Penda · Maoni · Shiriki ·
+            Hifadhi katika mstari mmoja (maombi ya mtumiaji). */}
         <div className="psh-feeditem__tools">
-          <button
-            type="button"
-            className={`psh-icobtn psh-icobtn--sm ${item.saved ? 'is-saved' : ''}`}
-            aria-pressed={Boolean(item.saved)}
-            aria-label={item.saved ? 'Ondoa kwenye zilizohifadhiwa' : 'Hifadhi'}
-            onClick={() => onToggleSave?.(item)}
-          >
-            <IconBookmark size={18} filled={Boolean(item.saved)} />
-          </button>
           <button
             type="button"
             className="psh-icobtn psh-icobtn--sm"
@@ -143,8 +148,16 @@ export default function FeedItem({
           <div
             className="psh-feeditem__video-tappable"
             onClick={(event) => {
-              // Vidhibiti vya video (sauti · play) havifungui viewer.
-              if (event.target?.closest?.('video, button, a, input, select, textarea, [role="button"], [role="link"]')) return
+              /* Vidhibiti vya ndani (sauti · play · viungo) havifungui viewer.
+                 BUG (2026-11-24): `role="button"` iko kwenye tappable MWEWEKE
+                 — `closest('[role="button"]')` ilirudi tappable na kujizuia
+                 yenyewe, hivyo reel haikuwahi kufunguka kwa bonyezi hata moja.
+                 Sasa: kama element iliyobonyeza NI tappable yenyewe
+                 (currentTarget), haizuiliwi; vitu vya ndani bado vinazuiliwa. */
+              const hit = event.target?.closest?.(
+                'video, button, a, input, select, textarea, [role="button"], [role="link"]',
+              )
+              if (hit && hit !== event.currentTarget) return
               onOpenVideo?.(item)
             }}
             role="button"
@@ -171,6 +184,7 @@ export default function FeedItem({
 
       <FeedActions
         item={item}
+        hide={hideActions}
         liked={item.liked}
         saved={item.saved}
         stats={item.stats}
@@ -191,13 +205,13 @@ export default function FeedItem({
    Kila aina ya entity ina vitendo vyake:
      Person  → [Omba Urafiki] [Ujumbe]
      Channel → [Fuata]
-     Hub     → [Jiunge]
+     Jumuiya → [Jiunge]
      Group   → [Jiunge]
    ─────────────────────────────────────────────────────────── */
 function SocialButtons({
   entity,
   isChannel,
-  isHub,
+  isCommunity,
   isGroup,
   state = {},
   onFollow,
@@ -235,7 +249,7 @@ function SocialButtons({
     )
   }
 
-  if (isHub) {
+  if (isCommunity) {
     return (
       <div className="psh-feed-social psh-feed-social--inline">
         <button

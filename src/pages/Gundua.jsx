@@ -1,6 +1,6 @@
 // ══════════════════════════════════════════════════════════════
 // PASIHAI — GUNDUA (Discover)
-// Safu ya UGUNDUZI pekee: kugundua biashara, watu, vikundi, hubs,
+// Safu ya UGUNDUZI pekee: kugundua biashara, watu, vikundi, jumuiya,
 // jumuiya, channels, friends, live — bila engine ya pili.
 //
 // Muundo (§2): HEADER (title + search + vichujio)
@@ -14,30 +14,57 @@ import { gunduaService } from '../services/gunduaService.js'
 import { feedService } from '../services/feedService.js'
 import { chatService } from '../services/chatService.js'
 import {
+  ArticleCard,
   BusinessCard,
-  CategoryModule,
+  CAT_ICON,
   ChannelCard,
-  DiscoveryModule,
   FilterBar,
   GroupCard,
   LiveCard,
-  MapPreview,
   OfferCard,
   PersonCard,
   Rail,
+  RequestsCard,
   SectionHead,
   SpaceCard,
+  VideoCard,
 } from '../components/gundua/GunduaBits.jsx'
-import { AddFriendPanel, EntityBody, FiltersPanel, QuickActionsBody } from '../components/gundua/GunduaPanels.jsx'
-import { IconInfo, IconSearchSmall, IconShield, IconSliders } from '../components/icons.jsx'
+import { AddFriendPanel, EntityBody, FiltersPanel, PostBody, QuickActionsBody } from '../components/gundua/GunduaPanels.jsx'
+import {
+  IconArrowRight,
+  IconGlobe,
+  IconGroup,
+  IconGundua,
+  IconInfo,
+  IconLive,
+  IconMegaphone,
+  IconPeople,
+  IconPlay,
+  IconSearchSmall,
+  IconShield,
+  IconSliders,
+  IconStorefront,
+  IconTag,
+} from '../components/icons.jsx'
+import { formatCount } from '../utils/format.js'
+import { followOutcome } from '../utils/followResult.js'
 
-const MODE_KEYS = ['mchanganyiko', 'friends', 'channels', 'live']
+/* Alama za sehemu za dashboard (rangi = utambulisho wa aina) */
+const SEC_ICON = {
+  people: IconPeople,
+  groups: IconGroup,
+  channels: IconMegaphone,
+  communities: IconGlobe,
+  businesses: IconStorefront,
+  live: IconLive,
+  media: IconPlay,
+}
 
 /* ══════════════════════════════════════════════════════════════
    Ukurasa
    ══════════════════════════════════════════════════════════════ */
 
-export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
+export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpace, onOpenFeed }) {
   const [mode, setMode] = useState('mchanganyiko')
   const [joinedLive, setJoinedLive] = useState([])
   const [query, setQuery] = useState('')
@@ -78,7 +105,24 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
   /* ── Vitendo ─────────────────────────────────────────────── */
   const act = useMemo(
     () => ({
-      open: (kind, id) => push({ key: 'entity', payload: { kind, id } }),
+      open: (kind, id, extra) => {
+        /* Jumuiya · Channel → UKURASA KAMILI wa Spaces (si paneli ya nusu) */
+        if (onOpenSpace && (kind === 'channel' || kind === 'community')) {
+          onOpenSpace({ type: kind, id })
+          return
+        }
+        /* Video · Makala → paneli ya maelezo (feed iliyopo) */
+        if (kind === 'post') {
+          push({ key: 'post', payload: { id, ...(extra || {}) } })
+          return
+        }
+        push({ key: 'entity', payload: { kind, id } })
+      },
+      /** Cheza video: njia ya sasa ya matangazo = Feed ya PASIHAI */
+      playMedia: (item) => {
+        if (onOpenFeed) onOpenFeed()
+        else onToast?.(`Video: ${item?.title || ''} — inapatikana kwenye Feed ya PASIHAI`)
+      },
       more: (item) => push({ key: 'quick', payload: item }),
       add: async (person) => {
         try {
@@ -153,7 +197,7 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
         )
         reload()
       },
-      follow: async (item, on) => { await gunduaService.toggleFollow(item.id, on); onToast?.(on ? `Unafuata ${item.name}` : `Umekoma kufuata ${item.name}`); reload() },
+      follow: async (item, on) => { const res = await gunduaService.toggleFollow(item.id, on); onToast?.(followOutcome(res, item.name).message); reload() },
       join: async (item, kind) => {
         const res = await gunduaService.join(kind, item.id)
         onToast?.(res?.chatNote || res?.note || `Umejiunga na ${item.name}`)
@@ -161,7 +205,7 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
       },
       goChat: () => (onOpenChat ? onOpenChat() : onToast?.('Mazungumzo yapo kwenye Chat')),
     }),
-    [push, onToast, onOpenChat, reload],
+    [push, onToast, onOpenChat, onOpenSpace, reload],
   )
 
   /* Vikao nilivyojiunga (hali ya kikao — inabaki) */
@@ -198,12 +242,14 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
   const cardFor = useCallback((item) => {
     switch (item.kind) {
       case 'business': return <BusinessCard key={item.id} b={item} onOpen={() => act.open('business', item.id)} onMore={() => act.more(item)} onChat={() => act.chat(item)} />
-      case 'channel': return <ChannelCard key={item.id} c={item} onOpen={() => act.open('channel', item.id)} onMore={() => act.more(item)} onFollow={(on) => act.follow(item, on)} />
-      case 'hub': case 'community': return <SpaceCard key={item.id} s={item} variant={item.kind} onOpen={() => act.open(item.kind, item.id)} onMore={() => act.more(item)} onJoin={() => act.join(item, item.kind)} />
+      case 'channel': return <ChannelCard key={item.id} c={item} onOpen={() => act.open('channel', item.id)} onMore={() => act.more(item)} onFollow={(it, on) => act.follow(it, on)} />
+      case 'community': return <SpaceCard key={item.id} s={item} variant={item.kind} onOpen={() => act.open(item.kind, item.id)} onMore={() => act.more(item)} onJoin={() => act.join(item, item.kind)} />
       case 'group': return <GroupCard key={item.id} g={item} onOpen={() => act.open('group', item.id)} onMore={() => act.more(item)} onJoin={() => act.join(item, 'group')} />
       case 'live': case 'room': return <LiveCard key={item.id} l={item} onOpen={() => act.open(item.kind, item.id)} onMore={() => act.more(item)} />
       case 'offer': return <OfferCard key={item.id} o={item} onOpen={() => act.open('business', item.business?.id || item.businessId || item.id)} onMore={() => act.more(item)} />
-      default: return <PersonCard key={item.id} p={item} onOpen={() => act.open('person', item.id)} onMore={() => act.more(item)} onAdd={act.add} onAccept={act.accept} onDecline={act.decline} onChat={act.chat} onInvite={act.invite} />
+      case 'video': return <VideoCard key={item.id} v={item} onOpen={() => act.open('post', item.id, item)} onPlay={act.playMedia} />
+      case 'article': return <ArticleCard key={item.id} a={item} onOpen={() => act.open('post', item.id, item)} />
+      default: return <PersonCard key={item.id} p={item} onOpen={() => act.open('person', item.id)} onMore={() => act.more(item)} onAdd={act.add} onAccept={act.accept} onDecline={act.decline} onChat={act.chat} onInvite={act.invite} onFollow={(it, on) => act.follow(it, on)} />
     }
   }, [act])
 
@@ -268,6 +314,13 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
           back: true,
           body: <CategoryPanelBody catId={top.payload.id} act={act} cardFor={cardFor} />,
         }
+      case 'post':
+        return {
+          title: top.payload.kind === 'video' ? 'Video' : 'Makala',
+          subtitle: 'Kutoka feed ya PASIHAI · umma pekee',
+          back: true,
+          body: <PostPanelBody id={top.payload.id} onPlay={act.playMedia} />,
+        }
       case 'quick':
         return {
           title: 'Vitendo',
@@ -303,8 +356,12 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
     <div className="psh-gu">
       {/* ── Kichwa cha ukurasa ─────────────────────────────── */}
       <header className="psh-gu-head">
+        <span className="psh-gu-head__logo" aria-hidden="true">
+          <IconGundua size={22} />
+        </span>
         <div className="psh-gu-head__text">
           <h1 className="psh-gu-head__title">Gundua</h1>
+          <p className="psh-gu-head__sub">Gundua watu, shughuli, biashara na vitu vipya ndani ya SokoHai.</p>
         </div>
       </header>
 
@@ -314,7 +371,7 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
           className="psh-gu-search__input"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Tafuta…"
+          placeholder="Unatafuta watu, biashara, channels au vitu gani?"
           aria-label="Unatafuta nini"
         />
         {q ? (
@@ -339,36 +396,29 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
         <FilterBar count={page.activeCount} items={page?.activeFilters || []} onOpen={() => push({ key: 'filters' })} onClear={clearFilters} />
       ) : null}
 
-      {/* ── Moduli kuu za ugunduzi ─────────────────────────── */}
-      <section className="psh-gu-mods" aria-label="Njia kuu za ugunduzi">
-        {modes.map((m) => (
-          <DiscoveryModule
-            key={m.id}
-            module={m}
-            active={mode === m.mode || mode === m.id}
-            count={page?.counts?.[m.id]}
-            onSelect={(mm) => pick(mm)}
-          />
-        ))}
-      </section>
-
-      {/* ── Kategoria ──────────────────────────────────────── */}
-      <section className="psh-gu-cats" aria-label="Kategoria za ugunduzi">
-        <SectionHead title="Kategoria" />
-        <div className="psh-gu-cats__grid">
-          {(page?.categories || []).map((c) => (
-            <CategoryModule
+      {/* ── Chips za kategoria (scroll ya mlalo — Zote msingi) ─ */}
+      <nav className="psh-gu-chips" aria-label="Kategoria za ugunduzi">
+        {(page?.categories || []).map((c) => {
+          const Icon = CAT_ICON[c.icon] || IconPlay
+          const active = mode === c.mode && !query
+          return (
+            <button
               key={c.id}
-              cat={{ ...c, count: typeof c.count === 'number' ? c.count : undefined }}
-              onSelect={() => {
-                if (MODE_KEYS.includes(c.mode)) pick(c.mode)
-                else if (c.mode === 'addfriend') push({ key: 'addfriend' })
-                else push({ key: 'cat', payload: c })
+              type="button"
+              className={`psh-gu-chip ${active ? 'is-active' : ''}`}
+              aria-pressed={active}
+              onClick={() => {
+                setQ('')
+                setQuery('')
+                pick(c.mode)
               }}
-            />
-          ))}
-        </div>
-      </section>
+            >
+              <Icon size={15} />
+              {c.label}
+            </button>
+          )
+        })}
+      </nav>
 
       {/* ── Matokeo / Ugunduzi wa karibu ───────────────────── */}
       <div ref={resultsRef} className="psh-gu-results" tabIndex={-1}>
@@ -378,39 +428,36 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
           <FriendsView view={page?.friendsView || {}} cardFor={cardFor} onAddFriend={() => push({ key: 'addfriend' })} />
         ) : mode === 'mchanganyiko' ? (
           <>
-            {local ? (
-              <section className="psh-gu-sec">
-                <SectionHead
-                  title="Karibu nawe"
-                  hint={`${local.openNow} wazi sasa · ${local.total} vituo vya umma`}
-                  actionLabel="Vichujio"
-                  onAction={() => push({ key: 'filters' })}
-                />
-                <MapPreview
-                  map={local.map}
-                  onOpen={() => pick('businesses')}
-                />
-              </section>
+            {/* ── Live Activity hero (live halisi pekee) ─────── */}
+            {page?.hero?.length ? (
+              <LiveHero heroes={page.hero} onOpen={(h) => act.open(h.kind, h.id)} />
             ) : null}
 
-            {(page?.highlights || []).map((h) => (
-              <section key={h.id} className="psh-gu-sec">
-                <SectionHead title={h.title} hint={h.hint} onAction={h.mode ? () => setMode(h.mode) : undefined} />
-                <Rail name={h.title}>{h.items.map((it) => cardFor(it))}</Rail>
-              </section>
-            ))}
-
-            {page?.offers?.length ? (
-              <section className="psh-gu-sec">
-                <SectionHead title="Ofa za wazi" hint="Kutoka biashara zilizo karibu" />
-                <Rail name="Ofa">{page.offers.map((o) => cardFor({ ...o, kind: 'offer' }))}</Rail>
-              </section>
-            ) : null}
+            {/* ── Dashboard: kila sehemu = kipengele kimoja ─── */}
+            <div className="psh-gu-dash">
+              {(page?.highlights || []).map((h) => (
+                <section key={h.id} className="psh-gu-sec" data-sec={h.id}>
+                  <SectionHead
+                    title={h.title}
+                    hint={h.hint}
+                    icon={SEC_ICON[h.id] || IconPlay}
+                    actionLabel={h.id === 'people' ? 'Ona Wote' : 'Ona Zote'}
+                    onAction={h.mode ? () => pick(h.mode) : undefined}
+                  />
+                  <Rail name={h.title}>
+                    {h.id === 'people' && page?.requestsIn ? (
+                      <RequestsCard count={page.requestsIn} onOpen={() => pick('friends')} />
+                    ) : null}
+                    {h.items.map((it) => cardFor(it))}
+                  </Rail>
+                </section>
+              ))}
+            </div>
           </>
         ) : (
           <section className="psh-gu-sec">
             <SectionHead
-              title={labelForMode(mode, modes)}
+              title={labelForMode(mode, modes, page?.categories || [])}
               hint={`${results.length} matokeo · umma pekee`}
               actionLabel="Vichujio"
               onAction={() => push({ key: 'filters' })}
@@ -422,12 +469,18 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
                 <IconInfo size={16} /> Hakuna kinacholingana na vichujio hivi. <button type="button" className="psh-gu-linkbtn" onClick={clearFilters}>Safisha vichujio</button>
               </p>
             )}
+            {mode === 'businesses' && page?.offers?.length ? (
+              <section className="psh-gu-sec">
+                <SectionHead title="Ofa za wazi" icon={IconTag} hint="Kutoka biashara zilizo karibu" />
+                <div className="psh-gu-grid">{page.offers.map((o) => cardFor({ ...o, kind: 'offer' }))}</div>
+              </section>
+            ) : null}
           </section>
         )}
       </div>
 
       <p className="psh-gu-foot">
-        <IconShield size={14} /> Gundua ni ugunduzi pekee — usimamizi wa Community, Hub na Business unabaki Spaces.
+        <IconShield size={14} /> Gundua ni ugunduzi pekee — usimamizi wa Community na Business unabaki Spaces.
         {mode === 'friends' ? ' Friends haitumii model ya mitandao ya kijamii: hakuna "watu unaoweza kuwafahamu".' : ''}
       </p>
 
@@ -450,8 +503,8 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts }) {
    Sehemu za matokeo
    ══════════════════════════════════════════════════════════════ */
 
-function labelForMode(mode, modes) {
-  const m = modes.find((x) => (x.mode || x.id) === mode)
+function labelForMode(mode, modes, categories = []) {
+  const m = modes.find((x) => (x.mode || x.id) === mode) || categories.find((x) => x.mode === mode)
   return m?.label || 'Matokeo'
 }
 
@@ -493,7 +546,7 @@ const FRIEND_SECTIONS = [
   ['sent', 'Yaliyotumwa', 'Yanasubiri kibali'],
   ['discover', 'Watu wa Kugundua', 'Sababu MOJA ya muktadha kila mmoja'],
   ['fromContacts', 'Kutoka Orodha ya Simu', 'Chanzo: orodha yako, si mtandao wa kijamii'],
-  ['fromSpaces', 'Kutoka Sehemu za Umma', 'Hub, channel au kikundi cha wazi'],
+  ['fromSpaces', 'Kutoka Sehemu za Umma', 'Community, channel au kikundi cha wazi'],
   ['nearby', 'Karibu Nawe', 'Kwa eneo — si ruhusa'],
   ['blocked', 'Umezuiwa', 'Faragha imelindwa'],
 ]
@@ -583,4 +636,79 @@ function CategoryPanelBody({ catId, act, cardFor }) {
   if (!items) return <p className="psh-gu-empty"><IconInfo size={16} /> Inapakia…</p>
   if (!items.length) return <p className="psh-gu-empty"><IconInfo size={16} /> Hakuna vitu vya umma kwenye kategoria hii.</p>
   return <div className="psh-gu-grid psh-gu-grid--sheet">{items.map((it) => cardFor(it))}</div>
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Live Activity hero — viongozi halisi pekee (liveNow kwa watazamaji)
+   ══════════════════════════════════════════════════════════════ */
+
+function LiveHero({ heroes, onOpen }) {
+  const [idx, setIdx] = useState(0)
+  if (!heroes?.length) return null
+  const h = heroes[Math.min(idx, heroes.length - 1)]
+  const isRoom = h.kind === 'room'
+  const count = isRoom ? h.listeners : h.viewers
+  const when = h.whenLabel || h.since || ''
+  return (
+    <section className="psh-gu-hero" aria-label="Live Activity">
+      <button
+        type="button"
+        className={`psh-gu-hero__thumb psh-gu-hero__thumb--${h.tone || 'green'}`}
+        onClick={() => onOpen(h)}
+        aria-label={`${h.title} — fungua live`}
+      >
+        <span className="psh-gu-livebadge">
+          <i className="psh-gu-livedot" aria-hidden="true" /> LIVE
+        </span>
+        <IconPlay size={26} />
+      </button>
+      <div className="psh-gu-hero__body">
+        <span className="psh-gu-hero__eyebrow">
+          <i className="psh-gu-hero__eyedot" aria-hidden="true" /> Live Activity
+        </span>
+        <button type="button" className="psh-gu-hero__title" onClick={() => onOpen(h)}>
+          {h.title}
+        </button>
+        <p className="psh-gu-hero__sub">{h.host}{h.category ? ` · ${h.category}` : ''}</p>
+        <p className="psh-gu-hero__stats">
+          <span>{formatCount(count || 0)} {isRoom ? 'wanasikiliza' : 'wanaoshiriki'}</span>
+          {when ? <span>{when}</span> : null}
+        </p>
+      </div>
+      <button type="button" className="psh-gu-btn psh-gu-btn--primary psh-gu-hero__cta" onClick={() => onOpen(h)}>
+        Jiunge Sasa <IconArrowRight size={15} />
+      </button>
+      {heroes.length > 1 ? (
+        <div className="psh-gu-hero__dots" role="tablist" aria-label="Live zilizo hai">
+          {heroes.map((x, i) => (
+            <button
+              key={x.id}
+              type="button"
+              role="tab"
+              aria-selected={i === idx}
+              aria-label={`Live ${i + 1}: ${x.title}`}
+              className={i === idx ? 'is-on' : ''}
+              onClick={() => setIdx(i)}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/* Paneli ya Video/Makala — inasoma kutoka service moja ya Gundua */
+
+function PostPanelBody({ id, onPlay }) {
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      const d = await gunduaService.getEntity('post', id)
+      if (live) setData(d)
+    })()
+    return () => { live = false }
+  }, [id])
+  if (!data) return <p className="psh-gu-empty"><IconInfo size={16} /> Inapakia…</p>
+  return <PostBody data={data} onPlay={onPlay} />
 }

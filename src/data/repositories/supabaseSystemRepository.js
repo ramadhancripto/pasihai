@@ -356,12 +356,13 @@ export const supabaseSystemRepository = {
     }
 
     if (userId && supabase) {
-      try {
-        await supabase
-          .from('mb_balances')
-          .upsert({ user_id: userId, daily_relay_limit_mb: value }, { onConflict: 'user_id' })
-      } catch (err) {
-        handleError(err, 'setRelayDailyLimit')
+      const { error } = await supabase
+        .from('mb_balances')
+        .upsert({ user_id: userId, daily_relay_limit_mb: value }, { onConflict: 'user_id' })
+      if (error) {
+        handleError(error, 'setRelayDailyLimit')
+        // Hakuna mafanikio bandia: ukomo haukuhifadhiwa kwenye server.
+        return { ok: false, reason: 'save_failed', message: `Ukomo haukuhifadhiwa: ${error.message}`, relay: await this.getInternetRelay() }
       }
     }
 
@@ -826,4 +827,4 @@ export const supabaseSystemRepository = {
   },
 }
 
-export default supabaseSystemRepository
+export default supabaseSystemRepository

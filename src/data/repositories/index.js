@@ -60,6 +60,8 @@ const loadPromises = {
   contacts: null,
 }
 
+const failedRepos = {}
+
 async function loadSupabaseRepo(name) {
   if (supabaseRepos[name]) return supabaseRepos[name]
 
@@ -81,6 +83,7 @@ async function loadSupabaseRepo(name) {
       return repo
     }).catch(err => {
       console.error(`[Repository] Imeshindwa kupakia Supabase ${name}:`, err)
+      failedRepos[name] = true
       return null
     })
   }
@@ -102,7 +105,7 @@ function createRepositoryProxy(mockRepo, supabaseName) {
         return supabaseRepos[supabaseName][prop]
       }
 
-      if (loadPromises[supabaseName] && !supabaseRepos[supabaseName]) {
+      if (failedRepos[supabaseName]) {
         throw new Error(
           `[Repository] Live mode: Supabase ${supabaseName} repository imeshindwa kupakia. ` +
           `Hakikisha credentials ni sahihi na mtandao unafanya kazi.`
@@ -190,6 +193,21 @@ const LIVE_GUNDUA_DISCOVERY_METHODS = new Set([
   'hideEntity',
   'unhideEntity',
   'listHidden',
+  // Ukaguzi 2026-11-28: hizi hazikuwepo, hivyo "Fuata" kwenye Gundua/Channel ilishindwa kila mara kwenye live
+  'followChannel',
+  'unfollowChannel',
+  // 067/069/070: faragha ya akaunti + maombi ya kufuata
+  'listFollowRequests',
+  'respondFollowRequest',
+  'setAccountPrivate',
+  'getPrivacySettings',
+  'setReadReceipts',
+  // Added 2026-12-03: missing live methods
+  'getHeroes',
+  'getJoinedConversation',
+  'join',
+  'leave',
+  'isJoined',
 ])
 
 const LIVE_GUNDUA_FRIENDSHIP_METHODS = new Set([

@@ -17,7 +17,7 @@ CREATE TABLE profiles (
                   CHECK (char_length(display_name) >= 1 AND char_length(display_name) <= 60),
   entity_type   TEXT NOT NULL DEFAULT 'person'
                   CHECK (entity_type IN (
-                    'person','channel','hub','community','business','creator')),
+                    'person','channel','community','business','creator')), /* 037: hub imeondolewa */
   avatar_url    TEXT,
   avatar_tone   TEXT NOT NULL DEFAULT 'green'
                   CHECK (avatar_tone IN (

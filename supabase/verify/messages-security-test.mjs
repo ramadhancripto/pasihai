@@ -285,7 +285,8 @@ const m4 = await send(X, gid, 'Ujumbe wa m4 (member X)')
   await asSuper(`INSERT INTO public.blocks (blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [B, X])
   const r = await tryAsUser(X,
     `INSERT INTO public.chat_messages (conversation_id, sender_id, text) VALUES ($1,$2,'natuma kwa aliyenizuia')`, [did2, X])
-  check('§2 KNOWN GAP (ya awali, Contacts scope — M2 haijabadilisha): aliyekatazwa anaruhusiwa DB', r.ok, `ok=${r.ok}`)
+  // 055 (G-02): gap imefungwa — DB inakataa ujumbe wa DM kati ya waliozuiana.
+  check('§2 (055) aliyekatazwa HAWEZI kutuma kwenye DM iliyopo', !r.ok && /chat_blocked/.test(String(r.err?.message)), `ok=${r.ok} err=${r.err?.message}`)
   note('Gap ya §2 (blocked-by-counterparty kutuma DB) ni ya awali, imeorodheshwa madokezo; ' +
        'kubadilisha sheria za Contacts kunahitaji tests + maelezo maalum (uamuzi wa mmiliki).')
   const docNote = await asSuper(`SELECT true AS t`) // hakuna mabadiliko ya schema hapa

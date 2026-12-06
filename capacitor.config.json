@@ -1,5 +1,31 @@
 {
   "appId": "com.pasihai.app",
   "appName": "PASIHAI",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "PasihaiBluetooth": {
+      "ios": {
+        "src": "ios/plugins/Bluetooth/src"
+      },
+      "android": {
+        "src": "android/plugins/bluetooth"
+      }
+    },
+    "PasihaiWifiDirect": {
+      "ios": {
+        "src": "ios/plugins/WifiDirect/src"
+      },
+      "android": {
+        "src": "android/plugins/wifidirect"
+      }
+    },
+    "PasihaiSecurity": {
+      "ios": {
+        "src": "ios/plugins/Security/src"
+      },
+      "android": {
+        "src": "android/plugins/security"
+      }
+    }
+  }
 }

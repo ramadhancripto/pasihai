@@ -42,7 +42,7 @@ try {
 }
 
 // Mock navigator.onLine
-globalThis.navigator = { onLine: false }
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true, writable: true })
 
 const { outboxManager, STATUS } = await import('../src/utils/outboxManager.js')
 const { syncEngine } = await import('../src/utils/syncEngine.js')

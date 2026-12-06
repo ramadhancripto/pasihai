@@ -4,16 +4,18 @@
 // ══════════════════════════════════════════════════════════════
 
 import { useId } from 'react'
-import { PALETTE } from '../../utils/postContent.js'
+import { PALETTE, paletteKeysFor } from '../../utils/postContent.js'
 
 export const SIZE_TEXT = { sm: 'Ndogo', md: 'Kati', lg: 'Kubwa', xl: 'Kubwa sana' }
 
-export function Swatches({ label, value, onChange }) {
+export function Swatches({ label, value, onChange, background }) {
+  // Usitoe rangi isiyosomeka kwenye background iliyochaguliwa (k.m. nyeupe juu ya mint).
+  const keys = paletteKeysFor(background)
   return (
     <div className="psh-ps__field">
       <span className="psh-ps__label">{label}</span>
       <div className="psh-ps__swatches" role="group" aria-label={label}>
-        {Object.keys(PALETTE).map((k) => (
+        {keys.map((k) => (
           <button
             key={k}
             type="button"
