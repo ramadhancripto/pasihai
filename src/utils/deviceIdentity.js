@@ -944,7 +944,7 @@ export async function completeHandshake(deviceKeys, response, peerPublicKeys) {
   }
 }
 
-export default {
+export const deviceIdentity = {
   initializeDeviceIdentity,
   loadDeviceKeys,
   storeDeviceKeys,
@@ -971,3 +971,5 @@ export default {
   getActiveSessions,
   cleanupExpiredSessions
 }
+
+export default deviceIdentity
