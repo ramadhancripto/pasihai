@@ -619,10 +619,9 @@ class InternetRelayTransport {
     }
 
     // Send via WebSocket
-    this.sendMessage(message)
+    this.sendMessage(relayMessage)
 
     // Track usage
-
     this.usage.quotaUsedMB += messageSizeMB
     this.relayStats.messagesSent++
     this.saveUsageStats()
