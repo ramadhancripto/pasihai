@@ -171,14 +171,37 @@ export class OfflineEngine {
     }
 
     // Route through routing engine
-    const routeResult = this.routing.selectRoute(envelope)
+    // Kumbuka: routing iko ndani ya this.components (hapo awali this.routing
+    // haikuwepo, hivyo sendMessage ilitupa TypeError kila mara).
+    const routing = this.components.routing
+    if (!routing) {
+      throw new Error('Routing engine is not initialized')
+    }
+    const routeResult = routing.selectRoute(envelope)
 
-    if (!routeResult.route) {
+    if (!routeResult || !routeResult.route) {
       throw new Error('No available transport for message')
     }
 
     // Send via selected transport
     return await routeResult.route.send(envelope)
+  }
+
+  /**
+   * Njia ya "internet" ndani ya offline engine.
+   *
+   * Hapo awali route ya internet iliita this.sendViaInternet ambayo haikuwepo
+   * (TypeError). Ujumbe halisi wa mtandaoni unapita kwenye chat repository
+   * (Supabase: src/data/repositories) inayohitaji conversation_id, si
+   * envelope ya P2P. Hatujifanyi kutuma hapa — tunatupa kosa la wazi ili
+   * mpigaji atumie chat repository.
+   */
+  async sendViaInternet(_envelope) {
+    const error = new Error(
+      'Internet delivery from the offline engine is not implemented; use the chat repository (Supabase) for online messages.'
+    )
+    error.code = 'NOT_IMPLEMENTED'
+    throw error
   }
 
   /**
@@ -347,7 +370,9 @@ export class OfflineEngine {
       },
       sync: this.components.sync.getStatus ? this.components.sync.getStatus() : null,
       relay: this.components.relay.getStats ? this.components.relay.getStats() : null,
-      routing: this.routing.getStats ? this.components.routing.getStats() : null
+      routing: this.components.routing && this.components.routing.getStats
+        ? this.components.routing.getStats()
+        : null
     }
   }
 

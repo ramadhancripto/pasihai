@@ -68,6 +68,13 @@ const ROUTING_FACTORS = {
 
 const ROUTE_SELECTION_LOG = true
 
+// Funguo za transport zinatumika kwa mitindo miwili ('wifi_direct' na
+// 'wifiDirect'); zisawazishe kuwa mtindo mmoja wa transportAvailability.
+function normalizeTransportKey(type) {
+  if (type === 'wifi_direct' || type === 'wifi-direct') return 'wifiDirect'
+  return type
+}
+
 export class RoutingEngine {
   constructor() {
     this.routes = new Map()
@@ -107,10 +114,33 @@ export class RoutingEngine {
    * Update transport availability
    */
   updateTransportAvailability(type, available, metadata = {}) {
-    this.transportAvailability[type] = available
+    const key = normalizeTransportKey(type)
+    this.transportAvailability[key] = available
     if (metadata) {
-      this.deviceCapabilities[type] = metadata
+      this.deviceCapabilities[key] = metadata
     }
+  }
+
+  /**
+   * Je, transport hii inapatikana sasa hivi?
+   *
+   * Hapo awali ilitegemea tu this.transportAvailability, ambayo haikusasishwa
+   * na mtu yeyote, na funguo zake ('wifiDirect') hazikulingana na funguo za
+   * routes ('wifi_direct') — hivyo selectRoute ilirudisha "No available
+   * transport" kila mara. Sasa predicate ya moja kwa moja ya transport
+   * (isAvailable) ndiyo chanzo cha ukweli; flag iliyowekwa kwa mkono
+   * hutumika tu kama hakuna predicate.
+   */
+  isRouteAvailable(type, route) {
+    if (route && typeof route.isAvailable === 'function') {
+      try {
+        return route.isAvailable() === true
+      } catch (error) {
+        console.warn('[RoutingEngine] isAvailable failed for', type, error)
+        return false
+      }
+    }
+    return this.transportAvailability[normalizeTransportKey(type)] === true
   }
 
   /**
@@ -125,7 +155,7 @@ export class RoutingEngine {
 
     for (const [type, route] of this.routes) {
       // Check if transport is available
-      if (!this.transportAvailability[type]) continue
+      if (!this.isRouteAvailable(type, route)) continue
 
       // Check if transport supports this payload type
       if (route.supportedTypes && !route.supportedTypes.includes(payload.type || 'message')) {
@@ -218,7 +248,7 @@ export class RoutingEngine {
     }
 
     // Prefer internet when available
-    if (route.type === 'internet' && this.transportAvailability.internet) {
+    if (route.type === 'internet' && this.isRouteAvailable('internet', route)) {
       score += 30
     }
 

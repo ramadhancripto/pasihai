@@ -478,7 +478,8 @@ class MultiPeerRelayEngine {
    */
   start() {
     this.running = true
-    this.relayEnabled = true
+    // Relay HAIWASHWI kiotomatiki: mtumiaji lazima atoe ridhaa kwa uwazi
+    // kupitia setRelayEnabled(true). (Hapo awali start() iliiwasha bila ridhaa.)
     console.log('[MultiPeerRelay] Engine started')
   }
 

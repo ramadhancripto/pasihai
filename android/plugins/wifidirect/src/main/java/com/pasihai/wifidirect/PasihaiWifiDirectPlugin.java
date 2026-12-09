@@ -112,7 +112,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     private WifiP2pDevice connectedPeer;
     private WifiP2pInfo wifiP2pInfo;
     private ServerSocket serverSocket;
-    private Socket clientSocket;
+    private Socket clientSocket;
     private volatile Socket activePeerSocket;
     private final Object socketWriteLock = new Object();
     private Thread serverThread;
@@ -995,8 +995,30 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         }
     }
 
+    /**
+     * Husafisha jina la faili linalotoka kwa peer (data isiyoaminika) ili
+     * kuzuia path traversal (mf. "../../shared_prefs/x.xml"). Hurudisha null
+     * ikiwa jina si salama.
+     */
+    private static String sanitizeFileName(String raw) {
+        if (raw == null) return null;
+        String name = new File(raw.replace('\\', '/')).getName().trim();
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) return null;
+        if (name.length() > 200) name = name.substring(name.length() - 200);
+        return name;
+    }
+
+    /** transferId hutumika kwenye jina la faili la cache — ruhusu herufi salama tu. */
+    private static boolean isSafeTransferId(String id) {
+        return id != null && id.matches("[A-Za-z0-9_-]{1,128}");
+    }
+
     private void handleChunkData(JSObject packet, OutputStream out) {
         String transferId = packet.getString("transferId");
+        if (!isSafeTransferId(transferId)) {
+            Log.w(TAG, "Rejected chunk with unsafe transferId");
+            return;
+        }
         int chunkIndex = packet.optInt("chunkIndex", -1);
         int totalChunks = packet.optInt("totalChunks", -1);
         String base64Data = packet.getString("data");
@@ -1005,7 +1027,12 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         FileTransfer transfer = fileTransfers.get(transferId);
         if (transfer == null) {
             // Create new transfer
-            String fileName = packet.getString("fileName");
+            String fileName = sanitizeFileName(packet.getString("fileName"));
+            if (fileName == null) {
+                Log.w(TAG, "Rejected file transfer with unsafe file name");
+                sendChunkAck(transferId, chunkIndex, false);
+                return;
+            }
             String mimeType = packet.getString("mimeType");
             long fileSize = packet.optLong("fileSize", -1L);
             int totalChunksMsg = packet.optInt("totalChunks", -1);
@@ -1050,7 +1077,24 @@ public class PasihaiWifiDirectPlugin extends Plugin {
                 // Transfer complete
                 transfer.fileOutput.close();
                 File completeFile = new File(getContext().getCacheDir(), "pasihai_transfer_" + transferId);
-                completeFile.renameTo(new File(getContext().getFilesDir(), transfer.fileName));
+                File targetFile = new File(getContext().getFilesDir(), transfer.fileName);
+                // Hakikisha lengo bado liko ndani ya filesDir (ulinzi wa ziada).
+                String filesRoot = getContext().getFilesDir().getCanonicalPath() + File.separator;
+                if (!targetFile.getCanonicalPath().startsWith(filesRoot)) {
+                    Log.w(TAG, "Rejected file outside app storage");
+                    completeFile.delete();
+                    fileTransfers.remove(transferId);
+                    return;
+                }
+                if (!completeFile.renameTo(targetFile)) {
+                    Log.e(TAG, "Failed to move received file into place");
+                    completeFile.delete();
+                    fileTransfers.remove(transferId);
+                    notifyListeners("wifiDirectFileError", new JSObject()
+                        .put("transferId", transferId)
+                        .put("error", "Failed to store received file"));
+                    return;
+                }
 
                 if (transfer.call != null) {
                     transfer.call.resolve(new JSObject()
@@ -1058,7 +1102,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
                         .put("fileName", transfer.fileName)
                         .put("fileSize", transfer.fileSize)
                         .put("mimeType", transfer.mimeType)
-                        .put("path", new File(getContext().getFilesDir(), transfer.fileName).getAbsolutePath()));
+                        .put("path", targetFile.getAbsolutePath()));
                 }
 
                 fileTransfers.remove(transferId);
