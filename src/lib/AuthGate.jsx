@@ -15,7 +15,7 @@
 // ndani ya App component yenyewe.
 // ══════════════════════════════════════════════════════════════
 
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useAuth } from './AuthContext.jsx'
 import { isSupabaseLive, supabaseConfigProblems } from './supabaseClient.js'
 import { waitForSupabaseRepos } from '../data/repositories/index.js'
@@ -41,14 +41,14 @@ function ConfigError({ problems }) {
       </ul>
       <p style={{ margin: 0, fontSize: 13 }}>
         Mfano sahihi kwa Supabase: <code>VITE_SUPABASE_MODE=live</code>, <code>VITE_SUPABASE_URL=https://&lt;project-ref&gt;.supabase.co</code>,
-        {' '}<code>VITE_SUPABASE_PUBLISHABLE_KEY=&lt;publishable-key&gt;</code>. Kwa mock tu, ondoa URL na key.
+        {' '}<code>VITE_SUPABASE_PUBLISHABLE_KEY=&lt;publishable-key&gt;</code>. Kwa majaribio ya mock, weka <code>VITE_SUPABASE_MODE=mock</code> na ondoa URL na key.
       </p>
     </div>
   )
 }
 
 export function AuthGate({ children }) {
-  const { loading: authLoading, isAuthenticated, authEvent } = useAuth()
+  const { loading: authLoading, isAuthenticated, authEvent, user } = useAuth()
   const [repo, setRepo] = useState({ status: 'idle', error: null })
   const [attempt, setAttempt] = useState(0)
 
@@ -120,6 +120,6 @@ export function AuthGate({ children }) {
     )
   }
 
-  // Mtumiaji amejiandikisha na repositories ziko tayari
-  return <>{children}</>
+  // Do not reuse one account's mounted UI when a different session arrives.
+  return <Fragment key={user.id}>{children}</Fragment>
 }

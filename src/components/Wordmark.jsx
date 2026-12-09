@@ -16,17 +16,47 @@
 // visikaribiane au kutengana kwa ukubwa tofauti.
 import Mark from './Mark.jsx'
 
-export default function Wordmark({ size = 30, className = '', showMark = true, label = 'PasiHai' }) {
+/* ── LOGO: "P" MOJA, SI MBILI ─────────────────────────────────────────────
+   BUG FIX: `Mark` is itself the letter P (SVG). The label was the full word
+   "PasiHai", so the lockup rendered  P + PasiHai  =  "PPasiHai"  — two Ps
+   colliding in every header, splash and login screen.
+
+   The wordmark now draws the P ONCE: the Mark supplies the capital P, and the
+   text supplies the rest of the word. Because the label must therefore be
+   SPLIT around that P, it is expressed as `capital` + `rest`:
+
+     capital = "P"   (drawn by the SVG mark)
+     rest    = "asiHai"  (drawn as text, in normal case)
+
+   That yields exactly "PasiHai" — capital P, then lowercase, as asked.
+   If `showMark` is false (rare) the full label is drawn as plain text.       */
+export default function Wordmark({
+  size = 30,
+  className = '',
+  showMark = true,
+  label = 'PasiHai',
+}) {
+  // Split "PasiHai" -> P | asiHai. If a different label is passed, split on
+  // its actual first character so behaviour stays generic.
+  const capital = label.slice(0, 1)
+  const rest = label.slice(1)
+
   return (
     <span
-      className={`psh-wordmark ${className}`.trim()}
+      className={`psh-wordmark ${showMark ? 'psh-wordmark--mark' : 'psh-wordmark--text'} ${className}`.trim()}
       style={{ '--wm-size': `${size}px` }}
+      aria-label={label}
     >
-      {/* Alama: urefu unafuata `size` (canvas ya SVG). Upana unatokana na
-          viewBox (440:556 = 0.791). Bila kuipitisha hapa, SVG ilishikamana
-          na 24px ya default hata pale `--wm-size` ilipokuwa 120px. */}
-      {showMark ? <Mark size={size} className="psh-wordmark__mark" /> : null}
-      <span className="psh-wordmark__text">{label}</span>
+      {showMark ? (
+        /* The mark IS the capital letter. It is sized so its cap height
+           matches the text's cap height (see --psh-mark-scale in CSS). */
+        <Mark size={size} className="psh-wordmark__mark" title="" />
+      ) : (
+        <span className="psh-wordmark__cap" aria-hidden="true">{capital}</span>
+      )}
+      {/* With the mark visible the text starts at the SECOND letter, so the
+          word reads once. Without the mark the capital is drawn as text. */}
+      <span className="psh-wordmark__text">{showMark ? rest : label}</span>
     </span>
   )
 }

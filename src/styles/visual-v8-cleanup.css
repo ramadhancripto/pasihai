@@ -122,7 +122,7 @@
     font-size: var(--fs-13);
   }
   .psh-chat__thread > .psh-empty svg {
-    color: var(--c-green-700);
+    color: var(--c-green-ink);
   }
   .psh-chat__thread > .psh-empty p {
     margin: 0;

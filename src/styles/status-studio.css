@@ -243,7 +243,7 @@
 }
 .psh-story__tool:hover { background: rgb(255 255 255 / 14%); }
 .psh-story__tool.is-on { background: rgb(255 255 255 / 22%); }
-.psh-story__tool--cta { background: var(--c-green); color: #fff; }
+.psh-story__tool--cta { background: var(--c-green); color: var(--on-green-mid); }
 .psh-story__tool--cta:hover { background: var(--c-green-600); }
 .psh-story__tool .psh-stc__file {
   position: absolute;
@@ -325,7 +325,7 @@
 }
 .psh-stc__segbtn.is-on {
   background: var(--bg);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   box-shadow: var(--sh-1);
 }
 .psh-stc__iconbtn {
@@ -369,7 +369,7 @@
   padding: 7px 12px;
   border-radius: 999px;
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-12);
   font-weight: 600;
   white-space: nowrap;
@@ -390,7 +390,7 @@
   gap: 10px;
 }
 .psh-stc__boxlabel { color: var(--t-2); font-size: var(--fs-12); font-weight: 600; }
-.psh-stc__boxtone { color: var(--c-green-700); font-size: var(--fs-12); font-weight: 600; }
+.psh-stc__boxtone { color: var(--c-green-ink); font-size: var(--fs-12); font-weight: 600; }
 .psh-stc__swatches {
   display: flex;
   align-items: center;
@@ -512,7 +512,7 @@
   border-radius: 14px;
   background: var(--bg-sunken);
 }
-.psh-stc__metaicon { display: grid; place-items: center; color: var(--c-green-700); }
+.psh-stc__metaicon { display: grid; place-items: center; color: var(--c-green-ink); }
 .psh-stc__metatext { display: grid; gap: 1px; min-width: 0; }
 .psh-stc__metatext b { color: var(--t-1); font-size: var(--fs-13); font-weight: 600; }
 .psh-stc__metatext span { color: var(--t-3); font-size: var(--fs-11); }
@@ -521,7 +521,7 @@
   padding: 5px 11px;
   border-radius: 999px;
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-11);
   font-weight: 700;
   white-space: nowrap;
@@ -545,7 +545,7 @@
 .psh-stc__publish {
   flex: 1;
   background: var(--c-green-700);
-  color: #fff;
+  color: var(--on-green);
   box-shadow: var(--sh-2);
 }
 .psh-stc__publish:hover:not(:disabled) { background: var(--c-green-600); }
@@ -571,7 +571,7 @@
   font-size: var(--fs-11);
   line-height: 1.5;
 }
-.psh-stc__note svg { flex: 0 0 auto; margin-top: 1px; color: var(--c-green-700); }
+.psh-stc__note svg { flex: 0 0 auto; margin-top: 1px; color: var(--c-green-ink); }
 
 .psh-stc--preview { gap: 14px; }
 
@@ -797,7 +797,7 @@
   border: 0;
   border-radius: var(--r-full);
   background: var(--c-green);
-  color: #fff;
+  color: var(--on-green-mid);
   box-shadow: 0 6px 18px rgb(0 0 0 / 26%);
   cursor: pointer;
   transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
@@ -917,6 +917,11 @@
 :root[data-theme='dark'] .psh-stc__meta {
   border-color: var(--line);
 }
-:root[data-theme='dark'] .psh-stc__publish { background: var(--c-green-700); color: #04231b; }
+:root[data-theme='dark'] .psh-stc__publish {
+  /* was a hardcoded #04231b; --on-green already resolves to #06231a in dark
+     (and to #ffffff in light), so the token keeps both themes correct. */
+  background: var(--c-green-solid);
+  color: var(--on-green);
+}
 :root[data-theme='dark'] .psh-stc__publish:hover:not(:disabled) { background: var(--c-green); }
 :root[data-theme='dark'] .psh-stc__swatch.is-on { border-color: var(--bg); }

@@ -1,0 +1,7 @@
+PASS  [ui-live] bila session: ukurasa wa kuingia unaonekana (AuthGate)
+PASS  [ui-live] usajili + kuingia kupitia UI (GoTrue halisi ya ndani)
+PASS  [ui-live] session inadumu baada ya reload
+PASS  [ui-live] token ya session imehifadhiwa na supabase-js — keys=1
+PASS  [ui-live] hakuna page errors
+
+UI LIVE: 5/5 zimepita

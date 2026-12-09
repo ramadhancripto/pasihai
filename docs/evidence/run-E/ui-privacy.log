@@ -1,0 +1,13 @@
+PASS  [ui-privacy] owner anaingia kupitia UI
+PASS  [ui-privacy] Profile → Faragha: switch ya akaunti binafsi ipo na inaonyesha hali ya DB (off)
+PASS  [ui-privacy] kubonyeza kunahifadhi is_private=true kwenye DB na switch inaonyesha hali ya DB — db=true
+PASS  [ui-privacy] fan anatuma ombi (hata akidai "accepted", server inaweka pending) — [{"follower_id":"d2b0bf9a-8a70-414a-9d34-5f8b6301d32f","followee_id":"696d845e-7
+PASS  [ui-privacy] Profile → Connections → Maombi ya kufuata: ombi la fan linaonekana — n=1
+PASS  [ui-privacy] Kubali → DB status=accepted, wafuasi +1, orodha inasomwa upya (tupu) — status=accepted count 0→1
+PASS  [ui-privacy] notifications za server: follow_request (owner) + follow_accept (fan) — [{"type":"follow_request"},{"type":"follow_accept"}]
+PASS  [ui-privacy] Kataa → ombi limeondolewa kwenye DB, wafuasi hawabadiliki — rows=0 count=1
+PASS  [ui-privacy] switch ya risiti za kusoma inaonyesha DB (on)
+PASS  [ui-privacy] kuzima risiti kunahifadhi read_receipts=false kwenye DB — db=false
+PASS  [ui-privacy] hakuna page errors
+
+UI PRIVACY: 11/11 zimepita

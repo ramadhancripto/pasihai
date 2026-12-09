@@ -54,6 +54,17 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
   const [likedByMe, setLikedByMe] = useState({})
   const [heartedByMe, setHeartedByMe] = useState({})
   const inputRef = useRef(null)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    if (!isSupabaseLive) return undefined
+    const refresh = () => setVersion((n) => n + 1)
+    window.addEventListener('online', refresh)
+    window.addEventListener('pasihai-outbox-updated', refresh)
+    return () => {
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('pasihai-outbox-updated', refresh)
+    }
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -71,59 +82,15 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
         setListError(error?.message || 'Maoni hayapatikani')
       })
     return () => { live = false }
-  }, [item.id, myId])
+  }, [item.id, myId, version])
 
   const [expanded, setExpanded] = useState(false)
   const [replyTo, setReplyTo] = useState(null)
   const [formState, setFormState] = useState(null)
   const [listError, setListError] = useState(null)
-  const isPrivate = item.visibility === 'private' || !!item.spaceId
-
-  // ── Maoni ya maonekeo (demo) — tu kuonesha muonekano wa panel
-  // Ipitishwa tu wakati data halisi haipo; haiondokezi maoni halisi ya server.
-  // Hisabati zisizotengenezwa (reaction counts) zimitumwa kwa 0 — si data haleli.
-  const DEMO_COMMENTS = [
-    {
-      id: 'demo-1',
-      text: 'Afrika ni hazina kubwa sana. ❤️',
-      userId: 'demo-daniel',
-      author: 'Daniel Mollel',
-      tone: 'blue',
-      at: '2h',
-      mine: false,
-      reactions: { count: 0 },
-    },
-    {
-      id: 'demo-2',
-      text: 'Tujivunie historia yetu na utamaduni wetu. 🙏',
-      userId: 'demo-amina',
-      author: 'Amina Said',
-      tone: 'green',
-      at: '3h',
-      mine: false,
-      reactions: { count: 0 },
-    },
-    {
-      id: 'demo-3',
-      text: 'PasiHai ni jukwaa bora la maarifa. 👏',
-      userId: 'demo-james',
-      author: 'James Chacha',
-      tone: 'gold',
-      at: '3h',
-      mine: false,
-      reactions: { count: 0 },
-    },
-  ]
-
-  const realList = Array.isArray(list) ? list : null
-  // 2026-11-28: maoni ya maonekeo yanaonyeshwa kwenye MOCK mode pekee. Kwenye live,
-  // post isiyo na maoni inaonyesha hali tupu ya kweli — si maoni ya watu wa kubuni.
-  const demo = !isSupabaseLive && !isPrivate && realList && realList.length === 0 && !item.stats?.comments
-  const displayList = demo ? DEMO_COMMENTS : realList
-  const stored = item.stats?.comments ?? (displayList ? displayList.length : 0)
-  const count = item.stats?.comments ?? stored
-  const showMore = stored > 3 && !expanded && !demo
-  const visible = expanded ? displayList : (displayList || []).slice(0, 3)
+  const stored = list?.length || 0
+  const showMore = stored > 3 && !expanded
+  const visible = expanded ? (list || []) : (list || []).slice(0, 3)
 
   const send = async (e) => {
     e?.preventDefault?.()
@@ -134,15 +101,23 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
     try {
       const c = await feedService.addComment(item.id, t, { myId, spaceId: item.spaceId, parentId: replyTo })
       if (!c?.id) throw new Error('Maoni hayajaongezwa')
-      setList((l) => [...(l || []), c])
+      setList((l) => [...(l || []).filter((entry) => entry.id !== c.id && (!c.clientKey || c.clientKey !== entry.clientKey)), c])
+      setListError(null)
       setText('')
       setReplyTo(null)
-      setFormState('ok')
-      onCommentAdded?.(1)
-      onToast?.('Maoni yako yameongezwa')
+      if (c.queued) {
+        setExpanded(true)
+        setFormState('pending')
+        onToast?.('Maoni yamehifadhiwa kwenye kifaa; bado hayajatumwa.')
+      } else {
+        setFormState('ok')
+        onCommentAdded?.(1)
+        onToast?.('Maoni yako yameongezwa')
+      }
     } catch (error) {
-      setFormState('error')
-      onToast?.(error?.message || 'Maoni hayajaongezwa')
+      const message = error?.message || 'Maoni hayajaongezwa'
+      setFormState({ error: message })
+      onToast?.(message)
     } finally {
       setBusy(false)
     }
@@ -158,7 +133,7 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
         <p className="psh-cmts__empty">Inapakia maoni…</p>
       ) : listError ? (
         <p className="psh-cmts__empty" role="alert">{listError}</p>
-      ) : (!realList && !demo) ? (
+      ) : list.length === 0 ? (
         <div className="psh-cmts__empty-state">
           <span className="psh-cmts__empty-ico" aria-hidden="true">
             <IconComment size={20} />
@@ -168,11 +143,6 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
         </div>
       ) : (
         <>
-          {demo ? (
-            <p className="psh-cmts__empty" style={{ fontSize: 11, color: 'var(--t-2)', marginBottom: 6 }}>
-              Maoni ya maonekeo (demo) — data halisi itatumika hapa
-            </p>
-          ) : null}
           <ul className="psh-cmts__list">
             {visible.map((c) => {
               const likedNow = Boolean(likedByMe[c.id])
@@ -183,7 +153,6 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
                 <li key={c.id} className={c.mine ? 'is-mine' : ''}>
                   <span className={`psh-gu-ava psh-gu-ava--${c.tone || 'green'}`} aria-hidden="true">
                     {String(c.author).split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-                    {String(c.id).startsWith('demo-') ? <span className="psh-cmts__presence" /> : null}
                   </span>
                   <div className="psh-cmts__col">
                     {/* Bubu kama FB: jina ndani ya bubu, maandishi chini yake */}
@@ -196,7 +165,8 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
                     </div>
                     {/* Meta: mchwa · Like · Jibu …… (moyo + hesabu kulia) */}
                     <div className="psh-cmts__meta">
-                      <span className="psh-cmts__at">{c.at}</span>
+                      <span className="psh-cmts__at">{c.queued ? (c.syncState === 'failed' ? 'Hayajasawazishwa' : 'Inasubiri kusawazishwa') : c.at}</span>
+                      {!isSupabaseLive && (
                       <button
                         type="button"
                         className={`psh-cmts__act ${likedNow ? 'is-on' : ''}`}
@@ -207,7 +177,8 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
                       >
                         <IconHeart size={15} filled={likedNow} />
                       </button>
-                      {item?.engagement?.replies !== false ? (
+                      )}
+                      {!c.queued && item?.engagement?.replies !== false ? (
                       <button
                         type="button"
                         className="psh-cmts__act"
@@ -224,6 +195,7 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
                       ) : null}
                       {reactTotal > 0 ? (
                         <span className="psh-cmts__reactions">
+                          {!isSupabaseLive && (
                           <button
                             type="button"
                             className="psh-cmts__react"
@@ -233,6 +205,7 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
                           >
                             <span aria-hidden="true">❤️</span>
                           </button>
+                          )}
                           <span className="psh-cmts__react-count">{reactTotal}</span>
                         </span>
                       ) : null}
@@ -252,7 +225,7 @@ export function CommentsPanel({ item, onToast, onCommentAdded }) {
       )}
 
       {/* Composer kama FB: avatar · input · emoji · picha · tuma (mviringo) */}
-      {formState === 'error' ? <p className="psh-cmts__empty">Maoni hayajaongezwa. Angalia ruhusa ya channel.</p> : null}
+      {formState?.error ? <p className="psh-cmts__empty" role="alert">{formState.error}</p> : null}
       {formState === 'ok' ? <p className="psh-cmts__empty">Maoni yamehifadhiwa.</p> : null}
       {replyTo ? <p className="psh-cmts__empty">Unajibu maoni. <button type="button" onClick={() => setReplyTo(null)}>Ghairi</button></p> : null}
       <form className="psh-cmts__form" onSubmit={send}>

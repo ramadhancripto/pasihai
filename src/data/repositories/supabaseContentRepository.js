@@ -18,7 +18,7 @@
 //   - Schema errors: non-retryable, UI itaonyesha "database error"
 // ══════════════════════════════════════════════════════════════
 
-import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
+import { supabase, isSupabaseLive, getCurrentSession, requireCurrentSession } from '../../lib/supabaseClient.js'
 import {
   cloudinaryConfig,
   cloudinaryMediaMeta,
@@ -29,6 +29,7 @@ import { mapSupabaseFeed } from '../mappers/supabaseFeedMapper.js'
 import { mapSupabaseStatus } from '../mappers/statusMapper.js'
 import {
   AuthError,
+  ConflictError,
   NetworkError,
   PASIHAIError,
   RLSError,
@@ -45,6 +46,7 @@ import {
   validatePostMediaFile,
 } from '../../utils/postMedia.js'
 import { STATUS_MAX_MEDIA_BYTES, validateStatusDraft } from '../../utils/statusMedia.js'
+import { metadata } from '../../utils/localDatabase.js'
 import { offlineActions } from '../../utils/offlineActions.js'
 import { contentCache } from '../../utils/contentCache.js'
 
@@ -164,6 +166,9 @@ function handleError(error, context) {
   return parsed
 }
 
+const COMMENT_SELECT = `id, text, author_id, parent_id, mentioned_user_ids, idempotency_key, created_at,
+  author:profiles!author_id(user_id, username, display_name, avatar_tone)`
+
 /* ── Comment normalisation ──────────────────────────────────
    Inalingana na shape za maoni kutoka kwenye Supabase (author ni object
    {id, name, handle, avatarTone}) na legacy mock data (author ni string).
@@ -181,6 +186,7 @@ function normaliseComment(c, myId) {
     text: c.text,
     userId: c.userId || c.author_id || authorObj.id,
     parentId: c.parentId ?? c.parent_id ?? null,
+    ...(myId && c.author_id === myId && c.idempotency_key ? { clientKey: c.idempotency_key } : {}),
     mentionedUserIds: c.mentionedUserIds || c.mentioned_user_ids || [],
     createdAt: c.createdAt || c.created_at || null,
     author: authorName,
@@ -211,50 +217,32 @@ function relativeTimeAgo(iso) {
 /* ── Supabase Content Repository ──────────────────────────── */
 export const supabaseContentRepository = {
   /* ── READ: Feed items (posts + reels) ───────────────────── */
-  async listFeed() {
+  async listFeed({ allowCache = true } = {}) {
     if (!isSupabaseLive) return [] // Mock mode: rudisha []
     if (!supabase) {
       throw new NetworkError('Supabase client haijasanidiwa')
     }
 
-    // Jaribu kusoma kutoka server kwanza
+    const { user } = await requireCurrentSession('listFeed')
+    const cacheKey = `feed:${user.id}`
     try {
+      if (globalThis.navigator?.onLine === false) throw new NetworkError('Mtandao haupatikani.')
       const { data, error } = await supabase
         .from('posts')
         .select('*')
         .is('deleted_at', null)
         .order('created_at', { ascending: false })
         .limit(50)
-
-      if (error) {
-        throw parseSupabaseError(error, 'listFeed')
-      }
-
-      const postRows = await signPostMediaRows(data || [], 'listFeed.media')
-      const feed = mapSupabaseFeed({ posts: postRows })
-      
-      // Hifadhi kwenye cache kwa offline access
-      // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
-      await contentCache.cacheFeed(feed).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
-      
+      if (error) throw parseSupabaseError(error, 'listFeed')
+      const feed = mapSupabaseFeed({ posts: await signPostMediaRows(data || [], 'listFeed.media') })
+      if (cacheKey) await metadata.put({ key: cacheKey, value: feed }).catch(() => {})
       return feed
-    } catch (err) {
-      // Kama ni network error, jaribu kusoma kutoka cache
-      if (err instanceof NetworkError) {
-        console.log('[ContentRepo] Network error, reading from cache')
-        const cached = await contentCache.getFeed()
-        if (cached && cached.length > 0) {
-          console.log(`[ContentRepo] Returning ${cached.length} cached posts`)
-          return cached
-        }
+    } catch (error) {
+      if (allowCache && error instanceof NetworkError) {
+        const cached = await metadata.get(cacheKey)
+        if (cached) return cached.value
       }
-      // Schema error (PGRST205) — table doesn't exist yet, return empty
-      if (err?.code === 'SCHEMA_ERROR') {
-        console.warn('[ContentRepo] listFeed: schema not ready, returning empty')
-        return []
-      }
-      // Rudisha error kama hakuna cache
-      throw err
+      throw error
     }
   },
 
@@ -265,8 +253,7 @@ export const supabaseContentRepository = {
       throw new NetworkError('Supabase client haijasanidiwa')
     }
 
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return [] // Halali: hakuna user aliyelogin
+    const { user } = await requireCurrentSession('listMyPosts')
 
     const { data, error } = await supabase
       .from('posts')
@@ -276,11 +263,7 @@ export const supabaseContentRepository = {
       .order('created_at', { ascending: false })
       .limit(50)
 
-    if (error) {
-      const parsed = parseSupabaseError(error, 'listMyPosts')
-      if (parsed?.code === 'SCHEMA_ERROR') return []
-      throw parsed
-    }
+    if (error) throw parseSupabaseError(error, 'listMyPosts')
 
     const postRows = await signPostMediaRows(data || [], 'listMyPosts.media')
     return mapSupabaseFeed({ posts: postRows })
@@ -315,52 +298,44 @@ export const supabaseContentRepository = {
   async listLikes() {
     if (!isSupabaseLive || !supabase) return []
 
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      const { data, error } = await supabase
-        .from('reactions')
-        .select('post_id')
-        .eq('user_id', user.id)
-
-      if (error) throw error
-      return (data || []).map((row) => row.post_id)
-    } catch (err) {
-      handleError(err, 'listLikes')
-      return []
-    }
+    const { user } = await requireCurrentSession('listLikes')
+    const { data, error } = await supabase.from('reactions').select('post_id').eq('user_id', user.id)
+    if (error) throw parseSupabaseError(error, 'listLikes')
+    return (data || []).map((row) => row.post_id)
   },
 
   /* ── READ: Items zilizohifadhiwa (bookmarks) ────────────── */
-  async listSaved() {
+  async listSaved({ details = true } = {}) {
     if (!isSupabaseLive || !supabase) return []
+    const { user } = await requireCurrentSession('listSaved')
+    const { data, error } = await supabase.from('bookmarks').select('ref_id, created_at')
+      .eq('user_id', user.id).eq('ref_type', 'post').order('created_at', { ascending: false })
+    if (error) throw parseSupabaseError(error, 'listSaved')
+    const bookmarks = data || []
+    if (!details) return bookmarks.map((row) => ({ id: row.ref_id }))
 
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      // Bookmarks zina ref_type na ref_id (post au entity)
-      const { data, error } = await supabase
-        .from('bookmarks')
-        .select('ref_id, ref_type, created_at')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-
-      // Rudisha format inayolingana na mockContentRepository.listSaved()
-      return (data || []).map((row) => ({
-        id: row.ref_id,
-        kind: row.ref_type, // 'post' au 'entity'
-        text: '', // Itajazwa na service layer kwa enrichFeedItems
-        author: '', // Itajazwa na service layer
-        at: new Date(row.created_at).toLocaleDateString(),
-      }))
-    } catch (err) {
-      handleError(err, 'listSaved')
-      return []
+    // The bookmark is not permission to read a post. Re-read the referenced
+    // rows under the current user's posts RLS and omit deleted/inaccessible items.
+    const visible = new Map()
+    for (let offset = 0; offset < bookmarks.length; offset += 100) {
+      const ids = bookmarks.slice(offset, offset + 100).map((row) => row.ref_id)
+      const response = await supabase.from('posts').select(`*,
+        author:profiles!author_id(user_id, display_name, username, avatar_tone)
+      `).in('id', ids).is('deleted_at', null)
+      if (response.error) throw parseSupabaseError(response.error, 'listSaved.posts')
+      const rows = await signPostMediaRows(response.data || [], 'listSaved.media')
+      for (const row of rows) {
+        const profile = row.author
+        const [post] = mapSupabaseFeed({ posts: [row] })
+        visible.set(row.id, { ...post, author: profile ? {
+          id: profile.user_id, name: profile.display_name || profile.username, avatarTone: profile.avatar_tone,
+        } : null, saved: true })
+      }
     }
+    return bookmarks.flatMap((row) => {
+      const post = visible.get(row.ref_id)
+      return post ? [{ ...post, at: new Date(row.created_at).toLocaleDateString() }] : []
+    })
   },
 
   /* ── READ: Kura za polls ────────────────────────────────── */
@@ -487,7 +462,9 @@ export const supabaseContentRepository = {
       p_action: action,
     })
     if (error || !data) {
-      const err = new ValidationError(error?.message || 'Ushirikiano umekataliwa.')
+      if (error?.code === 'PGRST202') throw new SchemaError('Mwingiliano haupatikani: server haina RPC private_channel_can_interact_post (migration 053/054).', { originalError: error })
+      if (error) throw parseSupabaseError(error, 'privateChannel.interaction')
+      const err = new ValidationError('Ushirikiano umekataliwa.')
       err.code = 'unavailable'
       throw err
     }
@@ -500,172 +477,45 @@ export const supabaseContentRepository = {
     return data
   },
 
-  /* ── WRITE: Toggle like/reaction ─────────────────────────── */
-  async toggleLike(itemId, options = {}) {
-    if (!isSupabaseLive) return false // Mock mode: rudisha false
-    if (!supabase) {
-      throw new NetworkError('Supabase client haijasanidiwa')
-    }
-
-    let privatePost = false
-    try {
-      const gate = await this.gatePrivateInteraction(itemId, 'reaction')
-      privatePost = gate?.code !== 'not_private'
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        if (privatePost) {
-          const err = new ValidationError('Ingia kwanza.')
-          err.code = 'unauthenticated'
-          throw err
-        }
-        return false
-      }
-
-      // Check if already liked
-      const { data: existing } = await supabase
-        .from('reactions')
-        .select('user_id')
-        .eq('user_id', user.id)
-        .eq('post_id', itemId)
-        .single()
-
-      if (existing) {
-        // Unlike - DELETE ni idempotent, hakuna haja ya idempotency_key
-        const { error } = await supabase
-          .from('reactions')
-          .delete()
-          .eq('user_id', user.id)
-          .eq('post_id', itemId)
-
-        if (error) {
-          throw parseSupabaseError(error, 'toggleLike:unlike')
-        }
-        return false // Now unliked
-      } else {
-        // Like - INSERT inahitaji idempotency_key
-        const insertData = {
-          user_id: user.id,
-          post_id: itemId,
-          emoji: 'like',
-        }
-
-        if (options.idempotencyKey) {
-          insertData.idempotency_key = options.idempotencyKey
-        }
-
-        const { error } = await supabase
-          .from('reactions')
-          .insert(insertData)
-
-        if (error) {
-          // Angalia kama ni duplicate (idempotency conflict)
-          if (error.code === '23505' && options.idempotencyKey) {
-            // Duplicate detected - like tayari ipo
-            console.log('[ContentRepo] Duplicate like detected, already liked')
-            return true // Already liked
-          }
-          throw parseSupabaseError(error, 'toggleLike:like')
-        }
-        return true // Now liked
-      }
-    } catch (err) {
-      if (privatePost || (err?.code && err.code !== 'LIVE_NOT_IMPLEMENTED' && !(err instanceof NetworkError))) throw err
-      // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
-        console.log('[ContentRepo] Network error, using offline actions for toggleLike')
-        const { outboxManager } = await import('../../utils/outboxManager.js')
-        await outboxManager.enqueue({
-          type: 'toggleLike',
-          payload: { postId: itemId },
-          priority: 5, // Lower priority kuliko posts/comments
-        })
-        // Rudisha optimistic response
-        return true // Assume liked
-      }
-      throw err
-    }
+  /* Toggle only after reading the current server state. Do not guess a state
+     when that read fails or replay an ambiguous toggle after a lost reply. */
+  async toggleLike(itemId) {
+    if (!isSupabaseLive || !supabase) throw Object.assign(new Error('Reactions hazipatikani.'), { code: 'LIVE_NOT_IMPLEMENTED' })
+    const user = await requireStatusUser('toggleLike')
+    await this.gatePrivateInteraction(itemId, 'reaction')
+    const query = () => supabase.from('reactions')
+    const { data: existing, error: readError } = await query().select('user_id')
+      .eq('user_id', user.id).eq('post_id', itemId).maybeSingle()
+    if (readError) throw parseSupabaseError(readError, 'toggleLike.read')
+    const mutation = existing
+      ? query().delete().eq('user_id', user.id).eq('post_id', itemId)
+      : query().insert({ user_id: user.id, post_id: itemId, emoji: 'like' })
+    const { data: confirmed, error } = await mutation.select('user_id').maybeSingle()
+    if (error) throw parseSupabaseError(error, 'toggleLike.write')
+    if (!confirmed) throw new ConflictError('Server haikuthibitisha mabadiliko ya reaction. Pakia tena.')
+    return !existing
   },
 
-  /* ── WRITE: Toggle save/bookmark ─────────────────────────── */
-  async toggleSaved(item, options = {}) {
-    if (!isSupabaseLive) return false
-    if (!supabase) {
-      throw new NetworkError('Supabase client haijasanidiwa')
-    }
-
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
-      const itemId = item.id || item
-      const refType = item.source === 'reel' ? 'post' : 'post'
-
-      // Check if already saved
-      const { data: existing } = await supabase
-        .from('bookmarks')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('ref_type', refType)
-        .eq('ref_id', itemId)
-        .single()
-
-      if (existing) {
-        // Unsave - DELETE ni idempotent
-        const { error } = await supabase
-          .from('bookmarks')
-          .delete()
-          .eq('user_id', user.id)
-          .eq('ref_type', refType)
-          .eq('ref_id', itemId)
-
-        if (error) {
-          throw parseSupabaseError(error, 'toggleSaved:unsave')
-        }
-        return false // Now unsaved
-      } else {
-        // Save - INSERT inahitaji idempotency_key
-        const insertData = {
-          user_id: user.id,
-          ref_type: refType,
-          ref_id: itemId,
-        }
-
-        if (options.idempotencyKey) {
-          insertData.idempotency_key = options.idempotencyKey
-        }
-
-        const { error } = await supabase
-          .from('bookmarks')
-          .insert(insertData)
-
-        if (error) {
-          // Angalia kama ni duplicate
-          if (error.code === '23505' && options.idempotencyKey) {
-            console.log('[ContentRepo] Duplicate bookmark detected, already saved')
-            return true // Already saved
-          }
-          throw parseSupabaseError(error, 'toggleSaved:save')
-        }
-        return true // Now saved
-      }
-    } catch (err) {
-      // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
-        console.log('[ContentRepo] Network error, using offline actions for toggleSaved')
-        const { outboxManager } = await import('../../utils/outboxManager.js')
-        await outboxManager.enqueue({
-          type: 'toggleSaved',
-          payload: { item },
-          priority: 5,
-        })
-        return true // Assume saved
-      }
-      throw err
-    }
+  async toggleSaved(item, { desired } = {}) {
+    if (!isSupabaseLive || !supabase) throw Object.assign(new Error('Bookmarks hazipatikani.'), { code: 'LIVE_NOT_IMPLEMENTED' })
+    const user = await requireStatusUser('toggleSaved')
+    const itemId = item?.id || item
+    const query = () => supabase.from('bookmarks')
+    const { data: existing, error: readError } = await query().select('id')
+      .eq('user_id', user.id).eq('ref_type', 'post').eq('ref_id', itemId).maybeSingle()
+    if (readError) throw parseSupabaseError(readError, 'toggleSaved.read')
+    if (typeof desired === 'boolean' && desired === Boolean(existing)) return desired
+    const mutation = existing
+      ? query().delete().eq('user_id', user.id).eq('id', existing.id)
+      : query().insert({ user_id: user.id, ref_type: 'post', ref_id: itemId })
+    const { data: confirmed, error } = await mutation.select('id').maybeSingle()
+    if (error) throw parseSupabaseError(error, 'toggleSaved.write')
+    if (!confirmed) throw new ConflictError('Server haikuthibitisha mabadiliko ya bookmark. Pakia tena.')
+    return !existing
   },
 
   async isSaved(id) {
-    const saved = await this.listSaved()
+    const saved = await this.listSaved({ details: false })
     return saved.some((item) => item.id === id)
   },
 
@@ -675,63 +525,40 @@ export const supabaseContentRepository = {
   },
 
   /* ── READ: List comments for a post ──────────────────────── */
-  async listComments(itemId, { myId } = {}) {
-    if (!isSupabaseLive || !supabase) {
-      // Return empty array in mock mode instead of throwing
-      return []
+  async listComments(itemId) {
+    if (!isSupabaseLive || !supabase) return []
+    const { user } = await requireCurrentSession('listComments')
+    const cacheKey = `comments:${user.id}:${itemId}`
+    const withOutbox = async (comments) => {
+      const current = await requireCurrentSession('listComments.confirmAccount')
+      if (current.user.id !== user.id) throw new AuthError('Akaunti ya maoni imebadilika.')
+      const confirmed = new Set(comments.map((row) => row.clientKey).filter(Boolean))
+      const queued = await offlineActions.listQueuedComments(itemId, user.id).catch(() => [])
+      return [...comments, ...queued.filter((row) => !confirmed.has(row.clientKey))]
     }
-
     try {
-      const { data: privateComments, error: privateErr } = await supabase.rpc('private_channel_list_comments', {
-        p_post: itemId,
-      })
-      if (privateErr) {
-        const err = new ValidationError(privateErr.message || 'Maoni hayapatikani.')
-        err.code = 'unavailable'
-        err.privateChannel = true
-        throw err
-      }
+      if (globalThis.navigator?.onLine === false) throw new NetworkError('Mtandao haupatikani.')
+      const { data: privateComments, error: privateErr } = await supabase.rpc('private_channel_list_comments', { p_post: itemId })
+      if (privateErr?.code === 'PGRST202') throw new SchemaError('Maoni hayapatikani: server haina RPC private_channel_list_comments (migration 053/054).', { originalError: privateErr })
+      if (privateErr) throw parseSupabaseError(privateErr, 'listComments.channel')
       if (privateComments?.code !== 'not_private') {
+        await metadata.delete(cacheKey).catch(() => {})
         if (!privateComments?.ok) {
-          const err = new ValidationError('Maoni hayapatikani.')
-          err.code = privateComments?.code || 'unavailable'
-          err.privateChannel = true
-          throw err
+          throw Object.assign(new ValidationError('Maoni hayapatikani.'), { code: privateComments?.code || 'unavailable' })
         }
-        return (privateComments.comments || []).map((c) => normaliseComment(c, myId))
+        return (privateComments.comments || []).map((c) => normaliseComment(c, user.id))
       }
-      const { data, error } = await supabase
-        .from('comments')
-        .select(`
-          id,
-          text,
-          author_id,
-          parent_id,
-          created_at,
-          author:profiles!author_id(user_id, username, display_name, avatar_tone)
-        `)
-        .eq('post_id', itemId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: true })
-
-      if (error) throw error
-
-      const comments = (data || []).map((c) => normaliseComment(c, myId))
-
-      // Hifadhi kwenye cache
-      for (const comment of comments) {
-        // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
-        await contentCache.cacheComment(comment).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
-      }
-
-      return comments
+      const { data, error } = await supabase.from('comments').select(COMMENT_SELECT)
+        .eq('post_id', itemId).is('deleted_at', null).order('created_at', { ascending: true })
+      if (error) throw parseSupabaseError(error, 'listComments')
+      const comments = (data || []).map((c) => normaliseComment(c, user.id))
+      const visible = await withOutbox(comments)
+      await metadata.put({ key: cacheKey, value: comments }).catch(() => {})
+      return visible
     } catch (err) {
-      if (err?.privateChannel) throw err
-      // Kama ni network error, jaribu cache ya maoni ya umma pekee.
       if (err instanceof NetworkError) {
-        console.log('[ContentRepo] Network error on listComments, reading from cache')
-        const cached = await contentCache.getComments(itemId)
-        if (cached && cached.length > 0) return cached
+        const snapshot = await metadata.get(cacheKey).catch(() => null)
+        if (snapshot) return withOutbox(snapshot.value)
       }
       throw err
     }
@@ -763,87 +590,50 @@ export const supabaseContentRepository = {
   },
 
   async addComment(itemId, text, options = {}) {
-    if (!isSupabaseLive || !supabase) {
-      // Return empty result in mock mode instead of throwing
-      return null
-    }
-
-    let privatePost = false
+    if (!isSupabaseLive || !supabase) return null
+    const body = typeof text === 'string' ? text.trim() : ''
+    if (!itemId || !body) throw new ValidationError('Andika maoni kwanza.')
+    const { user } = await requireCurrentSession('addComment')
+    if (options.expectedUserId && options.expectedUserId !== user.id) throw new AuthError('Akaunti ya maoni imebadilika.')
+    const parentId = options.parentId || null
+    if (String(parentId).startsWith('temp-')) throw new ValidationError('Subiri maoni yasawazishwe kabla ya kuyajibu.')
+    const idempotencyKey = options.idempotencyKey || globalThis.crypto.randomUUID()
+    let queueable = !options.skipOffline && !options.spaceId && !options.mentionedUserIds?.length
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        const err = new ValidationError('Ingia kwanza.')
-        err.code = 'unauthenticated'
-        throw err
-      }
-      const mentions = await this.resolvePrivateMentionIds(itemId, text, options.mentionedUserIds)
-      privatePost = mentions.private
-      if (!privatePost) await this.gatePrivateInteraction(itemId, 'comment')
-
-      // Andaa data ya INSERT
+      if (globalThis.navigator?.onLine === false) throw new NetworkError('Mtandao haupatikani.')
+      const mentions = await this.resolvePrivateMentionIds(itemId, body, options.mentionedUserIds)
+      if (mentions.private) queueable = false
       const insertData = {
-        post_id: itemId,
-        author_id: user.id,
-        text: text.trim(),
-        parent_id: options.parentId || null,
+        post_id: itemId, author_id: user.id, text: body, parent_id: parentId, idempotency_key: idempotencyKey,
         mentioned_user_ids: mentions.ids?.length ? mentions.ids : null,
       }
-
-      // Ongeza idempotency_key kama ipo (kuzuia duplicates)
-      if (options.idempotencyKey) {
-        insertData.idempotency_key = options.idempotencyKey
-      }
-
-      const { data: comment, error } = await supabase
-        .from('comments')
-        .insert(insertData)
-        .select('id, text, author_id, created_at')
-        .single()
-
-      if (error) {
-        // Angalia kama ni duplicate (idempotency conflict)
-        if (error.code === '23505' && options.idempotencyKey) {
-          // Duplicate detected - jaribu kupata comment iliyopo
-          console.log('[ContentRepo] Duplicate comment detected, fetching existing')
-          const { data: existing } = await supabase
-            .from('comments')
-            .select('id, text, author_id, created_at')
-            .eq('idempotency_key', options.idempotencyKey)
-            .single()
-          
-          if (existing) {
-            return {
-              id: existing.id,
-              text: existing.text,
-              userId: existing.author_id,
-              createdAt: existing.created_at,
-            }
-          }
+      const { data, error } = await supabase.from('comments').insert(insertData).select(COMMENT_SELECT).single()
+      let comment = data
+      if (error?.code === '23505') {
+        const { data: existing, error: readError } = await supabase.from('comments').select(COMMENT_SELECT)
+          .eq('author_id', user.id).eq('post_id', itemId).eq('idempotency_key', idempotencyKey).maybeSingle()
+        if (readError) throw parseSupabaseError(readError, 'addComment.replay')
+        if (!existing || existing.text !== body || existing.parent_id !== parentId) {
+          throw new ConflictError('Kitambulisho hiki tayari kimetumika kwa maoni tofauti.')
         }
+        comment = existing
+      } else if (error) {
         throw parseSupabaseError(error, 'addComment')
       }
-
-      const result = {
-        id: comment.id,
-        text: comment.text,
-        userId: comment.author_id,
-        createdAt: comment.created_at,
-      }
-
-      // Hifadhi kwenye cache
-      // Cache ni msaada tu: ikishindwa (IndexedDB haipo — privacy mode/SSR) operation halisi isifeli.
-      await contentCache.cacheComment(result).catch((e) => console.warn('[ContentRepo] cache imeshindwa:', e?.message))
-
-      return normaliseComment(result, user.id)
-    } catch (err) {
-      if (privatePost || err?.code) throw err
-      // Kama ni network error na sio syncMode, andika offline
-      if (!options.skipOffline && (err instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
-        console.log('[ContentRepo] Network error, using offline actions')
-        const offlineComment = await offlineActions.addComment(itemId, text)
-        return offlineComment
-      }
-      throw err
+      if (!comment?.id || comment.author_id !== user.id) throw new Error('Server haikuthibitisha maoni yako.')
+      return normaliseComment(comment, user.id)
+    } catch (error) {
+      if (!(error instanceof NetworkError) || !queueable) throw error
+      // Queue only on a previously loaded public Home post whose comments were
+      // confirmed outside the private-channel route. Replay still goes through RLS.
+      const [feed, comments] = await Promise.all([
+        metadata.get(`home-feed:${user.id}`), metadata.get(`comments:${user.id}:${itemId}`),
+      ]).catch(() => [null, null])
+      const post = feed?.value?.joined?.find((row) => row.id === itemId && row.source === 'post')
+      if (post?.visibility !== 'public' || !comments || (parentId && !comments.value.some((row) => row.id === parentId))) throw error
+      const current = await requireCurrentSession('addComment.queueAccount')
+      if (current.user.id !== user.id) throw new AuthError('Akaunti ya maoni imebadilika.')
+      return offlineActions.addComment(itemId, body, { ownerId: user.id, idempotencyKey, parentId })
     }
   },
 
@@ -881,6 +671,18 @@ export const supabaseContentRepository = {
       throw new NetworkError('Supabase Storage haijasanidiwa na Cloudinary haijawekwa. Pakia media haiwezekani.')
     }
 
+    if (draft.status && draft.status !== 'published') {
+      throw new ValidationError('Rasimu, ratiba na idhini ya chapisho hili bado hazijaunganishwa.')
+    }
+    const queueable = !file && !draft.spaceId && !draft.mediaUrl && !draft.pollQuestion && normalizedKind === 'text'
+    const text = typeof draft.text === 'string' ? draft.text.trim() : ''
+    const visibility = draft.visibility ?? 'public'
+    if (!['public', 'followers', 'private'].includes(visibility)) throw new ValidationError('Hadhira ya chapisho si sahihi.')
+    if (normalizedKind === 'text' && !file && !draft.mediaUrl && !draft.pollQuestion && !text) {
+      throw new ValidationError('Andika maandishi kabla ya kuchapisha.')
+    }
+    const ownerId = options.expectedUserId || (queueable && (await getCurrentSession())?.user?.id)
+    options = { ...options, idempotencyKey: options.idempotencyKey || (queueable ? globalThis.crypto.randomUUID() : null) }
     let uploadedPath = null
     let cloudAsset = null
     let postInserted = false
@@ -897,13 +699,13 @@ export const supabaseContentRepository = {
     }
 
     try {
+      if (globalThis.navigator?.onLine === false) throw new NetworkError('Mtandao haupatikani.')
       const { data: authData, error: authError } = await supabase.auth.getUser()
-      if (authError) throw parseSupabaseError(authError, 'addPost.auth')
+      if (authError && authError.name !== 'AuthSessionMissingError') throw parseSupabaseError(authError, 'addPost.auth')
       const user = authData?.user
-      if (!user) {
-        if (file) throw new AuthError('Ingia kwenye akaunti yako kabla ya kupakia picha au video.')
-        return null
-      }
+      if (!user) throw new AuthError('Ingia kwenye akaunti yako kabla ya kuchapisha.')
+
+      if (ownerId && user.id !== ownerId) throw new AuthError('Akaunti ya chapisho imebadilika.')
 
       let kind = normalizedKind === 'photo' ? 'image' : normalizedKind
       if (draft.pollQuestion) kind = 'poll'
@@ -992,16 +794,16 @@ export const supabaseContentRepository = {
       const insertData = {
         author_id: user.id,
         kind,
-        text: draft.text || null,
+        text: text || null,
         media_url: file ? (cloudAsset ? cloudAsset.url : null) : mediaUrl,
         media_path: uploadedPath,
         media_meta: mediaMeta,
         poll_question: draft.pollQuestion || null,
-        visibility: privatePublish ? 'private' : (draft.visibility || 'public'),
+        visibility: privatePublish ? 'private' : visibility,
       }
       if (options.idempotencyKey) insertData.idempotency_key = options.idempotencyKey
 
-      const selectColumns = 'id, kind, text, media_url, media_path, media_meta, poll_question, visibility, created_at'
+      const selectColumns = 'id, author_id, kind, text, media_url, media_path, media_meta, poll_question, visibility, created_at'
       if (privatePublish) {
         const { data: created, error: createErr } = await supabase.rpc('private_channel_create_post', {
           p_space: draft.spaceId,
@@ -1037,15 +839,20 @@ export const supabaseContentRepository = {
         if (error.code === '23505' && options.idempotencyKey) {
           const { data: existing, error: existingError } = await supabase
             .from('posts')
-            .select('id, kind, text, media_url, media_path, media_meta, visibility, created_at')
+            .select(selectColumns)
+            .eq('author_id', user.id)
             .eq('idempotency_key', options.idempotencyKey)
             .single()
           if (existingError) throw parseSupabaseError(existingError, 'addPost.idempotency')
           if (existing) {
             await removeUnattachedMedia()
+            if (queueable && (existing.kind !== kind || existing.text !== text || existing.visibility !== visibility)) {
+              throw new ConflictError('Kitambulisho hiki tayari kimetumika kwa chapisho tofauti.')
+            }
             const signedExisting = await signPostMediaRow(existing, 'addPost.idempotency.media')
             return {
               id: signedExisting.id,
+              authorId: signedExisting.author_id,
               kind: signedExisting.kind,
               text: signedExisting.text,
               mediaUrl: signedExisting.media_url,
@@ -1055,7 +862,7 @@ export const supabaseContentRepository = {
             }
           }
         }
-        if (/media_path|column/i.test(error.message || '')) {
+        if (['42703', 'PGRST204'].includes(error.code) && /\bmedia_path\b/.test(error.message || '')) {
           throw new SchemaError(
             'Schema ya post media haijawekwa. Tumia supabase/migrations/018_post_media_storage_rls.sql kwenye Supabase.',
             { originalError: error },
@@ -1063,11 +870,12 @@ export const supabaseContentRepository = {
         }
         throw parseSupabaseError(error, 'addPost')
       }
-      if (!post) throw new Error('Database haikurudisha chapisho lililohifadhiwa.')
+      if (!post?.id || post.author_id !== user.id) throw new Error('Database haikuthibitisha chapisho la akaunti hii.')
       postInserted = true
 
       const result = {
         id: post.id,
+        authorId: post.author_id,
         kind: post.kind,
         text: post.text,
         mediaUrl: mediaUrl || post.media_url,
@@ -1128,9 +936,8 @@ export const supabaseContentRepository = {
         )
       }
       // Faili za media haziwekwi kwenye offline queue: bila upload, hakuna post ya mafanikio.
-      if (!privateAttempt && !file && !options.skipOffline && (error instanceof NetworkError || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
-        console.log('[ContentRepo] Network error, using offline actions')
-        return offlineActions.addPost(draft)
+      if (!privateAttempt && queueable && ownerId && !options.skipOffline && error instanceof NetworkError) {
+        return offlineActions.addPost({ ...draft, kind: normalizedKind, text, visibility }, { ownerId, idempotencyKey: options.idempotencyKey })
       }
       throw error
     }

@@ -112,7 +112,7 @@ export class OfflineEngine {
       this.components.relay.onMessageReceived(this.handleIncomingMessage.bind(this))
 
       // Register transport availability listeners
-      this.setupTransportListeners()
+      // Transport listeners are registered by their transport adapters.
 
       this.initialized = true
       console.log('[OfflineEngine] Initialized successfully')

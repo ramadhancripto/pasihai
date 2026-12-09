@@ -56,7 +56,6 @@ import {
   SystemActivityPanel,
 } from './components/system/SystemPanels.jsx'
 import { syncEngine } from './utils/syncEngine.js'
-import { outboxManager } from './utils/outboxManager.js'
 import { useTheme } from './hooks/useTheme.js'
 import { initializeApp } from './main.js'
 
@@ -181,25 +180,9 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [route])
 
-  /* ── Store-and-Forward: Anzisha sync engine na recover stuck actions ── */
   useEffect(() => {
-    // Recover stuck actions baada ya app restart au crash
-    outboxManager.recoverStuckActions().then(stats => {
-      if (stats.recovered > 0 || stats.failed > 0) {
-        console.log(`[App] Recovered ${stats.recovered} stuck actions, ${stats.failed} marked as failed`)
-      }
-    }).catch(err => {
-      console.error('[App] Failed to recover stuck actions:', err)
-    })
-
-    // Anza background sync
     syncEngine.start()
-    console.log('[App] Store-and-Forward initialized')
-
-    // Cleanup wakati app inafungwa
-    return () => {
-      syncEngine.stop()
-    }
+    return () => syncEngine.stop()
   }, [])
 
   const goGuide = (on) => {

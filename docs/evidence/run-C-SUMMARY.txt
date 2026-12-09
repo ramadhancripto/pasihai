@@ -1,0 +1,73 @@
+PasiHai verify-all  run-C  git HEAD 21a561f  node v22.23.4
+sha256 of migrations 055+:
+  99e0c9d1ee72479b1b5ce4baef390c63d8fab38428e82b385a564d76f33f07e5  supabase/migrations/055_block_and_friendship_integrity.sql
+  5729719c235989f56697c8c94df41ca6cb0a51afe450e71e2420ea8c32959418  supabase/migrations/056_status_media_owner_cleanup.sql
+  f37e907373991a314df6261b48f7e437236f49473ddf97dc90d28b402e10541a  supabase/migrations/057_phase1_authorization_repairs.sql
+  77d74c0b680c5290b5555788abb02667fcafd4496d9f04e15a5f6078b4adc1dc  supabase/migrations/058_security_definer_hardening.sql
+  a49c39aea4840ca04aa31d49cdfbdcf90013d310c84d8ebb49f7b043e631574e  supabase/migrations/059_atomic_direct_conversation.sql
+  c858d81709e600f6921b6be289e23b17658a693f166455c0816dbf2c436b57bb  supabase/migrations/060_revoke_anon_from_all_rpcs.sql
+  44206af85d2d6e1ce3fac867edbae36a6f7f4233d34e8363e51ab7f965e1d33e  supabase/migrations/061_comment_soft_delete_policy.sql
+  dc7fbfd5db34c4f394fbe7b792dad0dd65c4e5f8afbf47ddec90bc5520d184c7  supabase/migrations/062_message_reactions.sql
+  5faa59b820c20c10b619739e83d1d9ecfb2c73adcbeb827b02f11f17ecd49b7a  supabase/migrations/063_space_ownership_and_governance.sql
+  ce926b67ef34c713c71faed6509b4223ef386414f81b0a735979b62965172810  supabase/migrations/064_anon_private_table_access.sql
+  079189b34c3cc4fff11153ad188fbbc2f5f8895cf567047a2ce739279c14cd38  supabase/migrations/065_realtime_publication.sql
+  a351777635681e58751e00f6e21af154809e6779eb51615422d401f76c2515dd  supabase/migrations/066_chat_media_storage.sql
+  1a667c4eb224744b4783453c75f33856499e2bd738c40d4be40173ff02f48d65  supabase/migrations/067_private_accounts.sql
+  df5c5f39d5053560e23a726a6a06380a65e75ccc763aa629b38abef1d6277557  supabase/migrations/068_default_function_privileges.sql
+build                              exit=0  
+smoke                              exit=0  785/785 zimepita.
+db-migrate                         exit=0  migrations applied: 67/67
+db-behavior-test                   exit=0  RESULTS: 8/8 passed
+db-contacts-test                   exit=0  RESULTS: 35/35 passed
+db-groups-test                     exit=0   - Ban/remove ya mwanachama sasa inaendeshwa kwa RPC `chat_group_set_member` (M2/034) + tr
+db-groups-rbac-test                exit=0  RESULTS: 61/61 passed
+db-messages-security-test          exit=0  RESULTS: 42/42 passed
+db-storage-rls-test                exit=0  STORAGE RLS: 17/17 passed
+db-space-posts-security-test       exit=0  space-posts security (hardened): 32/32 passed
+db-block-friendship-integrity-test exit=0  RESULTS: 13/13 passed
+db-migration-guard-test            exit=0  RESULTS: 45/45 passed
+db-default-privileges-test         exit=0  RESULTS: 5/5 passed
+db-private-channel-sql             exit=3  
+live-stack rebuild: migrations applied: 67
+e2e-live-run1                      exit=0  E2E LIVE STACK: 69/69 zimepita
+e2e-live-run2                      exit=0  E2E LIVE STACK: 69/69 zimepita
+script-test-auth                   exit=0  ✅ Passed: 23
+script-test-background-tools       exit=0  
+script-test-batch-b                exit=0  ═══ RESULTS: 31/31 passed, 0 failed ═══
+script-test-batch-c-integration    exit=0  ═══ RESULTS: 42/42 passed, 0 failed ═══
+script-test-batch-d                exit=0  ═══ RESULTS: 31/31 passed, 0 failed ═══
+script-test-cloudinary-signing     exit=0  CLOUDINARY SIGNING: 19/19 passed
+script-test-cloudinary             exit=0  CLOUDINARY TESTS: 81 passed, 0 failed
+script-test-color-styles           exit=0  
+script-test-color-tools            exit=0  
+script-test-creative-engine        exit=0  
+script-test-creative-tools         exit=0  
+script-test-creator-studio         exit=0  
+script-test-edge-cloudinary-sign   exit=0  EDGE cloudinary-sign: 9/9 passed
+script-test-error-mapping          exit=0  ═══ Results: 12 passed, 0 failed ═══
+script-test-export-panel           exit=0  
+script-test-failure-scenarios      exit=0  ═══ RESULTS: 24/24 passed, 0 failed ═══
+script-test-idempotency            exit=0  ═══ RESULTS: 41/41 passed, 0 failed ═══
+script-test-image-filters          exit=0  
+script-test-image-tools            exit=0  ✓ tintColor: 0/0 ni null (hakuna athari)
+script-test-live-rest              exit=2  
+script-test-live-updates           exit=0  LIVE UPDATES: 19/19 passed
+script-test-local-db               exit=0  ═══ RESULTS: 37/37 passed, 0 failed ═══
+script-test-logout-wipe            exit=0  Logout wipe: 4/4 zimepita
+script-test-network-failure        exit=0  ═══ RESULTS: 18/18 passed, 0 failed ═══
+script-test-notification-contract  exit=0  Notification contract: 11/11 zimepita
+script-test-offline                exit=0  ═══ RESULTS: 41/41 passed, 0 failed ═══
+script-test-outbox-safety          exit=0  ═══ RESULTS: 21/21 passed, 0 failed ═══
+script-test-panel-config           exit=0  
+script-test-planned-groups         exit=0  
+script-test-post-studio            exit=0  
+script-test-quick-post             exit=0  
+script-test-repair-verification    exit=0  ═══ RESULTS: 64/64 passed, 0 failed ═══
+script-test-shape-tools            exit=0  
+script-test-stress                 exit=0  ═══ RESULTS: 20/20 passed, 0 failed ═══
+script-test-supabase-config        exit=0  RESULTS: 16 passed, 0 failed
+script-test-supabase-repos         exit=0  ═══ RESULTS: 66/66 passed, 0 failed ═══
+script-test-supplemental           exit=0  ═══ RESULTS: 17/17 passed, 0 failed ═══
+script-test-sync                   exit=0  ═══ RESULTS: 38/38 passed, 0 failed ═══
+script-test-text-tools             exit=0  
+done. Logs: docs/evidence/run-C

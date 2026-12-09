@@ -1,0 +1,11 @@
+PASS  signed-in user gets 200 + signature  — {"cloudName":"local-test","apiKey":"000000000000000","timestamp":1795880442,"sig
+PASS  folder is pasihai/status/<own user id>
+PASS  signature verifies with the server secret (Cloudinary algorithm)
+PASS  response never contains the API secret
+PASS  no token → 401
+PASS  forged token (bad signature) → 401
+PASS  bad purpose → 400
+PASS  raw/other resource type → 400
+PASS  GET → 405
+
+EDGE cloudinary-sign: 9/9 passed

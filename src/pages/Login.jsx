@@ -49,14 +49,6 @@ export default function Login() {
         const result = await updatePassword(password)
         if (!result.success) {
           setError(result.error)
-        } else {
-          setSuccess('Nenosiri limebadilishwa! Sasa unaweza kuingia.')
-          // Clear recovery state after success
-          setTimeout(() => {
-            setMode('login')
-            setPassword('')
-            setConfirmPassword('')
-          }, 2000)
         }
       } else if (mode === 'login') {
         const result = await signIn(email, password)

@@ -20,19 +20,14 @@
 // ══════════════════════════════════════════════════════════════
 
 import { outboxManager, STATUS } from './outboxManager.js'
-import { localDb } from './localDatabase.js'
-import { isSupabaseLive } from '../lib/supabaseClient.js'
-import { parseSupabaseError, isRetryable } from './errors.js'
+import { getCurrentSession, isSupabaseLive } from '../lib/supabaseClient.js'
+import { PASIHAIError, parseSupabaseError, isRetryable } from './errors.js'
 
 /* ── Configuration ─────────────────────────────────────────── */
 const CONFIG = {
   autoSync: true,              // Auto-sync wakati online
   syncInterval: 30000,         // 30 seconds kwa periodic sync
-  maxConcurrent: 3,            // Max concurrent actions
-  retryDelays: [5000, 15000, 60000], // 5s, 15s, 60s
-  maxRetries: 3,
-  actionTTL: 7 * 24 * 60 * 60 * 1000, // Siku 7 — futa actions za zamani
-  jitterFactor: 0.3,           // ±30% jitter kwa retry delays
+
 }
 
 /* ── State ─────────────────────────────────────────────────── */
@@ -46,45 +41,28 @@ let offlineHandler = null
 
 /* ── Action handlers ───────────────────────────────────────── */
 const actionHandlers = {
-  /**
-   * Toggle like kwenye post.
-   * @param {Object} payload - { postId: string }
-   * @param {string} idempotencyKey - Unique key
-   */
-  async toggleLike(payload, idempotencyKey) {
-    const { postId } = payload
-    
-    // Import dynamically ili kuepuka circular dependency
-    const { supabaseContentRepository } = await import('../data/repositories/supabaseContentRepository.js')
-    
-    return await supabaseContentRepository.toggleLike(postId, { skipOffline: true, idempotencyKey })
+  async toggleLike() {
+    throw new Error('Fungua chapisho na uchague tena reaction ukiwa mtandaoni.')
   },
-  
-  /**
-   * Toggle save/bookmark kwenye post.
-   */
-  async toggleSaved(payload, idempotencyKey) {
-    const { item } = payload
-    const { supabaseContentRepository } = await import('../data/repositories/supabaseContentRepository.js')
-    return await supabaseContentRepository.toggleSaved(item, { skipOffline: true, idempotencyKey })
+  async toggleSaved() {
+    throw new Error('Fungua chapisho na uchague tena bookmark ukiwa mtandaoni.')
   },
-  
   /**
    * Ongeza comment kwenye post.
    */
-  async addComment(payload, idempotencyKey) {
-    const { postId, text } = payload
+  async addComment(payload, idempotencyKey, ownerId) {
+    const { postId, text, parentId } = payload
     const { supabaseContentRepository } = await import('../data/repositories/supabaseContentRepository.js')
-    return await supabaseContentRepository.addComment(postId, text, { skipOffline: true, idempotencyKey })
+    return await supabaseContentRepository.addComment(postId, text, { idempotencyKey, parentId, expectedUserId: ownerId, skipOffline: true })
   },
   
   /**
    * Ongeza post mpya.
    */
-  async addPost(payload, idempotencyKey) {
+  async addPost(payload, idempotencyKey, ownerId) {
     const { draft } = payload
     const { supabaseContentRepository } = await import('../data/repositories/supabaseContentRepository.js')
-    return await supabaseContentRepository.addPost(draft, { skipOffline: true, idempotencyKey })
+    return await supabaseContentRepository.addPost(draft, { skipOffline: true, idempotencyKey, expectedUserId: ownerId })
   },
   
   /**
@@ -94,9 +72,9 @@ const actionHandlers = {
    * Tuma ujumbe wa chat uliokwama offline (071). Key ya outbox = client_id ya ujumbe,
    * hivyo kurudia hakuundi nakala (server inarudisha safu iliyopo).
    */
-  async sendChatMessage(payload, idempotencyKey) {
+  async sendChatMessage(payload, idempotencyKey, ownerId) {
     const { supabaseChatRepository } = await import('../data/repositories/supabaseChatRepository.js')
-    return await supabaseChatRepository.sendMessage(payload.convId, { text: payload.text, clientId: idempotencyKey })
+    return await supabaseChatRepository.sendMessage(payload.convId, { text: payload.text, replyToId: payload.replyToId, clientId: idempotencyKey, expectedUserId: ownerId })
   },
 
   async toggleFollow(payload, idempotencyKey) {
@@ -136,13 +114,18 @@ const actionHandlers = {
   },
 }
 
+function notifyOutboxChange(status) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('pasihai-outbox-updated', { detail: { status } }))
+}
+
 /* ── Sync Engine ───────────────────────────────────────────── */
 export const syncEngine = {
   /**
    * Anza background sync (auto-sync wakati online).
    */
   start() {
-    if (!CONFIG.autoSync) return
+    if (!CONFIG.autoSync || syncTimer) return
+    isOnline = typeof navigator === 'undefined' || navigator.onLine !== false
     
     // Monitor network status (na named functions kwa cleanup)
     if (typeof window !== 'undefined') {
@@ -179,7 +162,7 @@ export const syncEngine = {
       }
     }, CONFIG.syncInterval)
     
-    console.log('[SyncEngine] Imeanza')
+    void syncEngine.processQueue()
   },
   
   /**
@@ -231,30 +214,36 @@ export const syncEngine = {
     const stats = { processed: 0, succeeded: 0, failed: 0 }
     
     try {
-      // Pata pending actions
-      const pending = await outboxManager.getQueue({ status: STATUS.PENDING })
-      const retryable = await outboxManager.getRetryableActions()
-      const actions = [...pending, ...retryable]
-      
-      console.log(`[SyncEngine] Kuchakata actions ${actions.length}`)
-      
-      // Process actions (kwa concurrency limit)
-      for (let i = 0; i < actions.length; i += CONFIG.maxConcurrent) {
-        const batch = actions.slice(i, i + CONFIG.maxConcurrent)
-        const results = await Promise.allSettled(
-          batch.map(action => this.processAction(action))
-        )
-        
-        for (const result of results) {
+      const drain = async () => {
+        const ownerId = (await getCurrentSession())?.user?.id
+        if (!ownerId) return
+        // Without recorded ownership a legacy action cannot safely be replayed.
+        await outboxManager.recoverStuckActions(60000, ownerId)
+        const actions = (await outboxManager.getQueue({ ownerId })).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        for (const action of actions) {
+          if (!isOnline || (await getCurrentSession())?.user?.id !== ownerId) break
+          if (action.status === STATUS.SENDING) break
+          if (action.status === STATUS.FAILED && !outboxManager.shouldRetry(action)) {
+            if (outboxManager.hasRetriesRemaining(action)) break
+            continue
+          }
+          if (![STATUS.PENDING, STATUS.FAILED].includes(action.status)) continue
           stats.processed++
-          if (result.status === 'fulfilled') {
+          try {
+            await this.processAction(action)
             stats.succeeded++
-          } else {
+          } catch {
             stats.failed++
+            // Preserve order across connectivity failures.
+            const failed = await outboxManager.getAction(action.id)
+            if (!failed || failed.status === STATUS.SENDING || outboxManager.hasRetriesRemaining(failed)) break
           }
         }
       }
-      
+      const locks = globalThis.navigator?.locks
+      if (locks) await locks.request('pasihai-server-outbox', { ifAvailable: true }, (lock) => lock ? drain() : undefined)
+      else await drain()
+
       console.log(`[SyncEngine] Imekamilika: ${stats.succeeded}/${stats.processed} succeeded`)
     } catch (err) {
       console.error('[SyncEngine] Hitilafu:', err)
@@ -271,29 +260,19 @@ export const syncEngine = {
    * @returns {Promise<any>} - Result ya action
    */
   async processAction(action) {
-    const { id, type, payload, idempotencyKey } = action
-    
+    const { id, type, payload, idempotencyKey, ownerId } = action
+    if (!ownerId || (await getCurrentSession())?.user?.id !== ownerId) {
+      throw new Error('Akaunti ya kitendo hiki haijaingia.')
+    }
     try {
-      // Angalia TTL — kama action ni ya zamani sana, futa
-      const actionAge = Date.now() - new Date(action.createdAt).getTime()
-      if (actionAge > CONFIG.actionTTL) {
-        console.warn(`[SyncEngine] Action ${id} ni ya zamani (${Math.round(actionAge / 3600000)}h) — kufuta`)
-        await outboxManager.remove(id)
-        return null
-      }
-      
-      // Mark as sending
       await outboxManager.updateStatus(id, STATUS.SENDING)
-      
-      // Pata handler
-      const handler = actionHandlers[type]
-      if (!handler) {
-        throw new Error(`Handler haijapatikana kwa action type: ${type}`)
+      const handler = Object.hasOwn(actionHandlers, type) && actionHandlers[type]
+      if (!handler) throw new Error(`Handler haijapatikana kwa action type: ${type}`)
+      const result = await handler(payload, idempotencyKey, ownerId)
+      if (result == null || result?.queued || result?._optimistic || result?.state === 'error') {
+        throw new Error('Server haikuthibitisha kitendo hiki.')
       }
-      
-      // Execute action
-      const result = await handler(payload, idempotencyKey)
-      
+
       // Two-phase commit: weka SENT_TO_SERVER kwanza, kisha futa
       // Hii inazuia duplicate submission kama remove() inashindwa
       await outboxManager.updateStatus(id, STATUS.SENT_TO_SERVER)
@@ -308,32 +287,19 @@ export const syncEngine = {
         console.warn(`[SyncEngine] Action ${id} imetumwa lakini imeshindwa kufutwa kutoka outbox — itabaki na SENT_TO_SERVER`)
       }
       
+      notifyOutboxChange(STATUS.SENT_TO_SERVER)
       return result
     } catch (err) {
-      // Hakikisha action haikwami kwenye 'sending' status
       try {
-        // Parse error
-        const parsedError = parseSupabaseError(err, `sync:${type}`)
-        
-        // Angalia kama inaweza kujaribu tena
-        if (isRetryable(parsedError) && action.retries < CONFIG.maxRetries) {
-          await outboxManager.updateStatus(id, STATUS.FAILED, parsedError.message)
-          console.warn(`[SyncEngine] Action ${id} imeshindwa — itajaribu tena baadaye`)
-        } else {
-          // Non-retryable au max retries reached
-          await outboxManager.updateStatus(id, STATUS.FAILED, parsedError.message)
-          console.error(`[SyncEngine] Action ${id} imeshindwa permanently:`, parsedError.message)
-        }
+        const parsed = err instanceof PASIHAIError ? err : parseSupabaseError(err, `sync:${type}`)
+        const retryable = isRetryable(parsed) || ['NETWORK', 'retryable_fetch_error'].includes(err?.code)
+        await outboxManager.updateStatus(id, STATUS.FAILED, parsed.message, { retryable })
+        notifyOutboxChange(STATUS.FAILED)
       } catch (statusError) {
-        // Kama hata status update inashindwa, jaribu kuondoa action
-        console.error(`[SyncEngine] Hata status update imeshindwa kwa action ${id}:`, statusError)
-        try {
-          await outboxManager.remove(id)
-        } catch (removeError) {
-          console.error(`[SyncEngine] Hata remove imeshindwa kwa action ${id}:`, removeError)
-        }
+        // Preserve the action. A subsequent drain can recover an interrupted send.
+        console.error(`[SyncEngine] Could not update outbox action ${id}:`, statusError)
       }
-      
+
       throw err
     }
   },
@@ -366,14 +332,11 @@ export const syncEngine = {
       throw new Error(`Action ${actionId} si failed (status: ${action.status})`)
     }
     
-    // Reset retries na status
-    action.status = STATUS.PENDING
-    action.retries = 0
-    action.lastError = null
-    await outboxManager.updateStatus(actionId, STATUS.PENDING)
-    
-    // Process immediately
-    return await this.processAction(action)
+    if (!action.ownerId || (await getCurrentSession())?.user?.id !== action.ownerId) {
+      throw new Error('Akaunti ya kitendo hiki haijaingia.')
+    }
+    await outboxManager.updateStatus(actionId, STATUS.PENDING, null, { resetRetries: true })
+    return this.processQueue()
   },
   
   /**

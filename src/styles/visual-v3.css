@@ -43,11 +43,11 @@
 }
 .psh-nav [aria-current="page"] svg,
 .psh-nav .is-active svg {
-  color: var(--c-green);
+  color: var(--c-green-ink);
 }
 .psh-nav [aria-current="page"] .psh-nav__label,
 .psh-nav .is-active .psh-nav__label {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 600;
 }
 
@@ -76,7 +76,7 @@
   color: var(--t-3);
 }
 .psh-chat__row:has(.psh-chat__unread) .psh-chat__rowtime {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 700;
 }
 .psh-chat__unread {
@@ -85,7 +85,7 @@
   padding: 0 7px;
   border-radius: 999px;
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   font-size: 12px;
   font-weight: 700;
   display: inline-grid;
@@ -102,7 +102,7 @@
 .psh-chat__filter[aria-checked="true"],
 .psh-chat__filter.is-active {
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   border-color: var(--c-green);
 }
 
@@ -165,7 +165,7 @@
   place-items: center;
   border-radius: 12px;
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-sp__mgicon svg {
   stroke-width: 1.9;
@@ -173,7 +173,7 @@
 
 /* ── Gundua & Business: chips na ikoni za kijani ──────────── */
 .psh-gu-chip-ok {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-pagehead__icon svg {
   stroke-width: 1.9;

@@ -193,7 +193,7 @@
 }
 .psh-feedaction--save[aria-pressed="true"],
 .psh-feedaction.is-active {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-pollopt {
   background: var(--c-green-soft);

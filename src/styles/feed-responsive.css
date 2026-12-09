@@ -230,7 +230,7 @@ html[data-chrome='hidden'] .psh-htabs {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -726,7 +726,9 @@ html[data-chrome='hidden'] .psh-htabs {
     --psh-media-surface: #080b0e;
     --psh-media-chrome: rgba(6, 9, 11, 0.7);
     --psh-media-chrome-fg: #eef2f0;
-    --psh-media-play-fg: #0f7a61;
+    /* BUG FIX: #0f7a61 on the #080b0e media surface = 3.74:1 (play icon was
+       barely visible). This block only applies in dark, so use the dark ink. */
+    --psh-media-play-fg: #44f3a9;
     --psh-media-ring: rgba(255, 255, 255, 0.07);
   }
 }
@@ -734,7 +736,7 @@ html[data-chrome='hidden'] .psh-htabs {
   --psh-media-surface: #080b0e;
   --psh-media-chrome: rgba(6, 9, 11, 0.7);
   --psh-media-chrome-fg: #eef2f0;
-  --psh-media-play-fg: #0f7a61;
+  --psh-media-play-fg: #44f3a9;
   --psh-media-ring: rgba(255, 255, 255, 0.07);
 }
 
@@ -902,7 +904,7 @@ html[data-chrome='hidden'] .psh-htabs {
 /* Hifadhi — kijani cha brand pale imehifadhiwa */
 .psh-feed--large-post-feed .psh-feedaction.is-saved,
 .psh-feed--large-post-feed .psh-feedaction.is-saved:hover {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-feed--large-post-feed .psh-feedaction.is-saved:hover {
   background: var(--c-green-soft);

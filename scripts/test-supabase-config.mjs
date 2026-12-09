@@ -65,6 +65,16 @@ test('Empty environment uses mock mode without problems', function () {
   )
 })
 
+test('Production requires an explicit mode instead of silently enabling mock', function () {
+  const c = resolveSupabaseConfig({}, { requireExplicitMode: true })
+  assert(c.problems.length === 1 && !c.isLive, JSON.stringify(c.problems))
+})
+
+test('Production can explicitly select a mock test build', function () {
+  const c = resolveSupabaseConfig({ VITE_SUPABASE_MODE: 'mock' }, { requireExplicitMode: true })
+  assert(c.mode === 'mock' && c.problems.length === 0 && !c.isLive, JSON.stringify(c.problems))
+})
+
 test('Mock mode without URL or key has no problems', function () {
   const c = resolveSupabaseConfig({
     VITE_SUPABASE_MODE: 'mock'

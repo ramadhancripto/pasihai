@@ -20,14 +20,20 @@
 .psh-wordmark {
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--wm-size, 30px) * -0.07);
+  /* The mark is the capital P; the text is the REST of the word ("asiHai").
+     Gap is small and positive so the two read as one word without colliding
+     (the old value was NEGATIVE, which pulled the old duplicate P into the
+     text and produced the "PPasiHai" overlap). */
+  /* Tiny gap: the mark's own right edge is already inset inside its viewBox,
+     so a large gap makes "P" read as a separate logo. */
+  gap: calc(var(--wm-size, 30px) * 0.012);
   font-family: var(--font-brand);
   font-size: calc(var(--wm-size, 30px) * 0.84);
   font-weight: 800;
   letter-spacing: -0.025em;
   line-height: 1;
   white-space: nowrap;
-  color: #1a8c50;
+  color: var(--c-green-ink);
 }
 .psh-wordmark__mark {
   flex: 0 0 auto;
@@ -42,15 +48,32 @@
 .psh-logo--full {
   display: inline-flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 2px;
+  /* The splash constrains width (min(70vw,340px)); the wordmark inside is
+     nowrap, so the lockup must be allowed to exceed that width instead of
+     squeezing the tagline onto two lines. */
+  max-width: none;
+  width: max-content;
 }
 .psh-logo__tagline {
   font-family: var(--font-ui);
-  font-size: calc(var(--wm-size, 30px) * 0.30);
+  font-size: calc(var(--wm-size, 30px) * 0.28);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: none;
   color: var(--t-2);
+  /* BUG FIX: the tagline wrapped ("Jifunze ·" / "Shiriki · Endelea") because
+     the splash logo box was narrower than the nowrap wordmark. Keep it on one
+     line and let the lockup size to its content. */
+  white-space: nowrap;
+  line-height: 1.3;
+}
+/* Splash: size the lockup by its CONTENT, not by a fixed width, so the
+   tagline stays directly under the wordmark and on one line. */
+.psh-splash__logo {
+  width: auto;
+  max-width: min(88vw, 480px);
 }
 
 /* ── Icon button ──────────────────────────────────────────── */
@@ -197,7 +220,7 @@
 .psh-chip--green {
   background: var(--c-green-soft);
   border-color: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-chip--gold {
   background: var(--c-gold-soft);
@@ -222,7 +245,7 @@
 }
 .psh-chip--ent-friend {
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-chip--ent-channel {
   background: var(--c-blue-soft);
@@ -234,7 +257,7 @@
 }
 .psh-chip--ent-business {
   background: var(--bg-subtle);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-chip--ent-creator {
   background: var(--c-gold-soft);
@@ -292,7 +315,7 @@
   white-space: nowrap;
 }
 .psh-ident__name:hover {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-ident__meta {
   display: flex;
@@ -783,7 +806,7 @@
 .psh-btn.is-loading.psh-btn--soft::after,
 .psh-gu-btn.is-loading.psh-gu-btn--ghost::after,
 .psh-gu-btn.is-loading.psh-gu-btn--quiet::after {
-  color: var(--c-green);
+  color: var(--c-green-ink);
 }
 @keyframes psh-spin {
   to { transform: rotate(360deg); }
@@ -819,7 +842,11 @@
 .psh-gu-btn--primary {
   background: var(--c-green);
   border-color: var(--c-green);
-  color: var(--t-1);
+  /* BUG FIX: this used --t-1 (body text ink). In dark mode --t-1 is a LIGHT
+     colour (#dfe2eb) and --c-green is also light (#44f3a9) -> 1.11:1, i.e. the
+     label disappeared. Text on a green fill must use --on-green, which is
+     #ffffff in light and #06231a in dark. Measured: 9.75:1 (dark), 5.28:1 (light). */
+  color: var(--on-green-mid);
   box-shadow: var(--sh-1);
 }
 .psh-btn--primary:hover,
@@ -834,7 +861,7 @@
 .psh-btn--soft {
   background: var(--c-green-soft);
   border-color: var(--c-green-soft-2, var(--c-green-soft));
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 600;
 }
 .psh-btn--soft:hover {
@@ -845,7 +872,7 @@
 .psh-gu-btn--quiet {
   border-color: transparent;
   background: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   padding: 8px 10px;
 }
 .psh-btn--quiet:hover,
@@ -857,7 +884,7 @@
 .psh-btn--done {
   background: var(--c-green-soft);
   border-color: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 500;
 }
 .psh-btn--done:hover {
@@ -868,12 +895,12 @@
 .psh-gu-btn--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-btn--ghost:hover,
 .psh-gu-btn--ghost:hover {
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-btn--danger {
   border-color: transparent;
@@ -927,7 +954,7 @@
   height: 22px;
   border-radius: var(--r-full);
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   border: 2px solid var(--bg);
 }
 

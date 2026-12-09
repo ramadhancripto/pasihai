@@ -20,3 +20,22 @@ before-migration-repair.patch
 migration-archive/
 migration-backup/
 upabasefixes
+# Local backup copies, scratch dumps and generated logs (kept on disk, never committed)
+_backup_*/
+_claude_backup_*/
+*.bak
+*.bak-*
+*.backup
+*.backup-*
+*.before-*
+*.bundle
+*.lnk
+git_*.txt
+pasihai-android-log*.txt
+pasihai-*audit*.txt
+integration_test_output.txt
+repository_structure.txt
+method-inventory.json
+orodha.txt
+android/dependencies-debug.txt
+.env.mock.local

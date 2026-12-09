@@ -17,6 +17,7 @@
 
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
 import { getLiveUpdates } from '../../lib/liveUpdates.js'
+import { parseSupabaseError, ValidationError } from '../../utils/errors.js'
 import { chatFilters } from '../mock.js'
 import { groupMemberLimit } from '../../config/groupLimits.js'
 import { normalizeDraftSettings, rowToSettings, settingsToRow } from './groupSettingsShape.js'
@@ -133,7 +134,8 @@ async function requireUser(action) {
     throw new Error(`${action}: Supabase live haijawezeshwa.`)
   }
   const { data, error } = await supabase.auth.getUser()
-  if (error || !data?.user) throw new Error(`${action}: hujaingia. Ingia tena.`)
+  if (error && error.name !== 'AuthSessionMissingError') throw parseSupabaseError(error, action)
+  if (!data?.user) throw new Error(`${action}: hujaingia. Ingia tena.`)
   return { user: data.user }
 }
 
@@ -143,6 +145,8 @@ function toUiMessage(row, myId) {
     : ''
   return {
     id: row.id,
+    clientId: row.client_id || null,
+    route: 'internet',
     from: row.sender_id === myId ? 'me' : 'them',
     kind: row.media_url ? (row.media_type || 'media') : 'text',
     text: row.text || '',
@@ -257,156 +261,157 @@ export const supabaseChatRepository = {
   async listConversations() {
     if (!isSupabaseLive || !supabase) return []
 
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
+    const { user } = await requireUser('Kupakia mazungumzo')
+    if (!user) return []
 
-      // Get conversations where user is participant
-      const { data: participations, error } = await supabase
-        .from('chat_participants')
-        .select(`
-          conversation_id,
-          chat_conversations (
-            id,
-            type,
-            title,
-            created_by,
-            created_at,
-            updated_at
-          )
-        `)
-        .eq('user_id', user.id)
-        .order('chat_conversations(updated_at)', { ascending: false })
+    // Get conversations where user is participant
+    const { data: participations, error } = await supabase
+      .from('chat_participants')
+      .select(`
+        conversation_id,
+        chat_conversations (
+          id,
+          type,
+          title,
+          created_by,
+          created_at,
+          updated_at
+        )
+      `)
+      .eq('user_id', user.id)
+      .order('chat_conversations(updated_at)', { ascending: false })
 
-      if (error) throw error
-      if (!participations) return []
-      const reads = await myReadStates()
-      for (const p of participations) p.last_read_at = reads.get(p.conversation_id) ?? null
+    if (error) throw error
+    if (!participations) return []
+    const reads = await myReadStates()
+    for (const p of participations) p.last_read_at = reads.get(p.conversation_id) ?? null
 
-      // For each conversation, get participants, last message, and unread count
-      const conversations = await Promise.all(
-        participations.map(async (p) => {
-          const conv = p.chat_conversations
-          if (!conv) return null
+    // For each conversation, get participants, last message, and unread count
+    const conversations = await Promise.all(
+      participations.map(async (p) => {
+        const conv = p.chat_conversations
+        if (!conv) return null
 
-          // Get participants
-          const { data: participants } = await supabase
-            .from('chat_participants')
-            .select('user_id, joined_at, profiles(user_id, username, display_name, avatar_tone)')
-            .eq('conversation_id', conv.id)
+        // Get participants
+        const { data: participants, error: participantsError } = await supabase
+          .from('chat_participants')
+          .select('user_id, joined_at, profiles(user_id, username, display_name, avatar_tone)')
+          .eq('conversation_id', conv.id)
+        if (participantsError) throw participantsError
 
-          // Get last message
-          const { data: lastMessage } = await supabase
+        // Get last message
+        const { data: lastMessage, error: lastMessageError } = await supabase
+          .from('chat_messages')
+          .select('id, text, sender_id, created_at')
+          .eq('conversation_id', conv.id)
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (lastMessageError) throw lastMessageError
+
+        // Get unread count (messages after last_read_at from others)
+        let unreadCount = 0
+        const myLastRead = p.last_read_at
+        if (myLastRead) {
+          const { count, error: countError } = await supabase
             .from('chat_messages')
-            .select('id, text, sender_id, created_at')
+            .select('*', { count: 'exact', head: true })
             .eq('conversation_id', conv.id)
+            .neq('sender_id', user.id)
             .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle()
+            .gt('created_at', myLastRead)
+          if (countError) throw countError
+          unreadCount = count || 0
+        } else {
+          // Never read: count all messages from others
+          const { count, error: countError } = await supabase
+            .from('chat_messages')
+            .select('*', { count: 'exact', head: true })
+            .eq('conversation_id', conv.id)
+            .neq('sender_id', user.id)
+            .is('deleted_at', null)
+          if (countError) throw countError
+          unreadCount = count || 0
+        }
 
-          // Get unread count (messages after last_read_at from others)
-          let unreadCount = 0
-          const myLastRead = p.last_read_at
-          if (myLastRead) {
-            const { count } = await supabase
-              .from('chat_messages')
-              .select('*', { count: 'exact', head: true })
-              .eq('conversation_id', conv.id)
-              .neq('sender_id', user.id)
-              .is('deleted_at', null)
-              .gt('created_at', myLastRead)
-            unreadCount = count || 0
-          } else {
-            // Never read: count all messages from others
-            const { count } = await supabase
-              .from('chat_messages')
-              .select('*', { count: 'exact', head: true })
-              .eq('conversation_id', conv.id)
-              .neq('sender_id', user.id)
-              .is('deleted_at', null)
-            unreadCount = count || 0
-          }
+        const mapped = mapConversation(conv, participants || [], lastMessage, user.id)
+        if (mapped) mapped.unread = unreadCount
+        return mapped
+      })
+    )
 
-          const mapped = mapConversation(conv, participants || [], lastMessage, user.id)
-          if (mapped) mapped.unread = unreadCount
-          return mapped
-        })
-      )
+    return conversations.filter(Boolean)
 
-      return conversations.filter(Boolean)
-    } catch (err) {
-      handleError(err, 'listConversations')
-      return []
-    }
   },
 
   /* ── READ: Get conversation with messages ───────────────── */
   async getConversation(conversationId) {
     if (!conversationId || !isSupabaseLive || !supabase) return null
 
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
+    const { user } = await requireUser('Kupakia mazungumzo')
+    if (!user) return null
 
-      // Verify user is participant
-      const { data: participation } = await supabase
-        .from('chat_participants')
-        .select('user_id')
-        .eq('conversation_id', conversationId)
-        .eq('user_id', user.id)
-        .single()
+    // Verify user is participant
+    const { data: participation, error: participationError } = await supabase
+      .from('chat_participants')
+      .select('user_id')
+      .eq('conversation_id', conversationId)
+      .eq('user_id', user.id)
+      .maybeSingle()
 
-      if (!participation) return null // Not a participant
+    if (participationError) throw participationError
+    if (!participation) return null // Not a participant
 
-      // Get conversation
-      const { data: conv, error } = await supabase
-        .from('chat_conversations')
-        .select('*')
-        .eq('id', conversationId)
-        .single()
+    // Get conversation
+    const { data: conv, error } = await supabase
+      .from('chat_conversations')
+      .select('*')
+      .eq('id', conversationId)
+      .single()
 
-      if (error) throw error
-      if (!conv) return null
+    if (error) throw error
+    if (!conv) return null
 
-      // Get participants
-      const { data: participants } = await supabase
-        .from('chat_participants')
-        .select('user_id, joined_at, profiles(user_id, username, display_name, avatar_tone)')
-        .eq('conversation_id', conversationId)
+    // Get participants
+    const { data: participants, error: participantsError } = await supabase
+      .from('chat_participants')
+      .select('user_id, joined_at, profiles(user_id, username, display_name, avatar_tone)')
+      .eq('conversation_id', conversationId)
 
-      // Get messages (last 50)
-      const { data: messages } = await supabase
-        .from('chat_messages')
-        .select('id, text, sender_id, media_url, media_type, reply_to_id, created_at')
-        .eq('conversation_id', conversationId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .limit(50)
+    // Get messages (last 50)
+    const { data: messages, error: messagesError } = await supabase
+      .from('chat_messages')
+      .select('id, text, sender_id, media_url, media_type, reply_to_id, created_at, client_id')
+      .eq('conversation_id', conversationId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(50)
 
-      // Update last_read_at
-      await supabase
-        .from('chat_participants')
-        .update({ last_read_at: new Date().toISOString() })
-        .eq('conversation_id', conversationId)
-        .eq('user_id', user.id)
+    if (participantsError) throw participantsError
+    if (messagesError) throw messagesError
 
-      const conversation = mapConversation(conv, participants || [], null)
-      conversation.messages = await this.withResolvedMedia((messages || []).reverse().map(m => toUiMessage(m, user.id)))
-      // 070: risiti za kusoma kutoka server (NULL ikiwa upande wowote umezizima).
-      if (conv.type === 'direct') {
-        const receipts = await this.readReceipts(conversationId)
-        const readUpTo = receipts.map((r) => r.lastReadAt).filter(Boolean).sort().pop() || null
-        for (const m of conversation.messages) {
-          if (m.from === 'me' && readUpTo && m.createdAt && new Date(m.createdAt) <= new Date(readUpTo)) m.state = 'read'
-        }
+    // Update last_read_at
+    if (messages?.[0]?.created_at) await supabase
+      .from('chat_participants')
+      .update({ last_read_at: messages[0].created_at })
+      .eq('conversation_id', conversationId)
+      .eq('user_id', user.id)
+
+    const conversation = mapConversation(conv, participants || [], null, user.id)
+    conversation.messages = await this.withResolvedMedia((messages || []).reverse().map(m => toUiMessage(m, user.id)))
+    // 070: risiti za kusoma kutoka server (NULL ikiwa upande wowote umezizima).
+    if (conv.type === 'direct') {
+      const receipts = await this.readReceipts(conversationId)
+      const readUpTo = receipts.map((r) => r.lastReadAt).filter(Boolean).sort().pop() || null
+      for (const m of conversation.messages) {
+        if (m.from === 'me' && readUpTo && m.createdAt && new Date(m.createdAt) <= new Date(readUpTo)) m.state = 'read'
       }
-
-      return conversation
-    } catch (err) {
-      handleError(err, 'getConversation')
-      return null
     }
+
+    return conversation
+
   },
 
   /* ── WRITE: Send message ────────────────────────────────── */
@@ -420,12 +425,12 @@ export const supabaseChatRepository = {
     const { user } = await requireUser('Kusoma ujumbe')
     const { data, error } = await supabase
       .from('chat_messages')
-      .select('id, text, sender_id, media_url, media_type, reply_to_id, created_at')
+      .select('id, text, sender_id, media_url, media_type, reply_to_id, created_at, client_id')
       .eq('conversation_id', conversationId)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .limit(50)
-    if (error) throw new Error(`Ujumbe haujapakiwa: ${error.message}`)
+    if (error) throw parseSupabaseError(error, 'listMessages')
     return this.withResolvedMedia((data || []).reverse().map((m) => toUiMessage(m, user.id)))
   },
 
@@ -440,6 +445,7 @@ export const supabaseChatRepository = {
     if (!conversationId) throw new Error('Mazungumzo hayajachaguliwa.')
     if (!text) throw new Error('Ujumbe ni tupu.')
     const { user } = await requireUser('Kutuma ujumbe')
+    if (payload.expectedUserId && user.id !== payload.expectedUserId) throw new Error('Akaunti ya ujumbe imebadilika.')
 
     const { data: participation, error: pErr } = await supabase
       .from('chat_participants')
@@ -447,11 +453,12 @@ export const supabaseChatRepository = {
       .eq('conversation_id', conversationId)
       .eq('user_id', user.id)
       .maybeSingle()
-    if (pErr) throw new Error(`Ruhusa ya mazungumzo haijathibitishwa: ${pErr.message}`)
+    if (pErr) throw parseSupabaseError(pErr, 'sendMessage.membership')
     if (!participation) throw new Error('Huna ruhusa ya kutuma kwenye mazungumzo haya.')
 
-    // 071: client_id = key ya idempotency (inatengenezwa mara moja kwa kila ujumbe).
+    // 071: keep the same key and payload for a replay after a lost response.
     const clientId = payload.clientId || null
+    const replyId = payload.replyToId || payload.replyTo?.id || replyToId || null
     const cols = 'id, text, sender_id, media_url, media_type, reply_to_id, created_at, client_id'
     const { data: message, error } = await supabase
       .from('chat_messages')
@@ -461,7 +468,7 @@ export const supabaseChatRepository = {
         text,
         media_url: mediaUrl,
         media_type: mediaType,
-        reply_to_id: replyToId,
+        reply_to_id: replyId,
         client_id: clientId,
       })
       .select(cols)
@@ -469,15 +476,16 @@ export const supabaseChatRepository = {
     if (error?.code === '23505' && clientId) {
       // Jaribio la pili la ujumbe ule ule: rudisha safu iliyopo, usiunde nakala.
       const { data: existing, error: readErr } = await supabase
-        .from('chat_messages').select(cols).eq('sender_id', user.id).eq('client_id', clientId).maybeSingle()
-      if (readErr || !existing) throw new Error(`Ujumbe haujahifadhiwa: ${readErr?.message || error.message}`)
+        .from('chat_messages').select(cols).eq('conversation_id', conversationId).eq('sender_id', user.id).eq('client_id', clientId).maybeSingle()
+      if (readErr) throw parseSupabaseError(readErr, 'sendMessage.replay')
+      if (!existing || existing.text !== text || (existing.reply_to_id ?? null) !== replyId
+        || (existing.media_url ?? null) !== mediaUrl || (existing.media_type ?? null) !== mediaType) {
+        throw new ValidationError('Kitambulisho hiki tayari kimetumika kwa ujumbe tofauti.')
+      }
       return { ...toUiMessage(existing, user.id), deduplicated: true }
     }
-    if (error) {
-      const e = new Error(`Ujumbe haujahifadhiwa: ${error.message}`)
-      if (/fetch|network|Failed to fetch|ECONNREFUSED/i.test(error.message || '')) e.code = 'NETWORK'
-      throw e
-    }
+    if (error) throw parseSupabaseError(error, 'sendMessage')
+    if (!message?.id || message.sender_id !== user.id) throw new Error('Server haikuthibitisha ujumbe wako.')
     return toUiMessage(message, user.id)
   },
 
@@ -522,11 +530,12 @@ export const supabaseChatRepository = {
       // pretending a conversation was opened.
       const message = String(err?.message || '')
       let friendly = 'Mazungumzo hayakuweza kufunguliwa'
-      if (message.includes('blocked')) friendly = 'Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia'
+      if (err?.code === 'PGRST202') friendly = 'Mazungumzo hayapatikani: server haina RPC create_direct_conversation (migration 059).'
+      else if (message.includes('blocked')) friendly = 'Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia'
       else if (message.includes('self_not_allowed')) friendly = 'Huwezi kuanza mazungumzo na wewe mwenyewe'
       else if (message.includes('not_found')) friendly = 'Mtumiaji huyu hakupatikana'
       handleError(err, 'startDirect')
-      return { conversationId: null, error: friendly }
+      return { conversationId: null, error: friendly, errorCode: err?.code, operation: 'create_direct_conversation' }
     }
   },
 

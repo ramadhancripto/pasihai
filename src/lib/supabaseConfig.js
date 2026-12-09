@@ -59,7 +59,7 @@ export function isValidSupabaseUrl(url) {
  * Inasoma env na kurudisha hali kamili ya usanidi.
  * @param {Record<string, string|undefined>} env - kawaida import.meta.env
  */
-export function resolveSupabaseConfig(env = {}) {
+export function resolveSupabaseConfig(env = {}, { requireExplicitMode = false } = {}) {
   const rawMode = String(env.VITE_SUPABASE_MODE ?? '').trim()
   // Herufi kubwa/ndogo hazijalishi: 'LIVE', ' Live ' na 'live' zote ni 'live'.
   const mode = rawMode === '' ? 'mock' : rawMode.toLowerCase()
@@ -67,6 +67,10 @@ export function resolveSupabaseConfig(env = {}) {
   const key = String(env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim()
 
   const problems = []
+
+  if (requireExplicitMode && !rawMode) {
+    problems.push('Weka VITE_SUPABASE_MODE=live kwa production, au VITE_SUPABASE_MODE=mock kwa majaribio ya wazi.')
+  }
 
   if (!SUPABASE_MODES.includes(mode)) {
     problems.push(`VITE_SUPABASE_MODE lazima iwe "mock" au "live" (sasa: "${rawMode}").`)
@@ -116,6 +120,7 @@ export function resolveSupabaseConfig(env = {}) {
 }
 
 /** Usanidi halisi wa wakati wa run (kutoka Vite env). Node tests hutumia resolveSupabaseConfig moja kwa moja. */
-export const supabaseConfig = resolveSupabaseConfig(
-  (typeof import.meta !== 'undefined' && import.meta.env) || {},
-)
+const runtimeEnv = import.meta.env || {}
+export const supabaseConfig = resolveSupabaseConfig(runtimeEnv, {
+  requireExplicitMode: runtimeEnv.PROD === true,
+})

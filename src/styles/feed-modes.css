@@ -239,7 +239,7 @@
 
 .psh-feed--horizontal-slide .psh-feedactions__btn.is-active,
 .psh-feed--vertical-slide .psh-feedactions__btn.is-active {
-  color: var(--c-green);
+  color: var(--c-green-ink);
 }
 
 /* ── Swipe hint (first time) ───────────────────────────────── */
@@ -250,7 +250,7 @@
   gap: 6px;
   padding: 6px 12px;
   background: var(--c-green-soft);
-  color: var(--c-green);
+  color: var(--c-green-ink);
   font-size: var(--fs-12);
   border-radius: var(--r-md);
   margin: 4px 0;

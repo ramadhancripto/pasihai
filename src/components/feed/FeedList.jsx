@@ -15,7 +15,7 @@
 //   · Mwisho wa mkondo: hali ya "Umesoma yote kwa leo!".
 // ══════════════════════════════════════════════════════════════
 
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import { feedService } from '../../services/feedService.js'
 import { chatService } from '../../services/chatService.js'
 import useAsyncData from '../../hooks/useAsyncData.js'
@@ -50,13 +50,25 @@ export default function FeedList({
   /* Hatua 4: engagement za channel (ON-OFF) — ndani ya Space pekee */
   engagement = null,
 }) {
-  const feed = useAsyncData(
-    () =>
-      spaceId
-        ? feedService.getSpaceFeed({ spaceId, filter })
-        : feedService.getFeed({ tab, filter }),
-    [tab, filter, spaceId, feedVersion],
-  )
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    const update = () => setRetry((n) => n + 1)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  const response = useAsyncData(async () => {
+    try {
+      const feed = spaceId ? await feedService.getSpaceFeed({ spaceId, filter }) : await feedService.getFeed({ tab, filter })
+      return { feed }
+    } catch (error) {
+      return { error: error?.message || 'Mkondo haukupakiwa.' }
+    }
+  }, [tab, filter, spaceId, feedVersion, retry])
+  const feed = response?.feed
   const suggestions = useAsyncData(() => feedService.getChannelSuggestions(), [])
   const vocab = useAsyncData(() => feedService.getEntityVocabulary(), [])
   const [segment, setSegment] = useState('live')
@@ -179,6 +191,15 @@ export default function FeedList({
     return onOpenPanel?.({ type: 'comments', payload: item })
   }
 
+  if (response?.error) {
+    return (
+      <section className="psh-feed">
+        <p role="alert">{response.error}</p>
+        <button type="button" onClick={() => setRetry((n) => n + 1)}>Jaribu tena</button>
+      </section>
+    )
+  }
+
   // Hali ya kupakia: skeleton ya kadi mbili (muundo ule ule wa kadi).
   if (!feed) {
     return (
@@ -232,6 +253,7 @@ export default function FeedList({
       data-view-mode={feedMode}
       aria-label={spaceId ? `Shughuli za ${spaceLabel || 'Space'}` : 'Mkondo wa Home'}
     >
+      {feed.offline ? <p className="psh-feed__context" role="status">Hakuna mtandao · unaona mkondo uliohifadhiwa kwenye kifaa.</p> : null}
       {tabMeaning && !spaceId ? <p className="psh-feed__context">{tabMeaning}</p> : null}
 
       {isLive ? (

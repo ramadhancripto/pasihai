@@ -16,7 +16,8 @@
 //   profiles.username → entity.handle (with @ prefix)
 // ══════════════════════════════════════════════════════════════
 
-import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
+import { supabase, isSupabaseLive, requireCurrentSession } from '../../lib/supabaseClient.js'
+import { parseSupabaseError } from '../../utils/errors.js'
 
 /* ── Error handling helper ────────────────────────────────── */
 function handleError(error, context) {
@@ -206,73 +207,39 @@ export const supabaseIdentityRepository = {
   /* ── READ: Single user by ID ────────────────────────────── */
   async getUser(id) {
     if (!id || !isSupabaseLive || !supabase) return null
-
-    try {
-      // Check if following
-      const { data: { user: currentUser } } = await supabase.auth.getUser()
-      let relationship = null
-
-      if (currentUser) {
-        const { data: followData } = await supabase
-          .from('follows')
-          .select('followee_id')
-          .eq('follower_id', currentUser.id)
-          .eq('followee_id', id)
-          .single()
-
-        if (followData) relationship = 'following'
-      }
-
-      const { data: profile, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('user_id', id)
-        .is('deleted_at', null)
-        .single()
-
-      if (error) throw error
-      return mapProfileToEntity(profile, relationship)
-    } catch (err) {
-      handleError(err, `getUser(${id})`)
-      return null
+    const { user } = await requireCurrentSession('getUser')
+    let relationship = null
+    if (user.id !== id) {
+      const { data: follow, error } = await supabase
+        .from('follows').select('followee_id').eq('follower_id', user.id).eq('followee_id', id).eq('status', 'accepted').maybeSingle()
+      if (error) throw parseSupabaseError(error, 'getUser.follows')
+      if (follow) relationship = 'following'
     }
+    const { data: profile, error } = await supabase
+      .from('profiles').select('*').eq('user_id', id).is('deleted_at', null).maybeSingle()
+    if (error) throw parseSupabaseError(error, 'getUser.profiles')
+    return mapProfileToEntity(profile, relationship)
   },
 
   /* ── READ: All users (entities) ─────────────────────────── */
-  async listUsers() {
+  async listUsers({ ids } = {}) {
     if (!isSupabaseLive || !supabase) return []
-
-    try {
-      const { data: { user: currentUser } } = await supabase.auth.getUser()
-      let followedIds = new Set()
-
-      // Get followed users for relationship mapping
-      if (currentUser) {
-        const { data: follows } = await supabase
-          .from('follows')
-          .select('followee_id')
-          .eq('follower_id', currentUser.id)
-
-        followedIds = new Set((follows || []).map((f) => f.followee_id))
-      }
-
-      const { data: profiles, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .is('deleted_at', null)
-        .order('display_name')
-        .limit(100)
-
-      if (error) throw error
-
-      return (profiles || []).map((profile) => {
-        const relationship = followedIds.has(profile.user_id) ? 'following' : null
-        return mapProfileToEntity(profile, relationship)
-      })
-    } catch (err) {
-      handleError(err, 'listUsers')
-      return []
+    const { user } = await requireCurrentSession('listUsers')
+    const requestedIds = Array.isArray(ids) ? [...new Set(ids.filter(Boolean))] : null
+    if (requestedIds?.length === 0) return []
+    let profileQuery = supabase.from('profiles').select('*').is('deleted_at', null)
+    let followQuery = supabase.from('follows').select('followee_id').eq('follower_id', user.id).eq('status', 'accepted')
+    if (requestedIds) {
+      profileQuery = profileQuery.in('user_id', requestedIds)
+      followQuery = followQuery.in('followee_id', requestedIds)
+    } else {
+      profileQuery = profileQuery.order('display_name').limit(100)
     }
+    const [follows, profiles] = await Promise.all([followQuery, profileQuery])
+    if (follows.error) throw parseSupabaseError(follows.error, 'listUsers.follows')
+    if (profiles.error) throw parseSupabaseError(profiles.error, 'listUsers.profiles')
+    const followedIds = new Set((follows.data || []).map((f) => f.followee_id))
+    return (profiles.data || []).map((profile) => mapProfileToEntity(profile, followedIds.has(profile.user_id) ? 'following' : null))
   },
 
   /* ── USERNAME UNIQUENESS (Private Channel · Page1) ─────────
@@ -374,22 +341,11 @@ export const supabaseIdentityRepository = {
   /* ── READ: Followed user IDs ────────────────────────────── */
   async listFollowed() {
     if (!isSupabaseLive || !supabase) return []
-
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      const { data, error } = await supabase
-        .from('follows')
-        .select('followee_id')
-        .eq('follower_id', user.id)
-
-      if (error) throw error
-      return (data || []).map((row) => row.followee_id)
-    } catch (err) {
-      handleError(err, 'listFollowed')
-      return []
-    }
+    const { user } = await requireCurrentSession('listFollowed')
+    const { data, error } = await supabase.from('follows').select('followee_id')
+      .eq('follower_id', user.id).eq('status', 'accepted')
+    if (error) throw parseSupabaseError(error, 'listFollowed')
+    return (data || []).map((row) => row.followee_id)
   },
 
   /* ── READ: Is following? ────────────────────────────────── */
@@ -517,8 +473,8 @@ export const supabaseIdentityRepository = {
       if (!url) throw new Error('URL haipatikani')
 
       // Update profile
-      await this.updateProfile({ avatarUrl: url })
-
+      const profile = await this.updateProfile({ avatarUrl: url })
+      if (!profile) throw new Error('Picha imepakiwa, lakini haikuweza kuunganishwa na wasifu.')
       return { url }
     } catch (err) {
       handleError(err, 'uploadAvatar')

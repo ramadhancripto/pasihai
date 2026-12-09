@@ -1,0 +1,21 @@
+PASS  Realtime SUBSCRIBED → polling stopped
+PASS  Realtime INSERT payload → listener gets conversation id  — ["conv-9"]
+PASS  subscribes to chat_messages INSERT+UPDATE and message_reactions
+PASS  last listener gone → channel removed, timers cleared
+PASS  CHANNEL_ERROR → polling fallback active
+PASS  existing messages at start are NOT reported as new  — []
+PASS  new messages → one event per conversation  — ["conv-2","conv-1"]
+PASS  nothing new → no event
+PASS  Realtime recovers → polling stops
+PASS  Realtime drops again → polling resumes
+PASS  no messages at start → first new message delivered  — ["first"]
+PASS  no notification yet → no event
+PASS  first notification → event
+PASS  hidden tab → no polling request
+PASS  visible again → pending change delivered
+PASS  notification channel filters on own user_id
+PASS  signed out → no channel, no polling
+PASS  unsubscribe during start → no orphan polling timer  — timers=0
+PASS  CLOSED after removeChannel → polling stays off  — timers=0
+
+LIVE UPDATES: 19/19 passed

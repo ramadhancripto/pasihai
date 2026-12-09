@@ -622,7 +622,7 @@ class InternetRelayTransport {
     this.sendMessage(message)
 
     // Track usage
-    const messageSizeMB = JSON.stringify(envelope).length / (1024 * 1024)
+
     this.usage.quotaUsedMB += messageSizeMB
     this.relayStats.messagesSent++
     this.saveUsageStats()

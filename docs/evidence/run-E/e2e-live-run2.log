@@ -1,0 +1,177 @@
+PASS  [auth] signUp amina  — null
+PASS  [auth] signUp baraka  — null
+PASS  [auth] signUp chausiku  — null
+[LocalDB] Upgrading from v0 to v3
+PASS  [auth] signIn amina + session
+PASS  [auth] profile ya amina iliundwa na trigger (handle_new_user)  — {"user_id":"8c227de3-a116-4aad-bc77-e1a51b14ba7c","username":"amina_mx0mf16z"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [auth] signIn baraka + session
+PASS  [auth] profile ya baraka iliundwa na trigger (handle_new_user)  — {"user_id":"610f358f-d69e-44ee-8282-00518df40d9b","username":"baraka_mx0mf16z"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [auth] signIn chausiku + session
+PASS  [auth] profile ya chausiku iliundwa na trigger (handle_new_user)  — {"user_id":"13eced4b-3380-45a3-bb9c-740eb5123b84","username":"chausiku_mx0mf16z"}
+PASS  [auth] nenosiri baya linakataliwa  — Barua pepe au nenosiri si sahihi
+[LocalDB] Upgrading from v0 to v3
+PASS  [friends] A anamtumia B ombi la urafiki  — {"id":"610f358f-d69e-44ee-8282-00518df40d9b","state":"sent","changed":true}
+PASS  [security] A HAWEZI kuandika urafiki "accepted" na C bila ridhaa  — new row violates row-level security policy for table "friendships"
+[LocalDB] Upgrading from v0 to v3
+PASS  [friends] B anaona ombi la A (pending)  — [{"id":"3855e342-2eb5-4a7d-abfd-b9ce2219ed07","from":"8c227de3-a116-4aad-bc77-e1a51b14ba7c","at":"2026-11-28T19:24:40.89
+PASS  [friends] B anakubali
+PASS  [friends] B: A yuko kwenye Marafiki  — {"myFriends":[{"id":"8c227de3-a116-4aad-bc77-e1a51b14ba7c","name":"amina","handle":"@amina_mx0mf16z","avatarTone":"green
+[LocalDB] Upgrading from v0 to v3
+PASS  [friends] A: B yuko kwenye Marafiki (pande zote mbili)  — {"myFriends":[{"id":"610f358f-d69e-44ee-8282-00518df40d9b","name":"baraka","handle":"@baraka_mx0mf16z","avatarTone":"gre
+PASS  [chat] A anaanzisha DM na B  — {"conversationId":"e12f8b6e-ecb7-498c-8917-a29838c5d756","conversation":{"id":"e12f8b6e-ecb7-498c-8917-a29838c5d756","title":"baraka"}}
+PASS  [chat] A anatuma ujumbe (unahifadhiwa)
+PASS  [chat] chatService.sendMessage (njia ya UI) inafanikiwa bila TypeError kwenye live  — {"message":{"id":"8f073173-3e14-48d7-a963-577f21d215e1","from":"me","kind":"text","text":"Kupitia service mx0mf16z","at"
+PASS  [chat] DM ya pili na B inarudisha mazungumzo yale yale (hakuna nakala)  — {"conversationId":"e12f8b6e-ecb7-498c-8917-a29838c5d756","conversation":{"id":"e12f8b6e-ecb7-498c-8917-a29838c5d756","title":"baraka"}}
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] B anapokea ujumbe wa A baada ya kuingia (kutoka DB)  — n=2
+PASS  [chat] B anaweka hisia (heart) kwenye ujumbe — inahifadhiwa kwenye DB  — {"messageId":"300efb28-796a-4429-b9e6-5ae98c3118de","counts":{"heart":1},"mine":"heart"}
+PASS  [chat] B: mazungumzo yanaonekana kwenye orodha  — n=1
+PASS  [chat] B akifungua mazungumzo, unread inashuka hadi 0 (last_read_at imehifadhiwa kwenye DB)  — before=2 after=0
+PASS  [security] last_read_at haisomeki moja kwa moja (risiti ni faragha, zinapitia server)  — permission denied for table chat_participants
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] A anaona ✓✓ "read" kwenye ujumbe wake baada ya B kusoma (risiti zikiwa ON pande zote)  — ["read","read"]
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] B akizima risiti → server hairudishi last_read_at na A haoni "read"  — {"off":{"ok":true,"readReceipts":false},"rr":[{"userId":"610f358f-d69e-44ee-8282-00518df40d9b","lastReadAt":null}],"s2":["synced","synced"]}
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] usawa: A akizima, B naye haoni risiti ya A  — {"before":[{"userId":"8c227de3-a116-4aad-bc77-e1a51b14ba7c","lastReadAt":"2026-11-28T19:24:41.769+03:00"}],"after":[{"userId":"8c227de3-a116-4aad-bc77-e1a51b14b
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] C (si mshiriki) hapati risiti za mazungumzo ya A↔B  — []
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] A anaona hisia ya B baada ya kuingia upya (data halisi, si state ya ndani)  — {"messageId":"300efb28-796a-4429-b9e6-5ae98c3118de","counts":{"heart":1},"mine":null}
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] C (si mshiriki) HAONI ujumbe wa DM ya A↔B  — n=0
+PASS  [security] C HAWEZI kutuma kwenye DM ya wengine  — new row violates row-level security policy for table "chat_messages"
+[LocalDB] Upgrading from v0 to v3
+PASS  [block] B anamzuia C
+[LocalDB] Upgrading from v0 to v3
+[SupabaseChatRepository] startDirect: {
+  code: '42501',
+  details: null,
+  hint: null,
+  message: 'direct_conversation_blocked'
+}
+PASS  [security] C (amezuiwa) HAWEZI kumfikia B kwa kuunda mazungumzo mapya  — {"conversationId":null,"error":"Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia"}
+PASS  [security] C (amezuiwa) HAWEZI kumwomba B urafiki  — new row violates row-level security policy for table "friendships"
+PASS  [security] C HAWEZI kughushi notification kwenye inbox ya A  — permission denied for table notifications
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [notifications] tukio halali (ombi la urafiki) linaunda notification kwa mlengwa  — ["friend_request"]
+PASS  [notifications] unread count inasomeka (> 0)  — 1
+PASS  [notifications] mark all read → unread = 0 (kwenye DB)
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [posts] A anachapisha post (wazi + siri)
+[LocalDB] Upgrading from v0 to v3
+PASS  [posts] C anaona post ya wazi ya A kwenye feed  — n=3 texts=["Post ya wazi mx0mf16z","own mx0mej9z","Post ya wazi mx0mej9z"] keys=id,kind,sourceKind,userId,relationship,ageMinutes,text,label,media,poll,live,hig
+PASS  [security] C HAONI post ya siri ya A
+PASS  [security] C HAWEZI kutoa maoni/kupenda post ya siri asiyoiona  — new row violates row-level security policy for table "comments" | new row violates row-level security policy for table "reactions"
+PASS  [spaces] A anaunda Community  — {"id":"d2adb03d-3414-421c-82d5-4e974e1cbf18","type":"community","kind":"community","name":"Jumuiya mx0mf16z","handle":"@
+[LocalDB] Upgrading from v0 to v3
+PASS  [spaces] Community ipo baada ya kutoka na kuingia tena (DB)
+PASS  [spaces] muundaji ni owner wa Community  — {"role":"owner"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [spaces] B anajiunga na Community ya wazi
+PASS  [security] B (member) HAWEZI kubadili jina la Community  — rows=0
+[LocalDB] Upgrading from v0 to v3
+PASS  [spaces] "Jiunge" kupitia gunduaService (njia ya UI ya Gundua) → C ni member kwenye DB  — {"role":"member","status":"active"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] kutuma tena kwa client_id ile ile → safu MOJA kwenye DB, safu iliyopo inarudishwa  — {"d":true,"rows":1}
+[LocalDB] Upgrading from v0 to v3
+PASS  [chat] offline: ujumbe unaingia kwenye foleni ("waiting"), haudaiwi kutumwa, haupo DB bado  — {"id":"pending-efca7705-a52e-499a-9ac7-ca80a29f0e78","clientId":"efca7705-a52e-499a-9ac7-ca80a29f0e78","from":"me","kind":"text","text":"Offline mx0mf16z","stat
+[SyncEngine] Kuchakata actions 1
+[SyncEngine] Imekamilika: 1/1 succeeded
+[SyncEngine] Kuchakata actions 0
+[SyncEngine] Imekamilika: 0/0 succeeded
+PASS  [chat] mtandao ukirudi: outbox inatuma ujumbe — safu MOJA tu hata ikirudiwa (client_id ni key ya outbox)  — [{"id":"593a447d-ba7b-407e-8f35-277803a1d93c","client_id":"efca7705-a52e-499a-9ac7-ca80a29f0e78"}]
+PASS  [live] B anapata ujumbe mpya wa A bila refresh (ndani ya 2.5s)  — events=1 realtime=idle
+PASS  [live] njia iliyotumika imeandikwa kwa ukweli: polling (hakuna Realtime server hapa)  — status=idle
+PASS  [live] B anaarifiwa notification mpya bila refresh (ndani ya 10.9s)  — events=1
+PASS  [live] kujiondoa kunasimamisha polling
+[LocalDB] Upgrading from v0 to v3
+PASS  [media] A anatuma picha kwenye DM — imepakiwa na ujumbe umehifadhiwa  — e12f8b6e-ecb7-498c-8917-a29838c5d756/7c0d9e3b-831e-4411-9881-d1ce00e321bd.png
+PASS  [media] A anapakua kupitia signed URL — bytes ni zile zile
+PASS  [media] faili lisilokubalika (text/html) linakataliwa KABLA ya upload  — Aina ya faili haikubaliki. Tumia picha, video, sauti au PDF.
+PASS  [security] ujumbe hauwezi kuelekeza kwenye faili la mazungumzo mengine (CHECK)  — new row for relation "chat_messages" violates check constraint "chat_messages_media_url_check"
+[LocalDB] Upgrading from v0 to v3
+PASS  [media] B (mshiriki) anaona kiambatisho na anakipakua (bytes sawa)  — found=true
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] C (si mshiriki) HAWEZI kupata signed URL wala kupakua kiambatisho  — Object not found | Object not found
+PASS  [security] C HAWEZI kupakia faili kwenye folder ya mazungumzo ya A↔B  — new row violates row-level security policy
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] Storage (bila client): aina isiyoruhusiwa (text/html) inakataliwa na bucket  — mime type text/html is not supported
+PASS  [security] Storage (bila client): faili > 50 MB inakataliwa na bucket  — The object exceeded the maximum allowed size
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] B (mshiriki asiye mpakiaji) HAWEZI kufuta kiambatisho cha A
+PASS  [media] A (mpakiaji) anafuta kiambatisho chake — kimeondoka kwenye Storage
+PASS  [security] post yenye media iliyo kwenye folder ya mtumiaji MWINGINE inakataliwa (073); ya kwake inakubaliwa  — media_not_owned | own=ok
+[LocalDB] Upgrading from v0 to v3
+PASS  [private] A anaifanya akaunti yake kuwa binafsi (imehifadhiwa)  — {"ok":true,"isPrivate":true}
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [private] C HAONI post ya "wazi" ya akaunti binafsi kabla ya idhini
+PASS  [security] C HAWEZI kujikubalia follow ya akaunti binafsi (server inaweka pending)  — pending
+PASS  [private] kufuata akaunti binafsi → state "requested", si "following" (njia ya UI)  — {"id":"8c227de3-a116-4aad-bc77-e1a51b14ba7c","following":false,"state":"requested"}
+PASS  [private] C bado HAONI post wakati ombi linasubiri
+PASS  [private] A anaona ombi la C kwenye maombi ya kufuata  — [{"id":"13eced4b-3380-45a3-bb9c-740eb5123b84","name":"chausiku","handle":"@chausiku_mx0mf16z","avatarTone":"green","requ
+PASS  [private] wafuasi wa A hawajaongezeka kwa ombi linalosubiri  — 0 → 0
+PASS  [private] A anapata notification "follow_request" (imeundwa na server)  — ["follow_request"]
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] B (mtu wa tatu) HAONI wala HAKUBALI ombi la C kwa A  — peek=0 steal=0
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] C HAWEZI kujikubalia ombi lake (UPDATE inakataliwa)  — []
+[LocalDB] Upgrading from v0 to v3
+PASS  [private] A anakataa ombi la B → ombi linaondolewa, B hafuati, wafuasi hawabadiliki  — {"bReq":"requested","rej":{"id":"610f358f-d69e-44ee-8282-00518df40d9b","ok":true,"state":"declined"},"row":null}
+PASS  [private] A anakubali ombi (DB imethibitisha)  — {"id":"13eced4b-3380-45a3-bb9c-740eb5123b84","ok":true,"state":"accepted"}
+PASS  [private] wafuasi wa A +1 baada ya kukubali  — 0 → 1
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [private] C sasa anaona post ya A baada ya idhini
+PASS  [private] C anapata notification "follow_accept" baada ya kukubaliwa  — ["follow_accept","friend_request"]
+[LocalDB] Upgrading from v0 to v3
+PASS  [private] gunduaService.toggleFollow (njia ya UI ya Gundua) inafanya kazi kwenye live  — {"id":"8c227de3-a116-4aad-bc77-e1a51b14ba7c","following":true,"state":"following"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [media] signed upload (njia ya app): saini kutoka Edge Function, folder ni ya mtumiaji, hakuna preset  — {"file":{},"api_key":"000000000000000","timestamp":"1795883101","signature":"962dd7ce04dc949f6f21dfedfe98fd7b708f1936","folder":"pasihai/post/8c227de3-a116-4aad
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] bila kuingia: hakuna saini na HAKUNA upload inayotumwa  — Haikuwezekana kupata ruhusa ya kupakia media. Jaribu tena.
+[LocalDB] Upgrading from v0 to v3
+PASS  [groups] A anaunda kikundi na B (owner + member kwenye DB)  — {"id":"0770c189-9c2d-4519-8497-8a6304b84cb1","type":"group","title":"Kikundi mx0mf16z","tone":"green","groupIcon":"group
+[LocalDB] Upgrading from v0 to v3
+PASS  [groups] B ni member na anatuma ujumbe kwenye kikundi
+[SupabaseChatRepository] chat_group_add_member: {
+  code: '42501',
+  details: null,
+  hint: null,
+  message: 'chat_group_no_permission_add'
+}
+PASS  [security] B (member wa kawaida) HAWEZI kumwongeza C kwenye kikundi  — Hauna ruhusa kuongeza wanachama.
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] C (si member) HAONI ujumbe wa kikundi  — n=0
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [groups] A (owner) anamwongeza C → C sasa anaona ujumbe wa kikundi (kutoka DB)  — n=1
+[LocalDB] Upgrading from v0 to v3
+PASS  [channels] A anaunda Private Channel (visibility=private kwenye DB)  — {"id":"8bb1a765-7c42-48c3-90f3-82d2efcc4892","visibility":"private"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] C (si member) HASOMI Private Channel  — {"state":"unavailable"}
+[LocalDB] Upgrading from v0 to v3
+PASS  [channels] A (owner) anaunda mwaliko wa Private Channel  — {"id":"dc912e1d-b0ba-466a-b26b-c44b24edde91","token":"f8ed13b284fae77fb0ba33199b69fe4ac8f41d2f73ff7522","expiresAt":null
+[LocalDB] Upgrading from v0 to v3
+PASS  [channels] B anakubali mwaliko → member hai kwenye DB na anasoma channel  — {"m":{"status":"active"},"r":{"state":"ok","id":"8bb1a765-7c42-48c3-90f3-82d2efcc4892"}}
+[LocalDB] Upgrading from v0 to v3
+PASS  [posts] mtumiaji aliyeingia anapenda post ya wazi na anaiona (reaction ipo kwenye DB)  — rows=1
+[LocalDB] Upgrading from v0 to v3
+[LocalDB] Upgrading from v0 to v3
+PASS  [security] logout: session imeondoka na databases za kifaa (cache/outbox) zimefutwa  — {"dbsBefore":["messages:priv"],"dbsAfter":[],"signedOut":{"error":null,"discardedPending":0}}
+PASS  [security] anon (bila kuingia) HASOMI reactions wala follows — permission denied, si orodha tupu  — permission denied for table reactions | permission denied for table follows
+PASS  [security] anon (bila kuingia) HASOMI profiles wala reactions  — profiles=0 | permission denied for table reactions
+
+E2E LIVE STACK: 99/99 zimepita
+Kwa eneo: {"auth":[10,0],"friends":[5,0],"security":[28,0],"chat":[15,0],"block":[1,0],"notifications":[3,0],"posts":[3,0],"spaces":[5,0],"live":[4,0],"media":[6,0],"private":[13,0],"groups":[3,0],"channels":[3,0]}

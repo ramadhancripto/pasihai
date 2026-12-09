@@ -158,18 +158,55 @@ export const supabaseSystemRepository = {
   /* ── Preferences (localStorage) ─────────────────────────── */
 
   async getPrefs() {
-    const saved = storage.get(PREFS_KEY, null)
-    return saved || { ...DEFAULT_PREFS }
+    const userId = await getUserId()
+    if (!userId) return { ...DEFAULT_PREFS }
+
+    const cacheKey = `${PREFS_KEY}:${userId}`
+    const pendingKey = `${cacheKey}:pending`
+    const cached = storage.get(cacheKey, null)
+
+    try {
+      const { data, error } = await supabase.from('profiles').select('prefs').eq('user_id', userId).maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error('Profile haijapatikana.')
+      const pending = storage.get(pendingKey, {}) || {}
+      const prefs = { ...DEFAULT_PREFS, ...(data.prefs || {}), ...pending }
+      if (Object.keys(pending).length) {
+        const { error: syncError } = await supabase.from('profiles').update({ prefs }).eq('user_id', userId)
+        if (syncError) throw syncError
+        storage.set(pendingKey, {})
+      }
+      storage.set(cacheKey, prefs)
+      return prefs
+    } catch (error) {
+      const networkError = error instanceof TypeError || /fetch|network|offline|timeout/i.test(error?.message || '')
+      if (cached && networkError) return cached
+      throw error
+    }
   },
 
   async savePrefs(patch = {}) {
-    const current = storage.get(PREFS_KEY, null) || { ...DEFAULT_PREFS }
+    const userId = await getUserId()
+    if (!userId) throw new Error('Lazima uingie kwanza.')
+    const cacheKey = `${PREFS_KEY}:${userId}`
+    const pendingKey = `${cacheKey}:pending`
+    const current = storage.get(cacheKey, null) || await this.getPrefs()
     const updated = { ...current, ...patch }
-    storage.set(PREFS_KEY, updated)
-    return updated
+    try {
+      const { data, error } = await supabase.from('profiles').update({ prefs: updated }).eq('user_id', userId).select('user_id').maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error('Settings hazijahifadhiwa: profile haijapatikana.')
+      storage.set(cacheKey, updated)
+      storage.set(pendingKey, {})
+      return updated
+    } catch (error) {
+      const networkError = error instanceof TypeError || /fetch|network|offline|timeout/i.test(error?.message || '')
+      if (!networkError) throw error
+      storage.set(cacheKey, updated)
+      storage.set(pendingKey, { ...(storage.get(pendingKey, {}) || {}), ...patch })
+      return updated
+    }
   },
-
-  /* ── Scenario (no longer mocked — uses real detection) ──── */
 
   async getScenarioKey() {
     const conn = detectConnection()

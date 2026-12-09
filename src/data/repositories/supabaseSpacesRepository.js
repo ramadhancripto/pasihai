@@ -12,7 +12,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
-import { parseSupabaseError } from '../../utils/errors.js'
+import { AuthError, PASIHAIError, parseSupabaseError } from '../../utils/errors.js'
 import { authorizePrivateAction, bindActor } from '../../config/privateChannelPolicy.js'
 
 function handleError(error, context) {
@@ -67,8 +67,10 @@ export const supabaseSpacesRepository = {
     }
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      const currentUserId = user?.id
+      const { data, error: authError } = await supabase.auth.getUser()
+      if (authError && authError.name !== 'AuthSessionMissingError') throw authError
+      const currentUserId = data?.user?.id
+      if (!currentUserId) throw new AuthError('Ingia ili kuona Spaces.')
 
       // Get all visible spaces
       let query = supabase
@@ -135,10 +137,7 @@ export const supabaseSpacesRepository = {
         followed: channels.filter(i => i.joined),
       }
     } catch (err) {
-      const parsed = handleError(err, 'listSpaces')
-      // PGRST205: table doesn't exist yet — return empty, don't crash
-      if (parsed?.code === 'SCHEMA_ERROR') return { hubs: [], communities: [], channels: [], places: [], counts: { hubs: 0, communities: 0, places: 0, channels: 0 }, mine: [], followed: [] }
-      throw parsed
+      throw err instanceof PASIHAIError ? err : handleError(err, 'listSpaces')
     }
   },
 
@@ -956,14 +955,15 @@ export const supabaseSpacesRepository = {
   },
 
   async getIdentityMode(spaceId) {
-    if (!isSupabaseLive || !supabase) return { mode: 'default' }
+    // Contract (spacesService.getIdentity): a bare mode string.
+    if (!isSupabaseLive || !supabase) return 'personal'
     try {
       const { data, error } = await supabase.rpc('private_channel_get_identity_mode', { p_space: spaceId })
       if (error) throw error
-      return data || { mode: 'default' }
+      return ['personal', 'channel', 'hidden'].includes(data) ? data : 'personal'
     } catch (err) {
       handleError(err, 'getIdentityMode')
-      return { mode: 'default' }
+      return 'personal'
     }
   },
 
@@ -1275,17 +1275,20 @@ export const supabaseSpacesRepository = {
   },
 
   async setIdentityMode(spaceId, mode) {
-    if (!isSupabaseLive || !supabase) return { ok: false }
+    // Contract (spacesService.setIdentity): { changed, mode } — the RPC
+    // returns { ok, identityMode }, so normalise it here.
+    if (!isSupabaseLive || !supabase) return { changed: false }
     try {
       const { data, error } = await supabase.rpc('private_channel_set_identity_mode', {
         p_space: spaceId,
         p_mode: mode,
       })
       if (error) throw error
-      return data || { ok: true, mode }
+      if (!data?.ok) return { changed: false, reason: data?.code }
+      return { changed: true, mode: data.identityMode || mode }
     } catch (err) {
       handleError(err, 'setIdentityMode')
-      return { ok: false }
+      return { changed: false }
     }
   },
 

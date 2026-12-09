@@ -58,13 +58,6 @@ import java.util.concurrent.ConcurrentHashMap;
         @Permission(alias = "bluetooth_connect", strings = {Manifest.permission.BLUETOOTH_CONNECT}),
         @Permission(alias = "bluetooth_advertise", strings = {Manifest.permission.BLUETOOTH_ADVERTISE}),
         @Permission(alias = "location", strings = {Manifest.permission.ACCESS_FINE_LOCATION})
-    },
-    requestCodes = {
-        "bluetooth_permissions:1001",
-        "bluetooth_scan:1002",
-        "bluetooth_connect:1003",
-        "bluetooth_advertise:1004",
-        "location:1005"
     }
 )
 public class PasihaiBluetoothPlugin extends Plugin {
@@ -207,8 +200,8 @@ public class PasihaiBluetoothPlugin extends Plugin {
             .setReportDelay(0)
             .build();
 
+        final Map<String, JSObject> foundDevices = new HashMap<>();
         scanCallback = new ScanCallback() {
-            private final Map<String, JSObject> foundDevices = new HashMap<>();
 
             @Override
             public void onScanResult(int callbackType, ScanResult result) {
@@ -230,7 +223,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
             @Override
             public void onBatchScanResults(List<ScanResult> results) {
                 for (ScanResult result : results) {
-                    onScanResult(ScanCallback.SCALLBACK_TYPE_ALL_MATCHES, result);
+                    onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, result);
                 }
             }
 
@@ -264,6 +257,17 @@ public class PasihaiBluetoothPlugin extends Plugin {
         if (isScanning && bleScanner != null && scanCallback != null) {
             bleScanner.stopScan(scanCallback);
             isScanning = false;
+        }
+    }
+
+    private void stopAdvertising() {
+        if (bleAdvertiser != null && advertiseCallback != null) {
+            try {
+                bleAdvertiser.stopAdvertising(advertiseCallback);
+            } catch (SecurityException ignored) {
+            } finally {
+                advertiseCallback = null;
+            }
         }
     }
 
@@ -307,6 +311,10 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     private void disconnect() {
+        if (reconnectRunnable != null) {
+            mainHandler.removeCallbacks(reconnectRunnable);
+            reconnectRunnable = null;
+        }
         if (bluetoothGatt != null) {
             try {
                 bluetoothGatt.close();
@@ -373,7 +381,8 @@ public class PasihaiBluetoothPlugin extends Plugin {
         BluetoothGattCharacteristic characteristic = characteristics.get(MESSAGE_CHAR_UUID);
         if (characteristic == null) {
             pendingMessages.remove(messageId);
-            callForMessage(messageId)?.reject("Characteristic unavailable");
+            PluginCall pendingCall = callForMessage(messageId);
+            if (pendingCall != null) pendingCall.reject("Characteristic unavailable");
             return;
         }
 
@@ -383,7 +392,8 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
         if (!success) {
             pendingMessages.remove(messageId);
-            callForMessage(messageId)?.reject("Write failed");
+            PluginCall pendingCall = callForMessage(messageId);
+            if (pendingCall != null) pendingCall.reject("Write failed");
         } else {
             mainHandler.postDelayed(() -> sendChunks(messageId, chunks, index + 1), 50);
         }
@@ -436,18 +446,17 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     private void requestBluetoothPermissions(PluginCall call) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            requestPermissions(call, "bluetooth_permissions", new String[]{
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_ADVERTISE,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            });
+            requestPermissionForAliases(
+                new String[]{"bluetooth_scan", "bluetooth_connect", "bluetooth_advertise"},
+                call,
+                "bluetoothPermissionsCallback"
+            );
         } else {
-            requestPermissions(call, "bluetooth_permissions", new String[]{
-                Manifest.permission.BLUETOOTH,
-                Manifest.permission.BLUETOOTH_ADMIN,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            });
+            requestPermissionForAliases(
+                new String[]{"bluetooth", "location"},
+                call,
+                "bluetoothPermissionsCallback"
+            );
         }
     }
 
@@ -470,7 +479,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
                     gatt.discoverServices();
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     Log.d(TAG, "Disconnected from GATT server");
-                    handleDisconnect();
+                    handleDisconnect(STATE_DISCONNECTED);
                 }
             }
 
@@ -703,6 +712,37 @@ public class PasihaiBluetoothPlugin extends Plugin {
         sendMessagePacket(errorPacket);
     }
 
+    private void reconnectToDevice(String deviceId) {
+        if (deviceId == null || bluetoothAdapter == null) return;
+        if (connectedDevice == null || !deviceId.equals(connectedDevice.getAddress())) return;
+        if (!bluetoothAdapter.isEnabled()) return;
+        if (STATE_CONNECTED.equals(currentState) || STATE_CONNECTING.equals(currentState)) return;
+        try {
+            BluetoothDevice device = bluetoothAdapter.getRemoteDevice(deviceId);
+            if (bluetoothGatt != null) {
+                try { bluetoothGatt.close(); } catch (Exception ignored) {}
+                bluetoothGatt = null;
+            }
+            connectedDevice = device;
+            currentState = STATE_CONNECTING;
+            bluetoothGatt = device.connectGatt(getContext(), false, gattCallback);
+            if (bluetoothGatt == null) currentState = STATE_DISCONNECTED;
+            mainHandler.postDelayed(() -> {
+                if (STATE_CONNECTING.equals(currentState) && connectedDevice == device) {
+                    currentState = STATE_DISCONNECTED;
+                    if (bluetoothGatt != null) {
+                        try { bluetoothGatt.close(); } catch (Exception ignored) {}
+                        bluetoothGatt = null;
+                    }
+                    notifyConnectionFailed(STATE_DISCONNECTED);
+                }
+            }, CONNECTION_TIMEOUT_MS);
+        } catch (Exception e) {
+            Log.e(TAG, TAG, e);
+            currentState = STATE_DISCONNECTED;
+        }
+    }
+
     private void handleDisconnect(String reason) {
         currentState = STATE_DISCONNECTED;
         if (disconnectHandlerCall != null) {
@@ -714,7 +754,8 @@ public class PasihaiBluetoothPlugin extends Plugin {
         // Attempt reconnection
         if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS && connectedDevice != null) {
             reconnectAttempts++;
-            reconnectRunnable = () -> connect(connectedDevice.getAddress());
+            final String reconnectAddress = connectedDevice.getAddress();
+            reconnectRunnable = () -> reconnectToDevice(reconnectAddress);
             mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS * reconnectAttempts);
         }
     }

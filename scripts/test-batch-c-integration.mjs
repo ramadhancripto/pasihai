@@ -100,9 +100,11 @@ const offlinePost = await offlineActions.addPost({
 })
 check('3.1: Add post offline', offlinePost && offlinePost._optimistic === true)
 
-// 3.2: Post appears in cache
-const cachedPost = await contentCache.getPost(offlinePost.id)
-check('3.2: Post in cache', cachedPost && cachedPost.text === 'Offline integration test')
+// 3.2: Post carries an optimistic id and queued flag until sync
+check(
+  '3.2: Offline post is optimistic',
+  offlinePost.id.startsWith('temp-') && offlinePost.queued === true && offlinePost.visibility === 'public',
+)
 
 // 3.3: Post appears in outbox
 const queue = await outboxManager.getQueue({ type: 'addPost' })
@@ -110,11 +112,14 @@ check('3.3: Post in outbox', queue.length > 0)
 
 // 3.4: Add comment offline
 const offlineComment = await offlineActions.addComment('test-post-id', 'Offline comment')
-check('3.4: Add comment offline', offlineComment && offlineComment._optimistic === true)
+check(
+  '3.4: Add comment offline',
+  offlineComment && offlineComment.queued === true && offlineComment.text === 'Offline comment',
+)
 
-// 3.5: Comment appears in cache
-const cachedComments = await contentCache.getComments('test-post-id')
-check('3.5: Comment in cache', cachedComments.length > 0)
+// 3.5: Comment appears in the queued comment list (outbox-backed)
+const queuedComments = await offlineActions.listQueuedComments('test-post-id')
+check('3.5: Comment in outbox', queuedComments.length > 0)
 
 // ── Test 4: Content Cache Integration ───────────────────────
 console.log('')

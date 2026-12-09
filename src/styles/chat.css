@@ -136,10 +136,10 @@
 .psh-chat__syschip--ok {
   background: var(--c-green-soft);
   border-color: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-chat__syschip--ok b {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 
 /* ── Tafuta (Chat pekee) ───────────────────────────────────── */
@@ -196,7 +196,7 @@
 .psh-chat__filter.is-active {
   background: var(--c-green);
   border-color: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-chat__filterdot {
   width: 6px;
@@ -280,7 +280,7 @@
   padding: 0 6px;
   border-radius: 999px;
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   font-size: var(--fs-11);
   font-weight: 600;
   display: grid;
@@ -310,7 +310,12 @@
   font-weight: 600;
   flex: 0 0 auto;
 }
-.psh-chat__ava--green { background: var(--c-green-soft); color: var(--c-green-700); }
+.psh-chat__ava--green {
+  background: var(--c-green-soft);
+  /* BUG FIX: --c-green-700 in dark is #00d68f (light fill) on a light green
+     tint -> 4.15:1. --c-green-ink is the theme-aware readable ink (9.9:1). */
+  color: var(--c-green-ink);
+}
 .psh-chat__ava--blue { background: var(--c-blue-soft); color: var(--c-blue-700); }
 .psh-chat__ava--gold { background: var(--c-gold-soft); color: var(--c-gold, #8a6d16); }
 .psh-chat__ava--clay { background: var(--av-clay-bg); color: var(--av-clay-fg, #9a5b34); }
@@ -501,7 +506,7 @@
   border-radius: 14px 14px 5px 14px;
   background: var(--c-green-700);
   border-color: transparent;
-  color: var(--t-1);
+  color: var(--on-green);
 }
 .psh-msg__text {
   margin: 0;
@@ -571,13 +576,13 @@
   border-radius: 50%;
   border: 0;
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   cursor: pointer;
   flex: 0 0 auto;
 }
 .psh-msg--me .psh-msg__play {
   background: rgba(255, 255, 255, 0.92);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-msg__wave {
   flex: 1 1 auto;
@@ -686,7 +691,7 @@
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--c-green-700);
-  color: var(--t-1);
+  color: var(--on-green);
   font-size: var(--fs-11);
   font-weight: 600;
 }
@@ -745,7 +750,7 @@
   border: 1px solid var(--line);
   font-size: var(--fs-12);
   font-weight: 500;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   cursor: pointer;
 }
 
@@ -854,7 +859,7 @@
 .psh-msg__guardbtn--primary {
   background: var(--c-green);
   border-color: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-msg__guardbtn:hover {
   filter: brightness(0.98);
@@ -887,7 +892,7 @@
   justify-self: end;
 }
 .psh-msg__state--ok {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-msg__state--blue {
   color: var(--c-blue-700);
@@ -1013,11 +1018,11 @@
 }
 .psh-chat__cbtn--send {
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-chat__cbtn--send:hover {
   background: var(--c-green-600);
-  color: var(--t-1);
+  color: var(--on-green);
 }
 .psh-chat__cbtn:disabled {
   opacity: 0.45;
@@ -1082,7 +1087,7 @@
   border: 0;
   border-radius: 999px;
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   font-size: var(--fs-14);
   font-weight: 600;
   cursor: pointer;
@@ -1415,7 +1420,7 @@
 
 [data-theme="dark"] .psh-msg--me .psh-msg__bubble {
   background: var(--c-green-700);
-  color: var(--t-1);
+  color: var(--on-green);
 }
 
 [data-theme="dark"] .psh-chat__thread {
@@ -1432,7 +1437,7 @@
 
   :root:not([data-theme="light"]) .psh-msg--me .psh-msg__bubble {
     background: var(--c-green-700);
-    color: var(--t-1);
+    color: var(--on-green);
   }
 
   :root:not([data-theme="light"]) .psh-chat__thread {

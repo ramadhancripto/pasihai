@@ -68,7 +68,9 @@ if ('serviceWorker' in navigator) {
     if (import.meta.env.DEV) {
       navigator.serviceWorker
         .getRegistrations()
-        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .then((regs) => Promise.all(regs
+          .filter((r) => (r.active || r.waiting || r.installing)?.scriptURL === new URL('/service-worker.js', location.origin).href)
+          .map((r) => r.unregister())))
         .then(() => (window.caches ? caches.keys() : []))
         .then((keys) =>
           Promise.all(
@@ -82,7 +84,7 @@ if ('serviceWorker' in navigator) {
       return
     }
     navigator.serviceWorker
-      .register('/service-worker.js')
+      .register('/service-worker.js', { updateViaCache: 'none' })
       .then((registration) => {
         console.log('[Main] Service Worker registered:', registration.scope)
       })

@@ -6,9 +6,11 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.net.wifi.WpsInfo;
 import android.net.wifi.p2p.WifiP2pConfig;
 import android.net.wifi.p2p.WifiP2pDevice;
 import android.net.wifi.p2p.WifiP2pDeviceList;
@@ -31,6 +33,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -57,23 +60,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 @CapacitorPlugin(
     name = "PasihaiWifiDirect",
@@ -81,11 +68,6 @@ import java.util.concurrent.Executors;
         @Permission(alias = "wifi", strings = {Manifest.permission.ACCESS_WIFI_STATE, Manifest.permission.CHANGE_WIFI_STATE}),
         @Permission(alias = "location", strings = {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}),
         @Permission(alias = "nearby", strings = {Manifest.permission.NEARBY_WIFI_DEVICES})
-    },
-    requestCodes = {
-        "wifi_permissions:1001",
-        "location:1002",
-        "nearby:1003"
     }
 )
 public class PasihaiWifiDirectPlugin extends Plugin {
@@ -130,7 +112,9 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     private WifiP2pDevice connectedPeer;
     private WifiP2pInfo wifiP2pInfo;
     private ServerSocket serverSocket;
-    private Socket clientSocket;
+    private Socket clientSocket;
+    private volatile Socket activePeerSocket;
+    private final Object socketWriteLock = new Object();
     private Thread serverThread;
     private Thread clientThread;
     private Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -158,7 +142,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         stopDiscovery();
-        disconnect();
+        disconnect(null);
         if (wifiDirectReceiver != null) {
             try {
                 getContext().unregisterReceiver(wifiDirectReceiver);
@@ -188,7 +172,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     @PluginMethod
     public void initialize(PluginCall call) {
         if (!checkPermissions()) {
-            requestPermissions(call);
+            requestWifiPermissions(call);
             return;
         }
 
@@ -252,7 +236,11 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         filter.addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION);
         filter.addAction(WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION);
         filter.addAction(WifiP2pManager.WIFI_P2P_DISCOVERY_CHANGED_ACTION);
-        getContext().registerReceiver(wifiDirectReceiver, filter);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getContext().registerReceiver(wifiDirectReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            getContext().registerReceiver(wifiDirectReceiver, filter);
+        }
     }
 
     private final WifiP2pManager.PeerListListener peerListListener = new WifiP2pManager.PeerListListener() {
@@ -372,19 +360,19 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     }
 
     private void handleClient(Socket socket) {
+        activePeerSocket = socket;
         try {
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream();
 
-            byte[] buffer = new byte[4096];
-            int bytesRead;
-            while ((bytesRead = in.read(buffer)) != -1) {
-                String message = new String(buffer, 0, bytesRead, StandardCharsets.UTF_8);
-                handleIncomingMessage(message, out);
-            }
+            readFrames(in, out);
         } catch (IOException e) {
             Log.e(TAG, "Client handler error", e);
         } finally {
+            if (activePeerSocket == socket) {
+                activePeerSocket = null;
+            }
+
             try {
                 socket.close();
             } catch (IOException e) {
@@ -395,29 +383,59 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
     private void connectToServer(InetAddress address) {
         clientThread = new Thread(() -> {
+            Socket socket = new Socket();
             try {
-                clientSocket = new Socket();
-                clientSocket.connect(new InetSocketAddress(address, SERVER_PORT), CONNECTION_TIMEOUT_MS);
-                Log.d(TAG, "Connected to server at " + address.getHostAddress());
-
-                InputStream in = clientSocket.getInputStream();
-                OutputStream out = clientSocket.getOutputStream();
-
-                // Send handshake
+                clientSocket = socket;
+                socket.connect(new InetSocketAddress(address, SERVER_PORT), CONNECTION_TIMEOUT_MS);
+                if (clientSocket != socket) return;
+                activePeerSocket = socket;
+                InputStream in = socket.getInputStream();
+                OutputStream out = socket.getOutputStream();
                 sendHandshake(out);
-
-                byte[] buffer = new byte[4096];
-                int bytesRead;
-                while ((bytesRead = in.read(buffer)) != -1) {
-                    String message = new String(buffer, 0, bytesRead, StandardCharsets.UTF_8);
-                    handleIncomingMessage(message, out);
-                }
+                readFrames(in, out);
             } catch (IOException e) {
-                Log.e(TAG, "Client connection error", e);
-                handleDisconnect("Connection failed: " + e.getMessage());
+                Log.e(TAG, e.getMessage(), e);
+                if (clientSocket == socket) {
+                    handleDisconnect(e.getMessage());
+                }
+            } finally {
+                if (activePeerSocket == socket) {
+                    handleDisconnect(address.getHostAddress());
+                } else {
+                    if (clientSocket == socket) clientSocket = null;
+                    try { socket.close(); } catch (IOException e) {
+                        Log.w(TAG, e.getMessage(), e);
+                    }
+                }
             }
         });
         clientThread.start();
+    }
+    private void readFrames(InputStream in, OutputStream out) throws IOException {
+        ByteArrayOutputStream frame = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int count;
+        final int maxFrameSize = 1024 * 1024;
+
+        while ((count = in.read(buffer)) != -1) {
+            for (int i = 0; i < count; i++) {
+                int value = buffer[i] & 0xFF;
+                if (value == 10) {
+                    byte[] bytes = frame.toByteArray();
+                    frame.reset();
+                    int length = bytes.length;
+                    if (length > 0 && bytes[length - 1] == 13) length--;
+                    if (length > 0) {
+                        String message = new String(bytes, 0, length, StandardCharsets.UTF_8);
+                        handleIncomingMessage(message, out);
+                    }
+                } else {
+                    if (frame.size() >= maxFrameSize) throw new IOException("Wi-Fi Direct frame exceeds 1 MiB limit");
+                    frame.write(value);
+                }
+            }
+        }
+        if (frame.size() > 0) throw new IOException("Incomplete Wi-Fi Direct frame at end of stream");
     }
 
     private void sendHandshake(OutputStream out) throws IOException {
@@ -482,6 +500,58 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         }
     }
 
+    private void handleAck(JSObject packet) {
+        String messageId = packet.getString("messageId");
+        if (messageId == null) return;
+        PendingMessage pending = pendingMessages.remove(messageId);
+        if (pending != null) {
+            acknowledgedIds.add(messageId);
+            pending.call.resolve();
+        }
+    }
+
+    private void sendPong(String messageId, OutputStream out) {
+        JSObject pong = new JSObject();
+        pong.put("type", MSG_PONG);
+        pong.put("messageId", messageId);
+        pong.put("timestamp", System.currentTimeMillis());
+        sendMessage(pong, out);
+    }
+
+    private void handleDisconnectPacket(JSObject packet) {
+        String reason = packet.optString("reason", "Peer disconnected");
+        handleDisconnect(reason);
+    }
+
+    private void handleErrorPacket(JSObject packet) {
+        Log.w(TAG, "Peer error: " + packet.optString("message", "Unknown peer error"));
+        notifyListeners("wifiDirectError", packet);
+    }
+
+    private void sendError(OutputStream out, String message) {
+        JSObject error = new JSObject();
+        error.put("type", MSG_ERROR);
+        error.put("message", message);
+        error.put("timestamp", System.currentTimeMillis());
+        sendMessage(error, out);
+    }
+
+    private void reconnectToPeer(String deviceAddress) {
+        if (deviceAddress == null || wifiP2pManager == null || wifiP2pChannel == null) return;
+        WifiP2pConfig config = new WifiP2pConfig();
+        config.deviceAddress = deviceAddress;
+        config.wps.setup = WpsInfo.PBC;
+        wifiP2pManager.connect(wifiP2pChannel, config, new WifiP2pManager.ActionListener() {
+            @Override
+            public void onSuccess() {
+                Log.d(TAG, "Reconnect initiated");
+            }
+            @Override
+            public void onFailure(int reason) {
+                Log.w(TAG, "Reconnect failed: " + reason);
+            }
+        });
+    }
     private void handleHandshake(JSObject packet, OutputStream out) {
         String deviceId = packet.getString("deviceId");
         if (isDeviceBlocked(deviceId)) {
@@ -560,35 +630,21 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     }
 
     private void sendMessage(JSObject message) {
-        if (clientSocket != null && !clientSocket.isClosed()) {
+        Socket socket = activePeerSocket;
+        if (socket != null && socket.isConnected() && !socket.isClosed()) {
             try {
-                OutputStream out = clientSocket.getOutputStream();
+                OutputStream out = socket.getOutputStream();
                 sendMessage(message, out);
             } catch (IOException e) {
                 Log.e(TAG, "Send message error", e);
-            }
-        }
-    }
-
-    @PluginMethod
-    public void isSupported(PluginCall call) {
-        boolean supported = getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT);
-        JSObject result = new JSObject();
-        result.put("supported", supported);
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void getState(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("state", currentState);
-        call.resolve(result);
-    }
+ }
+ }
+ }
 
     @PluginMethod
     public void scanForDevices(PluginCall call) {
         if (!checkPermissions()) {
-            requestPermissions(call);
+            requestWifiPermissions(call);
             return;
         }
 
@@ -602,7 +658,6 @@ public class PasihaiWifiDirectPlugin extends Plugin {
                 Log.d(TAG, "Discovery started");
                 mainHandler.postDelayed(() -> {
                     stopDiscovery();
-                    JSObject result = new JSObject();
                     List<JSObject> deviceList = new ArrayList<>();
                     for (WifiP2pDevice device : discoveredDevices) {
                         JSObject d = new JSObject();
@@ -617,7 +672,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
                         scanCall.resolve(result);
                         scanCall = null;
                     }
-                }, DISCOVERY_TIMEOUT_MS);
+                }, duration);
             }
 
             @Override
@@ -723,6 +778,17 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     }
 
     private void handleDisconnect(String reason) {
+        String peerAddress = connectedPeer != null ? connectedPeer.deviceAddress : null;
+        Socket socketToClose = activePeerSocket;
+        activePeerSocket = null;
+        clientSocket = null;
+        if (socketToClose != null) {
+            try {
+                socketToClose.close();
+            } catch (IOException e) {
+                Log.w(TAG, "Close active peer socket error", e);
+ }
+ }
         currentState = STATE_DISCONNECTED;
         connectedPeer = null;
         wifiP2pInfo = null;
@@ -734,10 +800,11 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         }
         notifyListeners("wifiDirectDisconnected", new JSObject().put("reason", reason));
 
-        // Attempt reconnection
-        if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS && connectedPeer != null) {
+        boolean userInitiated = "User disconnected".equals(reason) || "Not initialized".equals(reason);
+        if (!userInitiated && peerAddress != null && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
             reconnectAttempts++;
-            mainHandler.postDelayed(() -> connect(connectedPeer.deviceAddress), RECONNECT_DELAY_MS * reconnectAttempts);
+            long delay = (long) RECONNECT_DELAY_MS * reconnectAttempts;
+            mainHandler.postDelayed(() -> reconnectToPeer(peerAddress), delay);
         }
     }
 
@@ -767,29 +834,16 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
         sendMessage(message);
         mainHandler.postDelayed(() -> {
-            PendingMessage pending = pendingMessages.remove(messageId);
-            if (pending != null && !acknowledgedIds.contains(messageId)) {
-                pending.call.reject("ACK timeout");
+            PendingMessage timedOutMessage = pendingMessages.remove(messageId);
+            if (timedOutMessage != null && !acknowledgedIds.contains(messageId)) {
+                timedOutMessage.call.reject("ACK timeout");
             }
         }, 10000);
     }
 
-    private void sendMessage(JSObject message) {
-        try {
-            String json = message.toString() + "\n";
-            if (clientSocket != null && !clientSocket.isClosed()) {
-                OutputStream out = clientSocket.getOutputStream();
-                out.write((json + "\n").getBytes(StandardCharsets.UTF_8));
-                out.flush();
-            }
-        } catch (IOException e) {
-            Log.e(TAG, "Send message error", e);
-        }
-    }
-
     @PluginMethod
     public void sendFile(PluginCall call) {
-        if (currentState != STATE_CONNECTED || connection == null) {
+        if (currentState != STATE_CONNECTED) {
             call.reject("Not connected");
             return;
         }
@@ -797,7 +851,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         String fileUri = call.getString("fileUri");
         String fileName = call.getString("fileName");
         String mimeType = call.getString("mimeType", "application/octet-stream");
-        long fileSize = call.getLong("fileSize", -1);
+        long fileSize = call.getLong("fileSize", -1L);
         String transferId = call.getString("transferId", "xfer_" + UUID.randomUUID().toString());
 
         if (fileUri == null || fileName == null) {
@@ -832,7 +886,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
         try {
             FileInputStream fis = new FileInputStream(file);
-            transfer.fileOutput = fis;
+            transfer.fileInput = fis;
             fileTransfers.put(transferId, transfer);
 
             // Send file start notification
@@ -886,7 +940,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
     private void sendNextChunk(String transferId, int chunkIndex) {
         FileTransfer transfer = fileTransfers.get(transferId);
-        if (transfer == null || transfer.fileOutput == null) return;
+        if (transfer == null || transfer.fileInput == null) return;
 
         if (chunkIndex >= transfer.totalChunks) {
             // All chunks sent, send file complete
@@ -901,11 +955,11 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
         try {
             byte[] buffer = new byte[16384];
-            int bytesRead = transfer.fileOutput.read(buffer);
+            int bytesRead = transfer.fileInput.read(buffer);
             if (bytesRead <= 0) {
                 // End of file
-                transfer.fileOutput.close();
-                transfer.fileOutput = null;
+                transfer.fileInput.close();
+                transfer.fileInput = null;
                 return;
             }
 
@@ -934,14 +988,17 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
         } catch (IOException e) {
             Log.e(TAG, "Failed to read chunk", e);
-            call.reject("File read error: " + e.getMessage());
+            if (transfer.call != null) {
+                transfer.call.reject("File read error: " + e.getMessage());
+            }
+            fileTransfers.remove(transferId);
         }
     }
 
     private void handleChunkData(JSObject packet, OutputStream out) {
         String transferId = packet.getString("transferId");
-        int chunkIndex = packet.getInt("chunkIndex");
-        int totalChunks = packet.getInt("totalChunks");
+        int chunkIndex = packet.optInt("chunkIndex", -1);
+        int totalChunks = packet.optInt("totalChunks", -1);
         String base64Data = packet.getString("data");
         String expectedHash = packet.getString("hash");
 
@@ -950,8 +1007,8 @@ public class PasihaiWifiDirectPlugin extends Plugin {
             // Create new transfer
             String fileName = packet.getString("fileName");
             String mimeType = packet.getString("mimeType");
-            long fileSize = packet.getLong("fileSize", -1);
-            int totalChunksMsg = packet.getInt("totalChunks");
+            long fileSize = packet.optLong("fileSize", -1L);
+            int totalChunksMsg = packet.optInt("totalChunks", -1);
 
             File outputFile = new File(getContext().getCacheDir(), "pasihai_transfer_" + transferId);
             try {
@@ -1028,7 +1085,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
     private void handleChunkAck(JSObject packet) {
         String transferId = packet.getString("transferId");
-        int chunkIndex = packet.getInt("chunkIndex");
+        int chunkIndex = packet.optInt("chunkIndex", -1);
         boolean success = packet.getBoolean("success", true);
 
         FileTransfer transfer = fileTransfers.get(transferId);
@@ -1070,10 +1127,6 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         }
     }
 
-    private void checkPermissions() {
-        // Permission check logic
-    }
-
     private boolean checkPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             return ActivityCompat.checkSelfPermission(getContext(), Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
@@ -1083,16 +1136,11 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         }
     }
 
-    private void requestPermissions(PluginCall call) {
+    private void requestWifiPermissions(PluginCall call) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            requestPermissions(call, "wifi_permissions", new String[]{
-                Manifest.permission.NEARBY_WIFI_DEVICES,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            });
+            requestPermissionForAliases(new String[]{"nearby", "location"}, call, "wifiPermissionsCallback");
         } else {
-            requestPermissions(call, "wifi_permissions", new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION
-            });
+            requestPermissionForAlias("location", call, "wifiPermissionsCallback");
         }
     }
 
@@ -1106,8 +1154,13 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     }
 
     private String getDeviceId() {
-        return "device_" + getContext().getSharedPreferences("pasihai", Context.MODE_PRIVATE)
-            .getString("device_id", UUID.randomUUID().toString());
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences("pasihai", Context.MODE_PRIVATE);
+        String deviceId = prefs.getString("device_id", null);
+        if (deviceId == null) {
+            deviceId = UUID.randomUUID().toString();
+            prefs.edit().putString("device_id", deviceId).apply();
+        }
+        return "device_" + deviceId;
     }
 
     private String getPublicKey() { return ""; }
@@ -1134,7 +1187,11 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         int totalChunks;
         int chunksReceived;
         Set<Integer> chunksAcked = new HashSet<>();
+        InputStream fileInput;
         OutputStream fileOutput;
         PluginCall call;
     }
 }
+
+
+

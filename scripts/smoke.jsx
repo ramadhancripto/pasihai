@@ -1383,8 +1383,12 @@ const sWaiting = await sendUnder('waiting_sync', { kind: 'text', text: 'Ujumbe m
 assert(sWaiting.state === 'relayed' && sWaiting.route === 'relay', 'Chat state: WAITING_SYNC + ujumbe mfupi → relayed', sWaiting.stateInfo.label)
 const sWaitingLong = await sendUnder('waiting_sync', { kind: 'text', text: 'x'.repeat(600) })
 assert(sWaitingLong.state === 'waiting', 'Chat state: WAITING_SYNC + ujumbe mkubwa → foleni (si relay)', sWaitingLong.stateInfo.label)
+const mockCountBeforeSend = (await chatService.getThread('c1')).messages.length
 const sOnline = await sendUnder('online', { kind: 'text', text: 'Salama' })
 assert(sOnline.state === 'synced', 'Chat state: ONLINE → synced', sOnline.stateInfo.label)
+const mockMessagesAfterSend = (await chatService.getThread('c1')).messages
+assert(mockMessagesAfterSend.length === mockCountBeforeSend + 1 && mockMessagesAfterSend.at(-1)?.id === sOnline.id,
+  'Chat mock: one send creates exactly one row and returns that row')
 globalThis.window.location.search = ''
 
 const offlineQueue = withScenario('offline', async () => {})

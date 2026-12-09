@@ -169,7 +169,12 @@ check('3.1: Add post offline', offlinePost && offlinePost._optimistic === true)
 
 // 3.2: Add comment offline
 const offlineComment = await offlineActions.addComment('test-post-id', 'Offline comment')
-check('3.2: Add comment offline', offlineComment && offlineComment._optimistic === true)
+const queuedComments = await offlineActions.listQueuedComments('test-post-id')
+check(
+  '3.2: Add comment offline',
+  offlineComment && offlineComment.queued === true && offlineComment.syncState === 'pending'
+    && queuedComments.some((c) => c.text === 'Offline comment'),
+)
 
 // 3.3: Toggle like offline
 const liked = await offlineActions.toggleLike('test-post-id')
@@ -187,65 +192,56 @@ check('3.5: Get offline stats', offlineStats && offlineStats.outbox && offlineSt
 console.log('')
 console.log('── 4. Transport Interfaces ──')
 
-const {
-  ContentProvider,
-  LocalMessagingTransport,
-  InternetRelayTransport,
-} = await import('../src/utils/transportInterfaces.js')
+const transports = await import('../src/utils/transportInterfaces.js')
 
-// 4.1: ContentProvider interface exists
-check('4.1: ContentProvider interface exists', typeof ContentProvider === 'function')
+// 4.1: Transport factories exist (implemented transports, not stub classes)
+check('4.1: Bluetooth transport factory exists', typeof transports.getBluetoothTransport === 'function')
+check('4.2: Wi-Fi Direct transport factory exists', typeof transports.getWiFiDirectTransport === 'function')
+check('4.3: Internet relay transport factory exists', typeof transports.getInternetRelayTransport === 'function')
 
-// 4.2: LocalMessagingTransport interface exists
-check('4.2: LocalMessagingTransport interface exists', typeof LocalMessagingTransport === 'function')
+// 4.4: Transport constants are exported
+check(
+  '4.4: Transport types are exported',
+  transports.TRANSPORT_TYPES
+    && transports.TRANSPORT_TYPES.INTERNET === 'internet'
+    && transports.TRANSPORT_TYPES.WIFI_DIRECT === 'wifi_direct',
+)
 
-// 4.3: InternetRelayTransport interface exists
-check('4.3: InternetRelayTransport interface exists', typeof InternetRelayTransport === 'function')
+// 4.5: Internet relay transport resolves to an instance with the transport API
+const relayTransport = await transports.getInternetRelayTransport()
+check(
+  '4.5: Internet relay transport exposes sendMessage',
+  relayTransport && typeof relayTransport.sendMessage === 'function',
+)
 
-// 4.4: ContentProvider methods throw not implemented
-const contentProvider = new ContentProvider()
-try {
-  await contentProvider.getContent({ contentId: 'test' })
-  check('4.4: ContentProvider.getContent throws', false)
-} catch (err) {
-  check('4.4: ContentProvider.getContent throws', err.message.includes('Not implemented'))
-}
-
-// 4.5: LocalMessagingTransport methods throw not implemented
-const localTransport = new LocalMessagingTransport()
-try {
-  await localTransport.sendMessage({ groupId: 'test', text: 'test' })
-  check('4.5: LocalMessagingTransport.sendMessage throws', false)
-} catch (err) {
-  check('4.5: LocalMessagingTransport.sendMessage throws', err.message.includes('Not implemented'))
-}
-
-// 4.6: InternetRelayTransport methods throw not implemented
-const relayTransport = new InternetRelayTransport()
-try {
-  await relayTransport.relayMessage({ recipientId: 'test', text: 'test' })
-  check('4.6: InternetRelayTransport.relayMessage throws', false)
-} catch (err) {
-  check('4.6: InternetRelayTransport.relayMessage throws', err.message.includes('Not implemented'))
-}
+// 4.6: Offline engine factory exists
+check('4.6: Offline engine factory exists', typeof transports.getOfflineEngine === 'function')
 
 // ── Test 5: Integration Tests ───────────────────────────────
 console.log('')
 console.log('── 5. Integration Tests ──')
 
-// 5.1: Offline post appears in cache and outbox
+// 5.1: Offline post appears in the outbox as a queued, optimistic post
 const integrationPost = await offlineActions.addPost({
   text: 'Integration test post',
   visibility: 'public',
 })
+const { outboxManager } = await import('../src/utils/outboxManager.js')
+const integrationQueue = await outboxManager.getQueue({ type: 'addPost' })
+check(
+  '5.1: Offline post in outbox',
+  integrationPost.queued === true
+    && integrationQueue.some((a) => a.payload?.draft?.text === 'Integration test post'),
+)
 
-const cachedIntegrationPost = await contentCache.getPost(integrationPost.id)
-check('5.1: Offline post in cache', cachedIntegrationPost && cachedIntegrationPost.text === 'Integration test post')
-
-// 5.2: Offline comment appears in cache and outbox
+// 5.2: Offline comment is readable from the outbox queue alongside comments
 const integrationComment = await offlineActions.addComment('integration-post-id', 'Integration comment')
-const cachedIntegrationComment = await contentCache.getComments('integration-post-id')
-check('5.2: Offline comment in cache', cachedIntegrationComment.length > 0)
+const queuedIntegrationComments = await offlineActions.listQueuedComments('integration-post-id')
+check(
+  '5.2: Offline comment in outbox',
+  integrationComment.queued === true
+    && queuedIntegrationComments.some((c) => c.text === 'Integration comment'),
+)
 
 // 5.3: Content sharing index includes cached content
 const indexStats = await contentSharingIndex.getStats()

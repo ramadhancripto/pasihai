@@ -9,10 +9,14 @@
 // Run: node scripts/test-repair-verification.mjs
 // ══════════════════════════════════════════════════════════════
 
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 import { dirname, join } from 'path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// Dynamic imports must use file:// URLs on Windows (a bare `C:\...` path
+// is rejected by the ESM loader with ERR_UNSUPPORTED_ESM_URL_SCHEME).
+const load = (relativePath) => import(pathToFileURL(join(ROOT, relativePath)).href)
 
 let passed = 0
 let failed = 0
@@ -43,7 +47,7 @@ function assert(cond, msg) {
 console.log('\n── Repair Verification Tests ──')
 
 // 1. SupabaseGunduaRepository loads and exposes methods
-const gundua = await import(join(ROOT, 'src/data/repositories/supabaseGunduaRepository.js'))
+const gundua = await load('src/data/repositories/supabaseGunduaRepository.js')
 const gdr = gundua.supabaseGunduaRepository
 
 await test('supabaseGunduaRepository exports object', () => {
@@ -115,7 +119,7 @@ await test('hideEntity/unhideEntity/listHidden work', async () => {
 })
 
 // 3. SupabaseSpacesRepository loads and exposes methods
-const spaces = await import(join(ROOT, 'src/data/repositories/supabaseSpacesRepository.js'))
+const spaces = await load('src/data/repositories/supabaseSpacesRepository.js')
 const ssr = spaces.supabaseSpacesRepository
 
 await test('supabaseSpacesRepository exports object', () => {
@@ -140,7 +144,7 @@ await test('listMyRequests returns empty array', () => {
 })
 
 // 4. Catalog live methods work
-const { catalogRepository } = await import(join(ROOT, 'src/data/repositories/index.js'))
+const { catalogRepository } = await load('src/data/repositories/index.js')
 
 await test('catalogRepository.getHomeTabs returns tabs', async () => {
   const tabs = await catalogRepository.getHomeTabs()
@@ -161,7 +165,7 @@ await test('catalogRepository.getEntityVocabulary returns roles', async () => {
 })
 
 // 5. System live methods work
-const { systemRepository } = await import(join(ROOT, 'src/data/repositories/index.js'))
+const { systemRepository } = await load('src/data/repositories/index.js')
 
 await test('systemRepository.getConnection returns state', async () => {
   const conn = await systemRepository.getConnection()
@@ -180,7 +184,7 @@ await test('systemRepository.getCache returns cache info', async () => {
 })
 
 // 6. Auth redirect fix verification
-const auth = await import(join(ROOT, 'src/services/authService.js'))
+const auth = await load('src/services/authService.js')
 await test('authService.signUp exists and is a function', () => {
   assert(typeof auth.authService.signUp === 'function', 'not a function')
 })
@@ -190,7 +194,7 @@ await test('authService.resetPassword exists and is a function', () => {
 })
 
 // 7. Content repository listSpacePosts method exists
-const { contentRepository: cr } = await import(join(ROOT, 'src/data/repositories/index.js'))
+const { contentRepository: cr } = await load('src/data/repositories/index.js')
 
 await test('contentRepository.listSpacePosts is accessible', () => {
   // In mock mode it should be from mockContentRepository

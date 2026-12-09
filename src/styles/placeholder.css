@@ -23,11 +23,11 @@
   height: 48px;
   border-radius: var(--r-md);
   background: var(--bg-subtle);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-pagehead--gundua .psh-pagehead__icon {
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-pagehead--spaces .psh-pagehead__icon {
   background: var(--av-teal-bg);
@@ -128,7 +128,7 @@
   height: 20px;
   border-radius: var(--r-full);
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 
 .psh-typecards {
@@ -188,7 +188,7 @@
   font-style: normal;
   font-size: var(--fs-11);
   font-weight: 600;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft);
   padding: 2px 8px;
   border-radius: var(--r-full);
@@ -231,7 +231,7 @@
 }
 .psh-pageitems__icon--megaphone {
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-typecards li {
   position: relative;

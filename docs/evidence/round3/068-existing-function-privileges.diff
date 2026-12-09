@@ -1,0 +1,8 @@
+# 068 applied alone on a DB built from 001–067: EXECUTE (anon|authenticated) for all 156 public functions.
+# Only the two functions 068 names explicitly change; every other existing function is identical.
+35,36c35,36
+< contact_friend_state(uuid)|true|true
+< contact_message_gate(uuid)|true|true
+---
+> contact_friend_state(uuid)|false|true
+> contact_message_gate(uuid)|false|true

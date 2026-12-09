@@ -16,7 +16,9 @@
 :root {
   /* Kijani — dark mode compatible */
   --pg-dark: var(--c-green-700, #1d6444);
-  --pg-dark-ink: var(--c-green, #134a31);
+  /* BUG FIX: was var(--c-green) = #18a982 (FILL) used as TEXT ink -> 2.53:1.
+     --c-green-ink is the theme-aware readable pair (#0d6f58 / #44f3a9). */
+  --pg-dark-ink: var(--c-green-ink, #134a31);
   --pg-hover: var(--c-green-600, #2a8a57);
   --pg-brand: var(--c-green, #39985e);
   --pg-semi: var(--c-green, #6cbc8c);
@@ -32,7 +34,9 @@
   /* Dhabahu, nyekundu, neutral */
   --pg-gold: var(--c-gold, #d9a22a);
   --pg-gold-soft: var(--c-gold-soft);
-  --pg-gold-ink: var(--c-gold, #7e5d0e);
+  /* BUG FIX: was var(--c-gold) = #d4a72c (a FILL colour) used as TEXT ink
+     -> 2.03:1 on --c-gold-soft. --c-gold-ink is the readable ink pair. */
+  --pg-gold-ink: var(--c-gold-ink, #7e5d0e);
   --pg-red: var(--c-error-600, #d23f3f);
   --pg-red-soft: var(--c-error-soft);
 
@@ -65,14 +69,16 @@ body {
 .psh-btn--primary,
 .psh-gu-btn--primary {
   background: var(--pg-dark);
-  color: var(--t-1);
+  /* BUG FIX: --t-1 is body ink (light text in dark mode). On a green fill it
+     measured 1.11–1.47:1 — the label vanished. --on-green is the paired ink. */
+  color: var(--on-green);
   border: 1px solid var(--pg-dark);
   box-shadow: 0 2px 8px rgba(29, 100, 68, 0.22);
 }
 .psh-btn--primary svg,
 .psh-gu-btn--primary svg {
-  color: var(--t-1);
-  stroke: var(--t-1);
+  color: var(--on-green);
+  stroke: var(--on-green);
 }
 .psh-btn--primary:hover:not(:disabled),
 .psh-gu-btn--primary:hover:not(:disabled) {
@@ -256,12 +262,15 @@ body {
 }
 .psh-htab.is-active {
   background: var(--pg-dark);
-  color: var(--t-1);
+  /* BUG FIX: --t-1 on a green fill = 1.47:1 in dark mode (invisible label). */
+  color: var(--on-green);
   box-shadow: 0 2px 8px rgba(29, 100, 68, 0.25);
 }
 .psh-htab.is-active:active {
+  /* pressed state: fill goes to the surface, so ink must be a readable green,
+     not --pg-dark (which IS the green fill itself -> green on green). */
   background: var(--bg);
-  color: var(--pg-dark);
+  color: var(--pg-dark-ink);
 }
 
 /* ══ 4. CHAT INBOX — tajiri, si nyeupe tupu ═════════════════ */

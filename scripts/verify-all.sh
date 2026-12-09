@@ -7,11 +7,11 @@ STAMP=${STAMP:-$(date +%Y%m%d-%H%M%S)}; E=docs/evidence/$STAMP; mkdir -p $E
 log() { echo "$*" | tee -a $E/SUMMARY.txt; }
 run() { local name=$1; shift; "$@" > $E/$name.log 2>&1; local c=$?; log "$(printf '%-34s exit=%s  %s' "$name" "$c" "$(grep -aiE 'results|passed|zimepita|[0-9]+/[0-9]+' $E/$name.log | tail -1 | cut -c1-90)")"; }
 log "PasiHai verify-all  $STAMP  git HEAD $(git rev-parse --short HEAD 2>/dev/null)  node $(node -v)"
-log "sha256 of migrations 055+:"; sha256sum supabase/migrations/05[5-9]_*.sql supabase/migrations/06[0-9]_*.sql | sed 's/^/  /' >> $E/SUMMARY.txt
+log "sha256 of migrations 055+:"; sha256sum supabase/migrations/05[5-9]_*.sql supabase/migrations/0[67][0-9]_*.sql | sed 's/^/  /' >> $E/SUMMARY.txt
 run build              npm run build
 run smoke              npm run smoke
 run db-migrate         node supabase/verify/run-migrations.mjs . pasihai_verify
-for t in behavior-test contacts-test groups-test groups-rbac-test messages-security-test storage-rls-test space-posts-security-test block-friendship-integrity-test migration-guard-test default-privileges-test definer-oracle-test; do
+for t in behavior-test contacts-test groups-test groups-rbac-test messages-security-test storage-rls-test space-posts-security-test block-friendship-integrity-test migration-guard-test default-privileges-test definer-oracle-test community-governance-test; do
   run db-$t node supabase/verify/$t.mjs pasihai_verify
 done
 run db-private-channel-sql psql -h 127.0.0.1 -p 54329 -U postgres -d pasihai_verify -v ON_ERROR_STOP=1 -f scripts/verify-private-channel-phase-c.sql

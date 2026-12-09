@@ -118,7 +118,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.psh-cx-tab.is-on { background: var(--c-green-soft); border-color: var(--c-green-soft-2); color: var(--c-green-700); }
+.psh-cx-tab.is-on { background: var(--c-green-soft); border-color: var(--c-green-soft-2); color: var(--c-green-ink); }
 .psh-cx-tab__n {
   font-size: var(--fs-11);
   font-weight: 700;
@@ -127,7 +127,8 @@
   border-radius: var(--r-full);
   padding: 1px 6px;
 }
-.psh-cx-tab.is-on .psh-cx-tab__n { background: var(--c-green-soft-2); color: var(--c-green-700); }
+/* BUG FIX: --c-green-700 on --c-green-soft-2 = 4.47:1 (just under AA); --c-green-ink = 5.18:1 */
+.psh-cx-tab.is-on .psh-cx-tab__n { background: var(--c-green-soft-2); color: var(--c-green-ink); }
 
 /* ── Kadi ya orodha ─────────────────────────────────────────── */
 .psh-cx__card {
@@ -208,7 +209,7 @@
   color: var(--t-2);
   flex: 0 0 auto;
 }
-.psh-cx-mark--ok { background: var(--c-green-soft); color: var(--c-green-700); }
+.psh-cx-mark--ok { background: var(--c-green-soft); color: var(--c-green-ink); }
 .psh-cx-mark--blue { background: var(--c-blue-soft); color: var(--c-blue-700); }
 .psh-cx-mark--gold { background: var(--c-gold-soft); color: var(--c-gold); }
 .psh-cx-mark--red { background: var(--c-error-soft); color: var(--c-error-600); }
@@ -225,8 +226,9 @@
   color: var(--t-2);
   white-space: nowrap;
 }
-.psh-cx-pill--friend { background: var(--c-green-soft); color: var(--c-green-700); }
-.psh-cx-pill--sent { background: var(--c-gold-soft); color: var(--c-gold); }
+.psh-cx-pill--friend { background: var(--c-green-soft); color: var(--c-green-ink); }
+/* BUG FIX: --c-gold is a FILL colour (#d4a72c); as text on gold-soft it was 2.03:1 */
+.psh-cx-pill--sent { background: var(--c-gold-soft); color: var(--c-gold-ink); }
 .psh-cx-pill--received { background: var(--c-blue-soft); color: var(--c-blue-700); }
 .psh-cx-pill--blocked { background: var(--c-error-soft); color: var(--c-error-600); }
 .psh-cx-pill--noaccount { background: var(--bg-sunken); color: var(--t-2); }
@@ -322,7 +324,7 @@
 }
 .psh-cx-hint { font-size: var(--fs-12); color: var(--t-2); line-height: var(--lh-snug); }
 .psh-cx-hint--err { color: var(--c-error-600); }
-.psh-cx-hint--ok { color: var(--c-green-700); }
+.psh-cx-hint--ok { color: var(--c-green-ink); }
 
 .psh-cx-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .psh-cx-actions .psh-cx-btn { flex: 1 1 auto; justify-content: center; }

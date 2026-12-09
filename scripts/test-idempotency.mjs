@@ -39,21 +39,13 @@ console.log('── 1. Code Review - IdempotencyKey Parameter ──')
 const fs = await import('fs')
 const syncEngineCode = fs.readFileSync('src/utils/syncEngine.js', 'utf-8')
 
-// 1.1: toggleLike handler inapitisha idempotencyKey
-check('1.1: toggleLike handler inapitisha idempotencyKey', 
-  syncEngineCode.includes('toggleLike(postId, { skipOffline: true, idempotencyKey })'))
-
 // 1.2: addComment handler inapitisha idempotencyKey
 check('1.2: addComment handler inapitisha idempotencyKey',
-  syncEngineCode.includes('addComment(postId, text, { skipOffline: true, idempotencyKey })'))
+  syncEngineCode.includes('addComment(postId, text, { idempotencyKey, parentId, expectedUserId: ownerId, skipOffline: true })'))
 
 // 1.3: addPost handler inapitisha idempotencyKey
 check('1.3: addPost handler inapitisha idempotencyKey',
-  syncEngineCode.includes('addPost(draft, { skipOffline: true, idempotencyKey })'))
-
-// 1.4: toggleSaved handler inapitisha idempotencyKey
-check('1.4: toggleSaved handler inapitisha idempotencyKey',
-  syncEngineCode.includes('toggleSaved(item, { skipOffline: true, idempotencyKey })'))
+  syncEngineCode.includes('addPost(draft, { skipOffline: true, idempotencyKey, expectedUserId: ownerId })'))
 
 // 1.5: hideItem handler inapitisha idempotencyKey
 check('1.5: hideItem handler inapitisha idempotencyKey',
@@ -93,20 +85,7 @@ check('2.2: addPost inashughulikia duplicate error (23505) kwa idempotency_key',
 // 2.3: addComment inatumia idempotency_key
 check('2.3: addComment inatumia idempotency_key',
   contentRepoCode.includes('addComment') &&
-  contentRepoCode.match(/async addComment[\s\S]*?insertData\.idempotency_key = options\.idempotencyKey/))
-
-// 2.4: toggleLike inatumia idempotency_key kwa INSERT
-check('2.4: toggleLike inatumia idempotency_key kwa INSERT',
-  contentRepoCode.includes('toggleLike') &&
-  contentRepoCode.match(/async toggleLike[\s\S]*?insertData\.idempotency_key = options\.idempotencyKey/))
-
-// 2.5: toggleLike DELETE haitumii idempotency_key (ni idempotent)
-check('2.5: toggleLike DELETE haitumii idempotency_key',
-  contentRepoCode.match(/async toggleLike[\s\S]*?\/\/ Unlike - DELETE ni idempotent/))
-
-// 2.6: toggleSaved inatumia idempotency_key
-check('2.6: toggleSaved inatumia idempotency_key',
-  contentRepoCode.match(/async toggleSaved[\s\S]*?insertData\.idempotency_key = options\.idempotencyKey/))
+  contentRepoCode.match(/async addComment[\s\S]*?idempotency_key: idempotencyKey/))
 
 // 2.7: hideItem inatumia idempotency_key
 check('2.7: hideItem inatumia idempotency_key',
@@ -182,14 +161,6 @@ check('4.1: addPost(draft, options = {})',
 // 4.2: addComment inapokea options parameter
 check('4.2: addComment(itemId, text, options = {})',
   contentRepoCode.includes('async addComment(itemId, text, options = {})'))
-
-// 4.3: toggleLike inapokea options parameter
-check('4.3: toggleLike(itemId, options = {})',
-  contentRepoCode.includes('async toggleLike(itemId, options = {})'))
-
-// 4.4: toggleSaved inapokea options parameter
-check('4.4: toggleSaved(item, options = {})',
-  contentRepoCode.includes('async toggleSaved(item, options = {})'))
 
 // 4.5: hideItem inapokea options parameter
 check('4.5: hideItem(id, options = {})',

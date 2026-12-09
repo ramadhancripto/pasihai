@@ -7,6 +7,9 @@
 // inaendelea kufuatwa.
 // ══════════════════════════════════════════════════════════════
 
+import { useEffect, useState } from 'react'
+import { getCurrentSession } from '../lib/supabaseClient.js'
+import { outboxManager, STATUS } from '../utils/outboxManager.js'
 import StatusRow from '../components/home/StatusRow.jsx'
 import HomeTabs from '../components/home/HomeTabs.jsx'
 import CreateArea from '../components/home/CreateArea.jsx'
@@ -42,6 +45,43 @@ function MyCommunitiesRow() {
           </a>
         ))}
       </div>
+    </section>
+  )
+}
+
+function PendingPosts({ version, onSynced }) {
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const update = (event) => {
+      setRevision((n) => n + 1)
+      if (event.type === 'online' || event.detail?.status === STATUS.SENT_TO_SERVER) onSynced?.()
+    }
+    window.addEventListener('online', update)
+    window.addEventListener('pasihai-outbox-updated', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('pasihai-outbox-updated', update)
+    }
+  }, [onSynced])
+  const queued = useAsyncData(async () => {
+    const ownerId = (await getCurrentSession())?.user?.id
+    if (!ownerId) return []
+    const actions = await outboxManager.getQueue({ ownerId, type: 'addPost' })
+    return actions.filter((a) => [STATUS.PENDING, STATUS.SENDING, STATUS.FAILED].includes(a.status))
+  }, [version, revision])
+  if (!queued?.length) return null
+  return (
+    <section className="psh-homemy" aria-label="Machapisho kwenye foleni">
+      <h2 className="psh-homemy__title">Machapisho kwenye foleni</h2>
+      <ul>
+        {queued.map((a) => (
+          <li key={a.id}>
+            <strong>{a.status === STATUS.FAILED ? 'Haijasawazishwa' : 'Inasubiri kusawazishwa'}</strong>
+            <p>{a.payload.draft.text}</p>
+            {a.status === STATUS.FAILED && a.lastError && <small>{a.lastError}</small>}
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
@@ -107,6 +147,7 @@ export default function Home({
 
       {/* §12: Jumuiya Zangu HAPA (Home) — ugunduzi wa umma uko
           Spaces/Gundua PEKEE. Uanachama ≠ kufuatilia (G11). */}
+      <PendingPosts version={feedVersion} onSynced={onRefreshFeed} />
       <MyCommunitiesRow />
 
       <FeedList

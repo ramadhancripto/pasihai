@@ -9,7 +9,7 @@
 //   const { user, loading, signIn } = useAuth()
 // ══════════════════════════════════════════════════════════════
 
-import { createContext, useContext, useEffect, useState, useCallback } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { authService } from '../services/authService.js'
 import { isSupabaseLive } from './supabaseClient.js'
 
@@ -27,42 +27,43 @@ const AuthContext = createContext({
 
 /* ── Auth Provider ────────────────────────────────────────── */
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [session, setSession] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [authEvent, setAuthEvent] = useState(null) // 'PASSWORD_RECOVERY' | 'SIGNED_IN' | ...
+  const [{ session, authEvent }, setAuthState] = useState({ session: null, authEvent: null })
+  const [loading, setLoading] = useState(isSupabaseLive)
+  const logoutAttempt = useRef(null)
+  const user = session?.user || null
 
-  // Initialize: check for existing session
   useEffect(() => {
+    if (!isSupabaseLive) return undefined
     let mounted = true
+    let receivedEvent = false
+    let unsubscribe = () => {}
 
-    async function initAuth() {
-      try {
-        // Get current session
-        const currentSession = await authService.getSession()
-        if (!mounted) return
-
-        if (currentSession) {
-          setSession(currentSession)
-          setUser(currentSession.user)
+    try {
+      unsubscribe = authService.onAuthStateChange((event, newSession) => {
+        if (!mounted || (event === 'INITIAL_SESSION' && receivedEvent)) return
+        receivedEvent = true
+        if (event === 'SIGNED_OUT' && logoutAttempt.current) {
+          // Keep Login closed until this device's logout wipe completes.
+          logoutAttempt.current.signedOut = true
+          return
         }
-      } catch (err) {
-        console.error('[AuthContext] Init error:', err)
-      } finally {
-        if (mounted) setLoading(false)
-      }
+        setAuthState((previous) => ({
+          session: newSession,
+          // Refresh, USER_UPDATED, and focus events must not dismiss recovery.
+          authEvent: newSession?.user?.id && newSession.user.id === previous.session?.user?.id &&
+            previous.authEvent === 'PASSWORD_RECOVERY' ? previous.authEvent : event,
+        }))
+      })
+    } catch (err) {
+      console.error('[AuthContext] Auth subscription failed:', err)
     }
 
-    initAuth()
-
-    // Listen for auth state changes
-    const unsubscribe = authService.onAuthStateChange((event, newSession) => {
-      if (!mounted) return
-
-      console.log('[AuthContext] Auth event:', event)
-      setAuthEvent(event)
-      setSession(newSession)
-      setUser(newSession?.user || null)
+    authService.getSession().then((currentSession) => {
+      if (mounted && !receivedEvent) setAuthState({ session: currentSession, authEvent: null })
+    }).catch((err) => {
+      console.error('[AuthContext] Init error:', err)
+    }).finally(() => {
+      if (mounted) setLoading(false)
     })
 
     return () => {
@@ -94,15 +95,21 @@ export function AuthProvider({ children }) {
   }, [])
 
   // Sign out
-  const signOut = useCallback(async () => {
-    const result = await authService.signOut()
-    if (result.error) {
-      return { success: false, error: result.error }
+  const signOut = useCallback(async (options) => {
+    if (logoutAttempt.current) return { success: false, error: 'Tayari unatoka kwenye akaunti.' }
+    const attempt = { signedOut: false }
+    logoutAttempt.current = attempt
+    try {
+      const result = await authService.signOut(options)
+      if (result.error) {
+        return { success: false, error: result.error, requiresDiscardConfirmation: result.requiresDiscardConfirmation }
+      }
+      attempt.signedOut = true
+      return { success: true, discardedPending: result.discardedPending }
+    } finally {
+      logoutAttempt.current = null
+      if (attempt.signedOut) setAuthState({ session: null, authEvent: 'SIGNED_OUT' })
     }
-    // Clear local state
-    setUser(null)
-    setSession(null)
-    return { success: true }
   }, [])
 
   // Reset password
@@ -120,8 +127,11 @@ export function AuthProvider({ children }) {
     if (result.error) {
       return { success: false, error: result.error }
     }
+    setAuthState((previous) => previous.session?.user?.id === user?.id && previous.authEvent === 'PASSWORD_RECOVERY'
+      ? { ...previous, authEvent: 'USER_UPDATED' }
+      : previous)
     return { success: true }
-  }, [])
+  }, [user?.id])
 
   const value = {
     user,

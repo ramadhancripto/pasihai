@@ -20,7 +20,8 @@ const live = {
 }
 const calls = new Map()
 for (const f of walk('src')) {
-  if (f.startsWith(R)) continue
+  const relative = f.split(path.sep).join('/')
+  if (relative.startsWith(`${R}/`)) continue
   for (const m of fs.readFileSync(f, 'utf8').matchAll(/\b(\w+Repository)\.(\w+)\s*\(/g)) {
     if (!live[m[1]]) continue
     const k = `${m[1]}.${m[2]}`; if (!calls.has(k)) calls.set(k, new Set()); calls.get(k).add(f)

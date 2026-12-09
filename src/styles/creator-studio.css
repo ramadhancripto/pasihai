@@ -14,7 +14,9 @@
   --cs-bg: var(--bg, #ffffff);
   --cs-subtle: var(--bg-subtle, #f7faf9);
   --cs-green: var(--c-green, #18a982);
-  --cs-green-700: var(--c-green-700, #0f7a61);
+  /* text-scale green: follow the theme-aware INK, not the fill. --c-green-700
+     is a light #00d68f in dark and would fail as text. */
+  --cs-green-700: var(--c-green-ink, #0f7a61);
   --cs-gold: var(--c-gold, #d4a72c);
   --cs-error: var(--c-error, #dc2626);
   display: block;
@@ -345,7 +347,9 @@
   background: var(--cs-subtle);
 }
 .psh-cs__chip--ok { color: var(--cs-green-700); background: color-mix(in srgb, var(--cs-green) 10%, var(--bg)); border-color: color-mix(in srgb, var(--cs-green) 35%, transparent); }
-.psh-cs__chip--warn { color: #8a6a0c; background: color-mix(in srgb, var(--cs-gold) 14%, var(--bg)); border-color: color-mix(in srgb, var(--cs-gold) 40%, transparent); }
+/* BUG FIX: hardcoded #8a6a0c was unreadable on the dark surface (3.65:1).
+   --c-gold-ink is theme-aware (#7e5d0e light / #f0c453 dark). */
+.psh-cs__chip--warn { color: var(--c-gold-ink); background: color-mix(in srgb, var(--cs-gold) 14%, var(--bg)); border-color: color-mix(in srgb, var(--cs-gold) 40%, transparent); }
 .psh-cs__chip--premium { color: var(--av-plum-fg); background: var(--av-plum-bg); border-color: var(--line); }
 .psh-cs__chip--muted { color: var(--cs-muted); }
 
@@ -386,7 +390,11 @@
 }
 .psh-cs__quick {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* BUG FIX: a fixed 3-up grid gave each tile ~105px on a 390px phone, so the
+     label ("Unda chapisho") wrapped to two lines and collided with the status
+     chip ("Inapatikana") in the same row. auto-fit + a 158px floor yields two
+     comfortable columns on phones and three on wider screens. */
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
   gap: 10px;
 }
 .psh-cs__quick > li { display: grid; gap: 4px; align-content: start; }
@@ -395,7 +403,8 @@
   width: 100%;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   padding: 12px 14px;
   border: 1px solid var(--cs-line);
   border-radius: var(--cs-radius);

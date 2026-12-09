@@ -142,7 +142,7 @@ export const authService = {
    * Toka (logout) na kufuta session.
    * @returns {Promise<{error: string|null}>}
    */
-  async signOut() {
+  async signOut({ allowDiscardPending = false } = {}) {
     if (!isSupabaseLive || !supabase) {
       return { error: null } // Mock mode - hakuna session ya kufuta
     }
@@ -152,27 +152,38 @@ export const authService = {
     let pendingBefore = 0
     try {
       const { outboxManager } = await import('../utils/outboxManager.js')
-      pendingBefore = (await outboxManager.count())?.pending || 0
+      const countUnsent = async () => {
+        const counts = await outboxManager.count()
+        return (counts?.pending || 0) + (counts?.sending || 0) + (counts?.failed || 0)
+      }
+      pendingBefore = await countUnsent()
       if (pendingBefore > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         const { syncEngine } = await import('../utils/syncEngine.js')
-        await Promise.race([syncEngine.processQueue(), new Promise((r) => setTimeout(r, 8000))])
+        let timeout
+        try {
+          await Promise.race([syncEngine.processQueue(), new Promise((resolve) => { timeout = setTimeout(resolve, 8000) })])
+        } finally {
+          clearTimeout(timeout)
+          pendingBefore = await countUnsent()
+        }
       }
     } catch { /* outbox haipatikani (SSR/test) — endelea na logout */ }
 
-    let result
-    try {
-      const { error } = await supabase.auth.signOut()
-      result = error ? { error: formatAuthError(error) } : { error: null }
-    } catch (err) {
-      result = { error: formatAuthError(err) }
+    if (pendingBefore > 0 && !allowDiscardPending) {
+      return { error: `Vitendo ${pendingBefore} bado havijatumwa. Ukitoka sasa, vitafutwa kwenye kifaa hiki.`, requiresDiscardConfirmation: true }
     }
 
-    // 2. Futa data binafsi iliyohifadhiwa kwenye kifaa (cache ya feed/ujumbe,
-    //    outbox, mapendeleo ya ndani) ili mtumiaji anayefuata kwenye kifaa
-    //    hichi asiione wala kuituma kwa jina lake. Inafanyika hata kama
-    //    signOut ya server imeshindwa.
-    result.discardedPending = await wipeLocalPrivateData(pendingBefore)
-    return result
+    try {
+      const { error } = await supabase.auth.signOut()
+      // Supabase may retain the local session after a network error. Do not
+      // destroy unsent work or claim logout succeeded in that case.
+      if (error) return { error: formatAuthError(error) }
+    } catch (err) {
+      return { error: formatAuthError(err) }
+    }
+
+    const discardedPending = await wipeLocalPrivateData(pendingBefore)
+    return { error: null, discardedPending }
   },
 
   /**

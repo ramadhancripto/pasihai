@@ -26,6 +26,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { outbox } from './localDatabase.js'
+import { getCurrentSession, isSupabaseLive } from '../lib/supabaseClient.js'
 
 /* ── Action status ─────────────────────────────────────────── */
 export const STATUS = {
@@ -66,12 +67,15 @@ export const outboxManager = {
    * @returns {Promise<Object>} - Action iliyohifadhiwa
    */
   async enqueue(action) {
+    const ownerId = action.ownerId ?? (isSupabaseLive ? (await getCurrentSession())?.user?.id : null)
+    if (isSupabaseLive && !ownerId) throw new Error('Ingia ili kuhifadhi kitendo kwenye foleni.')
     const now = new Date().toISOString()
     const idempotencyKey = action.idempotencyKey || generateId()
     
     // Angalia kama kuna duplicate action inayosubiri
     const existingAction = await outbox.get(idempotencyKey)
-    if (existingAction && (existingAction.status === STATUS.PENDING || existingAction.status === STATUS.SENDING)) {
+    if (existingAction) {
+      if ((existingAction.ownerId ?? null) !== (ownerId ?? null)) throw new Error('Kitendo hiki ni cha akaunti nyingine.')
       console.warn(`[Outbox] Duplicate action ${idempotencyKey} — kurudisha iliyopo`)
       return existingAction
     }
@@ -79,6 +83,7 @@ export const outboxManager = {
     const queuedAction = {
       id: idempotencyKey, // ID na idempotencyKey lazima ziwe sawa
       type: action.type,
+      ownerId,
       payload: action.payload,
       idempotencyKey: idempotencyKey,
       priority: action.priority || 0,
@@ -104,6 +109,10 @@ export const outboxManager = {
   async getQueue(options = {}) {
     let actions = await outbox.getAll()
     
+    if (options.ownerId !== undefined) {
+      actions = actions.filter(a => a.ownerId === options.ownerId)
+    }
+
     if (options.status) {
       actions = actions.filter(a => a.status === options.status)
     }
@@ -139,7 +148,7 @@ export const outboxManager = {
    * @param {string} [error] - Error message (kwa failed status)
    * @returns {Promise<Object>}
    */
-  async updateStatus(id, status, error = null) {
+  async updateStatus(id, status, error = null, { retryable, resetRetries = false } = {}) {
     const action = await outbox.get(id)
     if (!action) {
       throw new Error(`[Outbox] Action ${id} haipatikani`)
@@ -148,9 +157,13 @@ export const outboxManager = {
     action.status = status
     action.updatedAt = new Date().toISOString()
     
-    if (error) {
-      action.lastError = error
+    action.lastError = error
+    if (retryable !== undefined) action.retryable = retryable
+    if (resetRetries) {
+      action.retries = 0
+      action.retryable = undefined
     }
+    if (status === STATUS.SENT_TO_SERVER) action.serverAcknowledged = true
     
     if (status === STATUS.FAILED) {
       action.retries += 1
@@ -231,14 +244,17 @@ export const outboxManager = {
    * @param {Object} action - Action kuangalia
    * @returns {boolean}
    */
+  hasRetriesRemaining(action) {
+    return action.status === STATUS.FAILED && action.retryable !== false && action.retries <= MAX_RETRIES
+  },
+
   shouldRetry(action) {
-    if (action.status !== STATUS.FAILED) return false
-    if (action.retries >= MAX_RETRIES) return false
+    if (!this.hasRetriesRemaining(action)) return false
     
     // Angalia kama muda wa kutosha umepita (na jitter)
     const lastUpdate = new Date(action.updatedAt).getTime()
     const now = Date.now()
-    const baseDelay = RETRY_DELAYS[action.retries] || RETRY_DELAYS[RETRY_DELAYS.length - 1]
+    const baseDelay = RETRY_DELAYS[Math.max(0, action.retries - 1)] || RETRY_DELAYS[RETRY_DELAYS.length - 1]
     
     // Ongeza jitter (±30%) kuzuia thundering herd
     const jitter = baseDelay * 0.3 * (Math.random() * 2 - 1) // -30% hadi +30%
@@ -251,8 +267,8 @@ export const outboxManager = {
    * Pata actions zinazoweza kujaribu tena.
    * @returns {Promise<Object[]>}
    */
-  async getRetryableActions() {
-    const failed = await this.getQueue({ status: STATUS.FAILED })
+  async getRetryableActions(ownerId) {
+    const failed = await this.getQueue({ status: STATUS.FAILED, ownerId })
     return failed.filter(action => this.shouldRetry(action))
   },
   
@@ -285,8 +301,8 @@ export const outboxManager = {
    * @param {number} [timeoutMs=60000] - Muda wa kutosha kwa action kuwa 'sending' (default: 60s)
    * @returns {Promise<Object>} - { recovered, failed }
    */
-  async recoverStuckActions(timeoutMs = 60000) {
-    const sending = await this.getQueue({ status: STATUS.SENDING })
+  async recoverStuckActions(timeoutMs = 60000, ownerId) {
+    const sending = await this.getQueue({ status: STATUS.SENDING, ownerId })
     const now = Date.now()
     const stats = { recovered: 0, failed: 0 }
     

@@ -36,6 +36,7 @@ import { initMemberNotifPrefs, readMemberNotifPrefs, writeMemberNotifPrefs } fro
 import { GROUP_GRANTABLE_ACTIONS, groupRoleMax } from '../config/groupPermissions.js'
 import { evaluateContentPost, evaluateGroupPermission, evaluateSensitiveContent, normalizeGovernance } from '../config/groupGovernance.js'
 import { groupGovernanceService } from './groupGovernanceService.js'
+import { getCurrentSession } from '../lib/supabaseClient.js'
 
 /* ── Ufafanuzi wa hali za ujumbe (state vocabulary) ───────── */
 
@@ -75,8 +76,9 @@ const DEMO_MEMBERS = [
 
 async function withMembers(item) {
   if (item.type !== 'group') {
-    // Direct conversation: load the other user's profile
-    const account = item.accountId ? await identityRepository.getUser(item.accountId).catch(() => null) : null
+    const account = REPOSITORY_MODE === 'supabase'
+      ? item.participants?.find((participant) => participant.id === item.accountId) || null
+      : item.accountId ? await identityRepository.getUser(item.accountId).catch(() => null) : null
     return {
       ...item,
       account,
@@ -96,7 +98,65 @@ async function withMembers(item) {
     }))
     return { ...item, memberPreview }
   }
-  return { ...item, memberPreview: DEMO_MEMBERS.slice(0, count) }
+  return { ...item, memberPreview: REPOSITORY_MODE === 'supabase' ? [] : DEMO_MEMBERS.slice(0, count) }
+}
+
+async function requireChatOwner() {
+  const ownerId = (await getCurrentSession())?.user?.id
+  if (!ownerId) throw new Error('Ingia tena ili kutumia Chat.')
+  return ownerId
+}
+
+function pendingMessage(row) {
+  const state = row.status === 'failed' ? 'failed' : row.status === 'sending' ? 'sending' : 'waiting'
+  return {
+    id: `pending-${row.idempotencyKey}`,
+    clientId: row.idempotencyKey,
+    from: 'me',
+    kind: 'text',
+    text: row.payload.text,
+    replyToId: row.payload.replyToId || null,
+    createdAt: row.createdAt,
+    state,
+    route: 'local',
+    stateInfo: MESSAGE_STATES[state],
+    queued: true,
+    lastError: row.lastError || null,
+  }
+}
+
+async function mergePendingMessages(messages, ownerId, convId) {
+  if (!ownerId) return messages
+  const { outboxManager, STATUS } = await import('../utils/outboxManager.js')
+  const confirmed = new Set(messages.filter((m) => m.from === 'me' && m.clientId).map((m) => m.clientId))
+  const rows = await outboxManager.getQueue({ type: 'sendChatMessage', ownerId }).catch(() => [])
+  const pending = rows.filter((row) => row.ownerId === ownerId && row.payload?.convId === convId &&
+    row.idempotencyKey && !confirmed.has(row.idempotencyKey) &&
+    [STATUS.PENDING, STATUS.SENDING, STATUS.FAILED].includes(row.status))
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+    .map(pendingMessage)
+  return [...messages, ...pending]
+}
+
+async function readLiveChat(ownerId, scope, load) {
+  const key = `chat:${ownerId}:${scope}`
+  const { metadata } = await import('../utils/localDatabase.js')
+  let value
+  try {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw Object.assign(new Error('Hakuna mtandao.'), { code: 'NETWORK' })
+    }
+    value = await load()
+  } catch (err) {
+    if (err?.code !== 'NETWORK') throw err
+    const cached = await metadata.get(key).catch(() => null)
+    if (!cached) throw err
+    return cached.value
+  }
+  if (await requireChatOwner() !== ownerId) throw new Error('Akaunti imebadilika. Fungua Chat tena.')
+  if (value == null) await metadata.delete(key).catch(() => {})
+  else await metadata.put({ key, value }).catch(() => {})
+  return value
 }
 
 /* ── Service ────────────────────────────────────────────────── */
@@ -227,18 +287,21 @@ async function assertParentCommunity(spaceId) {
 export const chatService = {
   /* ── Inbox: orodha + hali ya mfumo ───────────────────────── */
   async getInbox(filter = 'zote') {
-    const [conversations, filters, connection, brief, archived] = await Promise.all([
-      chatRepository.listConversations(),
+    const live = REPOSITORY_MODE === 'supabase'
+    const ownerId = live ? await requireChatOwner() : null
+    const loadConversations = () => Promise.all([chatRepository.listConversations(), chatRepository.listArchived()])
+    const [[conversations, archived], filters, connection, brief] = await Promise.all([
+      live ? readLiveChat(ownerId, 'inbox', loadConversations) : loadConversations(),
       chatRepository.getFilters(),
       systemRepository.getConnection(),
       systemService.getDataSavedBrief(),
-      chatRepository.listArchived(),
     ])
 
     /* Archived: haziondoki kwenye orodha kuu (zinapatikana kupitia panel ya Archived).
        Hazifutwi, na kuziweka archived hakutoki kwenye kikundi. */
     const archivedIds = new Set(archived.map((c) => c.id))
     const list = await Promise.all(conversations.filter((c) => !archivedIds.has(c.id)).map(withMembers))
+    if (live && await requireChatOwner() !== ownerId) throw new Error('Akaunti imebadilika. Fungua Chat tena.')
     const filtered =
       filter === 'direct'
         ? list.filter((c) => c.type === 'direct')
@@ -271,19 +334,26 @@ export const chatService = {
 
   /* ── Thread: conversation + messages + hali ─────────────── */
   async getThread(convId) {
-    const [conversation, messages, connection, relay, transports] = await Promise.all([
-      chatRepository.getConversation(convId),
-      chatRepository.listMessages(convId),
+    const live = REPOSITORY_MODE === 'supabase'
+    const ownerId = live ? await requireChatOwner() : null
+    const [conversation, mockMessages, connection, relay, transports] = await Promise.all([
+      live
+        ? readLiveChat(ownerId, `thread:${convId}`, () => chatRepository.getConversation(convId))
+        : chatRepository.getConversation(convId),
+      live ? undefined : chatRepository.listMessages(convId),
       systemRepository.getConnection(),
       systemRepository.getInternetRelay(),
       systemRepository.getTransports(),
     ])
     if (!conversation) return null
 
+    const messages = await mergePendingMessages(live ? conversation.messages || [] : mockMessages, ownerId, convId)
+    const decoratedConversation = await withMembers(live ? { ...conversation, messages } : conversation)
+    if (live && await requireChatOwner() !== ownerId) throw new Error('Akaunti imebadilika. Fungua mazungumzo tena.')
     const localMeshUp = transports.some((t) => t.scope === 'local' && t.available)
 
     return {
-      conversation: await withMembers(conversation),
+      conversation: decoratedConversation,
       messages: messages.map((m) => {
         const info = MESSAGE_STATES[m.state] || MESSAGE_STATES.sent
         /* Risiti (kama ipo): inaonyesha kile kinachojulikana kwa hakika.
@@ -312,7 +382,9 @@ export const chatService = {
 
   /* ── Tuma ujumbe: hali inatoka kwa safu ya mfumo ────────── */
   async sendMessage(convId, payload = {}) {
-    const text = payload.text || ''
+    const live = REPOSITORY_MODE === 'supabase'
+    const ownerId = live ? await requireChatOwner() : null
+    const text = String(payload.text ?? '').trim()
     const kind = payload.kind || 'text'
     let settings = null
     try { settings = await chatRepository.getGroupSettings?.(convId) } catch { settings = null }
@@ -346,76 +418,34 @@ export const chatService = {
       e.safety = { decision: safety.decision, category: safety.category }
       throw e
     }
-    // 071: key moja kwa ujumbe huu — kutuma tena (au outbox) hakutaunda nakala.
-    const clientId = payload.clientId || globalThis.crypto.randomUUID()
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-    const textOnly = !payload.mediaUrl && !payload.file && (payload.kind || 'text') === 'text'
+    if (live) {
+      if (!convId) throw new Error('Mazungumzo hayajachaguliwa.')
+      if (kind === 'text' && !text) throw new Error('Ujumbe ni tupu.')
+      const clientId = payload.clientId || globalThis.crypto.randomUUID()
+      const replyId = payload.replyToId || payload.replyTo?.id
+      const replyToId = replyId && !String(replyId).startsWith('pending-') ? replyId : null
+      const textOnly = !payload.mediaUrl && !payload.file && kind === 'text'
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+      const queuedPayload = { convId, text, replyToId }
 
-    try {
-      if (offline && textOnly) { const e = new Error('offline'); e.code = 'NETWORK'; throw e }
-      const message = await chatRepository.sendMessage(convId, { ...payload, clientId })
-
-      // Determine route/state based on actual connection state
-      const connection = await systemRepository.getConnection()
-      const { message: sentMessage, conversation } = await chatRepository.sendMessage(convId, { ...payload, clientId })
-
-      // Text ndogo pekee inaweza kupita Internet Relay; media haipiti kabisa.
-      const eligible = (sentMessage.text || '').length <= 480 && (payload.kind || 'text') === 'text'
-      const NOTES = {
-        vault: 'Imehifadhiwa (Offline Vault) · itasafiri mtandao ukirudi',
-        local: 'Local Mesh · kupitia ukaribu (bila data)',
-        relayed: 'Imepitishwa kwa Internet Relay (ujumbe mfupi pekee)',
-        waiting: 'Kwenye foleni · itasafiri mtandao ukirudi',
-        synced: '',
-      }
-      let state = 'sent'
-      let route = 'internet'
-
-      if (connection.state === 'OFFLINE') {
-        state = 'vault'
-        route = 'local'
-        // Ujumbe uningia kwenye foleni ILEILE ya mfumo (System → Sync)
-        await systemRepository.enqueue({
-          kind: 'message',
-          label: `Ujumbe kwa ${conversation?.title || 'mazungumzo'}`,
-          detail: 'Chat · maandishi',
-        })
-      } else if (connection.state === 'LOCAL') {
-        state = 'local'
-        route = 'mesh'
-      } else if (connection.state === 'LIMITED' || connection.state === 'WAITING_SYNC') {
-        state = eligible ? 'relayed' : 'waiting'
-        route = eligible ? 'relay' : 'local'
-      } else {
-        state = 'synced'
-      }
-
-      const updated = await chatRepository.setMessageState(convId, sentMessage.id, {
-        state,
-        route,
-        note: NOTES[state] || '',
-      })
-
-      // The proxy handles offline/enqueue logic - don't duplicate here
-      const fresh = Array.isArray(updated)
-        ? updated.find((m) => m.id === sentMessage.id) || sentMessage
-        : { ...sentMessage, ...(updated || {}) }
-      return {
-        message: { ...fresh, route, stateInfo: MESSAGE_STATES[fresh.state] || MESSAGE_STATES.sent },
-        conversation,
-      }
-    } catch (err) {
-      if (err?.code !== 'NETWORK' || !textOnly) throw err
-      // Mtandao umeshindwa: ujumbe unaingia kwenye outbox ILEILE (syncEngine) na
-      // unaonyeshwa "kwenye foleni" — si "umetumwa". Utatumwa mtandao ukirudi.
-      const { outboxManager } = await import('../utils/outboxManager.js')
-      await outboxManager.enqueue({ type: 'sendChatMessage', payload: { convId, text: payload.text || '' }, idempotencyKey: clientId, priority: 1 })
-      return {
-        message: { id: `pending-${clientId}`, clientId, from: 'me', kind: 'text', text: payload.text || '', state: 'waiting', route: 'local', stateInfo: MESSAGE_STATES.waiting, queued: true },
-        conversation: null,
+      try {
+        if (offline && textOnly) throw Object.assign(new Error('Hakuna mtandao.'), { code: 'NETWORK' })
+        const message = await chatRepository.sendMessage(convId, { ...payload, text, clientId, replyTo: undefined, replyToId, expectedUserId: ownerId })
+        if (!message) throw new Error('Ujumbe haujathibitishwa na seva.')
+        return { message: { ...message, stateInfo: MESSAGE_STATES[message.state] || MESSAGE_STATES.sent }, conversation: null }
+      } catch (err) {
+        if (!['NETWORK', 'NETWORK_ERROR', 'TIMEOUT_ERROR'].includes(err?.code) || !textOnly) throw err
+        const { outboxManager } = await import('../utils/outboxManager.js')
+        if (await requireChatOwner() !== ownerId) throw new Error('Akaunti imebadilika. Tuma ujumbe tena.')
+        const action = await outboxManager.enqueue({ type: 'sendChatMessage', ownerId, payload: queuedPayload, idempotencyKey: clientId, priority: 1 })
+        return { message: pendingMessage(action), conversation: null }
       }
     }
 
+    // Mock: the selected scenario drives the demo, not the device's real network.
+    const connection = await systemRepository.getConnection()
+    const { message, conversation } = await chatRepository.sendMessage(convId, payload)
+    if (!message) throw new Error('Ujumbe haujahifadhiwa.')
     // Text ndogo pekee inaweza kupita Internet Relay; media haipiti kabisa.
     const eligible = (message.text || '').length <= 480 && (payload.kind || 'text') === 'text'
     const NOTES = {
@@ -472,12 +502,7 @@ export const chatService = {
           : []
     chatRepository.demoDelivery?.(convId, message.id, demoSteps)
 
-    // Mock inarudisha orodha ya ujumbe; live inarudisha patch ya hali (si array).
-    // Bila ukaguzi huu, kutuma ujumbe kwenye live kulirusha TypeError BAADA ya
-    // ujumbe kuhifadhiwa — UI ingeonyesha kushindwa kwa ujumbe uliofika.
-    const fresh = Array.isArray(updated)
-      ? updated.find((m) => m.id === message.id) || message
-      : { ...message, ...(updated || {}) }
+    const fresh = updated.find((m) => m.id === message.id) || message
     return {
       message: { ...fresh, route, stateInfo: MESSAGE_STATES[fresh.state] || MESSAGE_STATES.sent },
       conversation,
@@ -492,7 +517,15 @@ export const chatService = {
     const off = chatRepository.subscribe((changedConvId) => {
       if (!changedConvId || changedConvId === convId) onUpdate?.()
     })
-    return typeof off === 'function' ? off : () => {}
+    const browser = REPOSITORY_MODE === 'supabase' && typeof window !== 'undefined' ? window : null
+    const refresh = () => onUpdate?.()
+    browser?.addEventListener('pasihai-outbox-updated', refresh)
+    browser?.addEventListener('online', refresh)
+    return () => {
+      if (typeof off === 'function') off()
+      browser?.removeEventListener('pasihai-outbox-updated', refresh)
+      browser?.removeEventListener('online', refresh)
+    }
   },
 
   /** Mabadiliko yoyote ya mazungumzo yangu (orodha + thread). */

@@ -118,11 +118,26 @@ export default function Chat({ onToast, onOpenContacts }) {
     setGuard(null)
   }
 
-  const inbox = useAsyncData(() => chatService.getInbox(filter), [filter, key])
-  const thread = useAsyncData(
-    () => (activeId ? chatService.getThread(activeId) : Promise.resolve(null)),
-    [activeId, key],
-  )
+  const inboxResult = useAsyncData(async () => {
+    try {
+      return { filter, view: await chatService.getInbox(filter) }
+    } catch (error) {
+      return { filter, error: error?.message || 'Orodha ya mazungumzo haikupakiwa.' }
+    }
+  }, [filter, key])
+  const threadResult = useAsyncData(async () => {
+    if (!activeId) return null
+    try {
+      const view = await chatService.getThread(activeId)
+      return view ? { id: activeId, view } : { id: activeId, error: 'Mazungumzo hayapatikani.' }
+    } catch (error) {
+      return { id: activeId, error: error?.message || 'Mazungumzo hayakupakiwa.' }
+    }
+  }, [activeId, key])
+  const matchingInbox = inboxResult?.filter === filter ? inboxResult : null
+  const matchingThread = threadResult?.id === activeId ? threadResult : null
+  const inbox = matchingInbox?.view
+  const thread = matchingThread?.view
   const settings = useAsyncData(() => (panel === 'settings' || panel === 'privacy' || panel === 'notifications' ? chatService.getMore() : Promise.resolve(null)), [panel])
   /* Mapendeleo ya mwonekano: default kutoka chatSettings, override ya mtumiaji ikishinda */
   const chatPrefs = useAsyncData(() => chatService.getMore(), [panel])
@@ -144,7 +159,7 @@ export default function Chat({ onToast, onOpenContacts }) {
 
   /* ── Vitendo vinavyobadilisha data ───────────────────────── */
   const send = async (payload) => {
-    if (!activeId) return
+    if (!activeId || activeConv?.id !== activeId) return
     setBusy(true)
     try {
       const res = await chatService.sendMessage(activeId, payload)
@@ -559,8 +574,14 @@ export default function Chat({ onToast, onOpenContacts }) {
 
           {inbox ? (
             <div className="psh-chat__sysline" aria-label="Hali ya mfumo">
+              {/* BUG FIX: this chip rendered the radar icon and NOTHING else, so
+                  it showed as a lone 34x22 pill with no meaning ("(())" floating
+                  under the header). A status chip must state the status; the
+                  state string comes from the existing inbox data, so no
+                  functionality is added or replaced. */}
               <span className={`psh-chat__syschip ${inbox.system.state === 'LOCAL' || inbox.system.state === 'ONLINE' ? 'psh-chat__syschip--ok' : ''}`}>
                 <IconRadar size={12} />
+                <span>{inbox.system.label}</span>
               </span>
             </div>
           ) : null}
@@ -615,6 +636,12 @@ export default function Chat({ onToast, onOpenContacts }) {
           ) : null}
 
           <div className="psh-chat__list">
+            {!inbox && (matchingInbox?.error ? (
+              <div className="psh-empty">
+                <p role="alert">{matchingInbox.error}</p>
+                <button type="button" className="psh-btn psh-btn--sm" onClick={refresh}>Jaribu tena</button>
+              </div>
+            ) : <p role="status">Inapakia mazungumzo…</p>)}
             {shown.map((c) => (
               <div key={c.id} className="psh-chat__rowwrap">
                 <button
@@ -670,7 +697,7 @@ export default function Chat({ onToast, onOpenContacts }) {
               </div>
             ))}
 
-            {shown.length === 0 && filter === 'vikundi' && !groupQ ? (
+            {inbox && shown.length === 0 && filter === 'vikundi' && !groupQ ? (
               <div className="psh-empty">
                 <IconHub size={26} />
                 <p>Hakuna vikundi bado.</p>
@@ -679,13 +706,13 @@ export default function Chat({ onToast, onOpenContacts }) {
                 </button>
               </div>
             ) : null}
-            {shown.length === 0 && filter === 'vikundi' && groupQ ? (
+            {inbox && shown.length === 0 && filter === 'vikundi' && groupQ ? (
               <div className="psh-empty">
                 <IconSearchSmall size={24} />
                 <p>Hakuna kikundi kinacholingana na “{groupQ}”.</p>
               </div>
             ) : null}
-            {conversations.length === 0 && filter !== 'vikundi' ? (
+            {inbox && conversations.length === 0 && filter !== 'vikundi' ? (
               <div className="psh-empty">
                 <IconSearchSmall size={24} />
                 <p>Hakuna mazungumzo kwenye kichujio hiki.</p>
@@ -707,7 +734,18 @@ export default function Chat({ onToast, onOpenContacts }) {
 
         {/* ══ PANE 2: Thread ══════════════════════════════════ */}
         <section className="psh-chat__pane psh-chat__pane--thread" aria-label="Mazungumzo">
-          <Thread
+          {activeId && !thread ? (
+            <div className="psh-empty">
+              {matchingThread?.error ? (
+                <>
+                  <p role="alert">{matchingThread.error}</p>
+                  <button type="button" className="psh-btn psh-btn--sm" onClick={refresh}>Jaribu tena</button>
+                </>
+              ) : <p role="status">Inapakia ujumbe…</p>}
+              <button type="button" className="psh-btn psh-btn--sm" onClick={() => setActiveId(null)}>Rudi</button>
+            </div>
+          ) : <Thread
+            key={activeId ?? 'empty'}
             view={thread}
             busy={busy}
             onBack={() => setActiveId(null)}
@@ -718,7 +756,7 @@ export default function Chat({ onToast, onOpenContacts }) {
             onMore={() => go('more')}
             onOpenGroupInfo={() => go('groupinfo')}
             onToast={onToast}
-          />
+          />}
         </section>
       </div>
 

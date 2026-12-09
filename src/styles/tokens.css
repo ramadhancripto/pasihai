@@ -19,7 +19,18 @@
      Light: #0f7a61 + #fff = 5.6:1 ✓   Dark: #27e199 + #06231a = 9.4:1 ✓
      --c-green-solid ni background ya chip; --on-green ni maudhui yake. */
   --c-green-solid: #0f7a61;
+  /* --on-green = ink ON --c-green-solid (dark green fill). White = 5.28:1 */
   --on-green: #ffffff;
+  /* --on-green-mid = ink ON --c-green (mid #18a982 fill). White only reached
+     2.98:1 there, so mid green takes a near-black ink instead. 5.57:1 */
+  --on-green-mid: #06231a;
+
+  /* Rangi ya KIJANI kama MAANDISHI (si background).
+     --c-green (#18a982) ni rangi ya kujaza: kama maandishi juu ya
+     --c-green-soft-2 inatoa 2.53:1 tu. Ink hii inatoa >=5.18:1 juu ya
+     soft, soft-2, bg-subtle na nyeupe. Tumia --c-green-ink kwa TEXT pekee;
+     tumia --c-green kwa mabakuli/accents. */
+  --c-green-ink: #0d6f58;
 
   --c-blue: #3b82f6;
   --c-blue-600: #2f6fe0;
@@ -28,15 +39,42 @@
 
   --c-gold: #d4a72c;
   --c-gold-soft: #fbf3e0;
+  /* Ink ya dhahabu kwa TEXT (--c-gold ni rangi ya KUJAZA: 2.03:1 kama text).
+     #7e5d0e inatoa ~5.6:1 juu ya --c-gold-soft. */
+  --c-gold-ink: #7e5d0e;
+  /* Ink ya dhahabu iliyokolea zaidi (chips/buttons za "Jiunge"). */
+  --c-gold-700: #92400e;
+  /* Ink JUU YA gold FILL (#d4a72c). Gold ni angavu katika theme zote mbili,
+     kwa hivyo ink ni nyeusi-dhahabu KILA MAHALI: #3d2c05 = 6.00:1. */
+  --on-gold: #3d2c05;
 
-  --c-error: #dc2626;
+  /* ── M3 Primary system ──────────────────────────────────────
+     MISSING TOKEN FIX: --c-primary-container existed ONLY in the dark
+     blocks (as #00a3ff, a bright blue). home.css:425 and shell.css:163 use
+     it as a fill (active tab underline, nav indicator), so in light mode the
+     declaration was invalid and fell back to transparent/black. Defined here
+     as the brand green so both themes share one primary colour. */
+  --c-primary-container: var(--c-green);
+  --c-on-primary: var(--on-green-mid);
+  --c-on-primary-container: var(--on-green);
+  --c-on-secondary: var(--on-green);
+  /* soft green glow under the active nav indicator (was dark-only). */
+  --sh-glow-primary: 0 0 12px rgba(24, 169, 130, 0.3);
+
+  /* --c-error doubles as a FILL and as TEXT on --c-error-soft. #dc2626 only
+     reached 4.23:1 as text; #b91c1c keeps the fill vivid enough and clears AA. */
+  --c-error: #b91c1c;
   --c-error-600: #b91c1c;
   --c-error-soft: #fdecec;
 
   /* ── Maandishi na mandhari ──────────────────────────────── */
   --t-1: #17201d;
-  --t-2: #66736e;
-  --t-3: #8b9793;
+  /* 3-tier text scale. Every tier must clear 4.5:1 on --bg, --bg-subtle,
+     --bg-sunken and --c-green-soft, because small secondary labels sit on all
+     four. Was #66736e (4.41 on sunken = FAIL) -> #4d5a55 (min 6.44). */
+  --t-2: #4d5a55;
+  /* Was #8b9793 = 3.02:1 (failed AA badly for 11px labels). */
+  --t-3: #5f6c67;
   --t-inverse: #ffffff;
 
   --bg: #ffffff;
@@ -132,7 +170,8 @@
   --av-blue-bg: #edf4fe;
   --av-blue-fg: #1d4ed8;
   --av-gold-bg: #fbf3e0;
-  --av-gold-fg: #8a6d18;
+  /* was #8a6d18 = 4.44:1 on --c-gold-soft (just under AA). */
+  --av-gold-fg: #7e5d0e;
   --av-teal-bg: #e6f5f7;
   --av-teal-fg: #0d6a76;
   --av-plum-bg: #f3eefb;
@@ -161,6 +200,12 @@
     --c-green-soft-2: rgba(68, 243, 169, 0.08);
     --c-green-solid: #27e199;
     --on-green: #06231a;
+    /* Dark --c-green is #44f3a9 (light), so mid-fill ink is the same dark ink. */
+    --on-green-mid: #06231a;
+    /* Ink ya kijani kwa TEXT ndani ya dark mode. Dark --c-green ni #44f3a9
+       (nyepesi), kwa hivyo ink ni ile ile — 9.92:1 juu ya tint za kijani
+       zilizoiva giza. Light ink (#0d6f58) haifai hapa: 2.33:1. */
+    --c-green-ink: #44f3a9;
 
     --c-blue: #98cbff;
     --c-blue-600: #689bff;
@@ -169,6 +214,9 @@
 
     --c-gold: #d4a72c;
     --c-gold-soft: rgba(212, 167, 44, 0.12);
+    /* Ink ya dhahabu kwa TEXT ndani ya dark mode (dhahabu iliyo angavu). */
+    --c-gold-ink: #f0c453;
+    --c-gold-700: #f0c453;
 
     --c-error: #ffb4ab;
     --c-error-600: #ff5252;
@@ -176,7 +224,10 @@
     --c-error-soft: rgba(255, 180, 171, 0.12);
 
     /* ── M3 Primary system (from design) ───────────────────── */
-    --c-primary-container: #00a3ff;
+      /* BUG FIX: was #00a3ff (bright BLUE). PasiHai's primary is GREEN; a blue
+       fill appeared as a stray block on the active Home tab and the nav
+       indicator in dark mode. Now the brand green. */
+    --c-primary-container: var(--c-green);
     --c-on-primary: #003354;
     --c-on-primary-container: #00375a;
     --c-on-secondary: #003822;
@@ -205,7 +256,8 @@
     --sh-1: 0 1px 2px rgba(0, 0, 0, 0.2);
     --sh-2: 0 2px 8px rgba(0, 0, 0, 0.3);
     --sh-3: 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.2);
-    --sh-glow-primary: 0 0 12px rgba(0, 163, 255, 0.25);
+    /* BUG FIX: was a BLUE glow rgba(0,163,255,.25) under a green indicator. */
+    --sh-glow-primary: 0 0 12px rgba(68, 243, 169, 0.28);
     --sh-glow-secondary: 0 0 12px rgba(68, 243, 169, 0.3);
 
     /* ── Avatar tones ───────────────────────────────────────── */
@@ -237,6 +289,10 @@
   --c-green-soft-2: rgba(68, 243, 169, 0.08);
   --c-green-solid: #27e199;
   --on-green: #06231a;
+  /* Dark --c-green is #44f3a9 (light), so mid-fill ink is the same dark ink. */
+  --on-green-mid: #06231a;
+  /* Ink ya kijani kwa TEXT ndani ya dark mode (dark --c-green = #44f3a9). */
+  --c-green-ink: #44f3a9;
 
   --c-blue: #98cbff;
   --c-blue-600: #689bff;
@@ -245,17 +301,24 @@
 
   --c-gold: #d4a72c;
   --c-gold-soft: rgba(212, 167, 44, 0.12);
+  /* Ink ya dhahabu kwa TEXT ndani ya dark mode (dhahabu iliyo angavu). */
+  --c-gold-ink: #f0c453;
+  --c-gold-700: #f0c453;
 
   --c-error: #ffb4ab;
   --c-error-600: #ff5252;
   --c-error-container: #93000a;
   --c-error-soft: rgba(255, 180, 171, 0.12);
 
-  /* ── M3 Primary system (from design) ───────────────────── */
-  --c-primary-container: #00a3ff;
-  --c-on-primary: #003354;
-  --c-on-primary-container: #00375a;
-  --c-on-secondary: #003822;
+  /* ── M3 Primary system ──────────────────────────────────────
+     BUG FIX: this block carried a BLUE palette (#00a3ff fill with #003354
+     ink). PasiHai's primary is green, and a blue fill was visible as a stray
+     block on the active Home tab and the nav indicator in dark mode.
+     Re-pointed at the green system so there is ONE primary colour. */
+  --c-primary-container: var(--c-green);
+  --c-on-primary: var(--on-green-mid);
+  --c-on-primary-container: var(--on-green);
+  --c-on-secondary: var(--on-green);
 
   /* ── Surface hierarchy (M3 surface-dim → surface-bright) ── */
   --bg: #10141a;
@@ -281,7 +344,7 @@
   --sh-1: 0 1px 2px rgba(0, 0, 0, 0.2);
   --sh-2: 0 2px 8px rgba(0, 0, 0, 0.3);
   --sh-3: 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.2);
-  --sh-glow-primary: 0 0 12px rgba(0, 163, 255, 0.25);
+  --sh-glow-primary: 0 0 12px rgba(68, 243, 169, 0.28);
   --sh-glow-secondary: 0 0 12px rgba(68, 243, 169, 0.3);
 
   /* ── Avatar tones ───────────────────────────────────────── */

@@ -1,0 +1,27 @@
+== 1. static scan (supabase/verify/HOSTED_READONLY_SCHEMA_COMPARE.sql, sha256 6d6678bee0402947)
+top-level statements:
+  - BEGIN TRANSACTION READ
+  - SELECT JSONB_BUILD_OBJECT( 'GENERATED_AT',
+  - ROLLBACK  
+no write/DDL/privilege/side-effect keyword outside the privilege-CHECK expressions listed below:
+  (read-only check) line 100:has_table_privilege('authenticated', c.oid, 'UPDATE')
+  (read-only check) line 101:has_table_privilege('authenticated', c.oid, 'DELETE')
+  (read-only check) line 78:has_function_privilege('anon', p.oid, 'EXECUTE')
+  (read-only check) line 79:has_function_privilege('authenticated', p.oid, 'EXECUTE')
+  (read-only check) line 82:privilege_type = 'EXECUTE'
+  (read-only check) line 93:has_table_privilege('anon', c.oid, 'SELECT')
+  (read-only check) line 94:has_table_privilege('anon', c.oid, 'INSERT')
+  (read-only check) line 95:has_table_privilege('anon', c.oid, 'UPDATE')
+  (read-only check) line 96:has_table_privilege('anon', c.oid, 'DELETE')
+  (read-only check) line 98:has_table_privilege('authenticated', c.oid, 'SELECT')
+  (read-only check) line 99:has_table_privilege('authenticated', c.oid, 'INSERT')
+== 2. runtime on local pasihai_verify
+script exit code: 0; output: BEGIN
+{"tables": {"posts": {"rls": true, "columns": [{"name": "id", "type": "uuid", "not_null": true, "has_default": tru…
+transaction id assigned inside the script's transaction: none   (none = no write was ever attempted)
+schema fingerprint before: 0eeb15c8deaaafcc5e4101dbf872b81b
+schema fingerprint after:  0eeb15c8deaaafcc5e4101dbf872b81b   IDENTICAL
+WAL insert position before: 0/4C2A3C38  after: 0/4C2A3C38   (WAL is cluster-wide: only meaningful when nothing else runs)
+== 3. the read-only transaction refuses writes (demonstration on local)
+cannot execute CREATE TABLE in a read-only transaction
+cannot execute UPDATE in a read-only transaction

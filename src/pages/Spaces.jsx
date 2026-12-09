@@ -461,7 +461,7 @@ export default function Spaces({
                   aria-label={`Fungua ${c.title}`}
                 >
                   <span className="psh-spaces__catImg" data-tone={c.tone} aria-hidden="true">
-                    {c.img ? <img className="psh-spaces__catPhoto" src={c.img} alt="" /> : null}
+                    {c.img ? <img className="psh-spaces__catPhoto" src={c.img} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} /> : null}
                     <CatIcon size={34} />
                   </span>
                   <span className="psh-spaces__catName">{c.title}</span>

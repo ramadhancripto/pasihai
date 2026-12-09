@@ -12,20 +12,18 @@ import { activityRepository, identityRepository } from '../data/repositories/ind
 
 export const notificationService = {
   async list({ scope = 'zote' } = {}) {
-    const items = await activityRepository.listNotifications()
-    const filtered = scope === 'mpya' ? items.filter((n) => n.unread) : items
+    const items = await activityRepository.listNotifications(scope)
 
     return Promise.all(
-      filtered.map(async (n) => ({
+      items.map(async (n) => ({
         ...n,
-        user: await identityRepository.getUser(n.userId),
+        user: n.actor !== undefined ? n.actor : n.userId ? await identityRepository.getUser(n.userId) : null,
       })),
     )
   },
 
   async countUnread() {
-    const items = await activityRepository.listNotifications()
-    return items.filter((n) => n.unread).length
+    return activityRepository.countUnread()
   },
   /** cb() inaitwa notification mpya inapoingia (live). Mock: hakuna chanzo → no-op. */
   subscribe(cb) {

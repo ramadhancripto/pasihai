@@ -1,0 +1,46 @@
+Post content — aina na templates
+  ✓ kila aina ina template chaguo-msingi inayoiunga mkono
+  ✓ templates zina id, version na layout
+  ✓ templatesFor(article) ni Makala pekee
+  ✓ template isiyoungwa haibadilishi aina (createContent inaanguka kwa default)
+  ✓ aina isiyojulikana → text
+Post content — sanitize na usalama
+  ✓ HTML inabaki kama maandishi (haitekelezwi)
+  ✓ ukubwa usiopo kwenye allowlist unarudi default
+  ✓ rangi isiyo kwenye palette inarudi default
+  ✓ background isiyo kwenye allowlist → none
+  ✓ control characters zinaondolewa
+  ✓ urefu wa heading unakatwa hadi 120
+  ✓ options hazizidi 4
+Post content — uthibitishaji
+  ✓ article bila heading → si ok
+  ✓ article kamili → ok (conclusion si lazima)
+  ✓ poll yenye chaguo moja → si ok
+  ✓ poll yenye chaguo zinazorudiwa → si ok
+  ✓ poll sahihi → ok
+  ✓ text tupu → si ok
+Post content — uhifadhi (serialize/parse)
+  ✓ text ya kawaida inabaki plain (hakuna envelope)
+  ✓ article inahifadhiwa kama envelope na inasomeka tena
+  ✓ envelope iliyoharibika → null (hakuna crash)
+  ✓ envelope yenye aina isiyojulikana → null
+  ✓ plainText ya envelope inarudisha maandishi yote bila JSON
+  ✓ plainText ya maandishi ya kawaida ni yenyewe
+Post content — kubadilisha aina
+  ✓ kubadilisha Article→Text na content ipo → needsConfirm
+  ✓ kubadilisha na uthibitisho → aina mpya, template default
+  ✓ kubadilisha bila maudhui yanayopotea → hakuna confirm
+Muundo — contrast (WCAG AA ≥ 4.5 kwa maandishi)
+  ✓ kila rangi ya palette (isiyo onDark) inasomeka kwenye nyeupe
+  ✓ kila rangi inayotolewa na picker inasomeka kwenye background yake
+  ✓ picker haitoi nyeupe kwenye background nyepesi, lakini inaitoa bila background
+Rasimu za kifaa (local, revision, owner)
+  ✓ save → list → get → rasimu ipo na revision 1
+  ✓ kuhifadhi tena kwa revision sahihi → revision 2, id ileile
+  ✓ revision isiyolingana → DraftConflictError (hakuna overwrite)
+  ✓ rasimu ya mtumiaji mmoja haionekani kwa mwingine
+  ✓ bila user ID → kosa wazi, si kuhifadhi
+  ✓ removeDraft inafuta rasimu ya mmiliki tu
+  ✓ storage inayoshindwa → kosa linarushwa (si success ya uongo)
+
+Post Studio tests: 37 PASS, 0 FAIL

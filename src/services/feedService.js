@@ -19,7 +19,9 @@ import {
   catalogRepository,
   REPOSITORY_MODE,
 } from '../data/repositories/index.js'
-import { ValidationError } from '../utils/errors.js'
+import { AuthError, NetworkError, ValidationError } from '../utils/errors.js'
+import { requireCurrentSession } from '../lib/supabaseClient.js'
+import { metadata } from '../utils/localDatabase.js'
 import { validatePostMediaFile, PostMediaConfigurationError } from '../utils/postMedia.js'
 import { StatusConfigurationError, validateStatusDraft } from '../utils/statusMedia.js'
 import { evaluateSensitiveContent } from '../config/groupGovernance.js'
@@ -134,15 +136,17 @@ export const feedService = {
   /* ── Hali ya kikao inayohitajika kwa mkondo wowote ─────────
      Chanzo kimoja: likes · saved · votes · hidden · vocabulary ·
      orodha ya entities. getFeed na getSpaceFeed wanashiriki hii. */
-  async loadFeedState() {
+  async loadFeedState(authorIds) {
     const [hidden, likes, saved, votes, currentUser, vocabulary, directory, followedIds] = await Promise.all([
       contentRepository.listHidden(),
       contentRepository.listLikes(),
-      contentRepository.listSaved(),
+      contentRepository.listSaved({ details: false }),
       contentRepository.listVotes(),
       identityRepository.getCurrentUser(),
       catalogRepository.getEntityVocabulary(),
-      identityRepository.listUsers(),
+      REPOSITORY_MODE === 'supabase' && authorIds
+        ? identityRepository.listUsers({ ids: authorIds })
+        : identityRepository.listUsers(),
       identityRepository.listFollowed(),
     ])
     const entities = new Map(directory.map((entity) => [entity.id, entity]))
@@ -154,6 +158,7 @@ export const feedService = {
       votes,
       vocabulary,
       entities,
+      currentUserId: currentUser?.id,
       followed: new Set(followedIds),
     }
   },
@@ -166,6 +171,7 @@ export const feedService = {
       return {
         ...item,
         entity,
+        mine: item.mine ?? Boolean(state.currentUserId && item.userId === state.currentUserId),
         role: entity ? (vocabulary.roles[entity.type] ?? null) : null,
         relationship: entity?.relationship ?? item.relationship ?? null,
         live: item.live
@@ -184,12 +190,13 @@ export const feedService = {
     })
   },
 
-  async getFeed({ tab = 'mchanganyiko', filter = 'all' } = {}) {
-    const [feed, myPosts, state] = await Promise.all([
-      contentRepository.listFeed(),
+  async loadHomeItems() {
+    const [feed, myPosts] = await Promise.all([
+      contentRepository.listFeed({ allowCache: false }),
       contentRepository.listMyPosts().then((rows) => rows.filter((p) => (p.status || 'published') === 'published')),
-      this.loadFeedState(),
     ])
+    // Resolve actual authors on this page, not the first 100 users in the directory.
+    const state = await this.loadFeedState([...myPosts, ...feed].map((post) => post.userId))
     // Posts zangu zinafuata sheria za feed (si pinned).
     // Dedupe kwa id: listFeed() inaweza kujumuisha posts zangu pia (Supabase).
     const seenIds = new Set()
@@ -202,13 +209,33 @@ export const feedService = {
         return true
       })
       .filter((i) => !state.hidden.includes(i.id))
-    const { entities, followed } = state
+    return { joined: this.enrichFeedItems(all, state), followed: state.followed }
+  },
 
-    // 1) unganisha entity kwanza, kisha 2) hesabu uanachama wa tab kwa sheria
-    // ROLE (aina ya entity) na RELATIONSHIP (uhusiano wangu) ni tabaka mbili
-    // tofauti: role inatoka kwa aina ya entity; relationship inatoka kwa entity
-    // yenyewe (mock). Action inahesabiwa na UI kwa vocabulary hii.
-    const joined = this.enrichFeedItems(all, state)
+  async getFeed({ tab = 'mchanganyiko', filter = 'all' } = {}) {
+    let snapshot
+    let offline = false
+    if (REPOSITORY_MODE === 'supabase') {
+      const { user } = await requireCurrentSession('getFeed')
+      const key = `home-feed:${user.id}`
+      try {
+        if (globalThis.navigator?.onLine === false) throw new NetworkError('Mtandao haupatikani.')
+        snapshot = await this.loadHomeItems()
+        const current = await requireCurrentSession('getFeed.confirmAccount')
+        if (current.user.id !== user.id) throw new AuthError('Akaunti imebadilika. Pakia tena mkondo.')
+        await metadata.put({ key, value: snapshot }).catch(() => {})
+      } catch (error) {
+        if (!(error instanceof NetworkError)) throw error
+        snapshot = (await metadata.get(key).catch(() => null))?.value
+        if (!snapshot) throw error
+        const current = await requireCurrentSession('getFeed.cachedAccount')
+        if (current.user.id !== user.id) throw new AuthError('Akaunti imebadilika. Pakia tena mkondo.')
+        offline = true
+      }
+    } else {
+      snapshot = await this.loadHomeItems()
+    }
+    const { joined, followed } = snapshot
     const rule = TAB_RULES[tab] ?? TAB_RULES.mchanganyiko
     const byTab = joined.filter((item) => item.entity && rule(item, { followed }))
     const selected = filter === 'all' ? byTab : byTab.filter((item) => item.filters.includes(filter))
@@ -217,6 +244,7 @@ export const feedService = {
       items: orderFor(tab, selected),
       total: byTab.length,
       shown: selected.length,
+      offline,
       tab,
       filter,
     }
@@ -273,8 +301,8 @@ export const feedService = {
     return { private: true, text: null, granted: false }
   },
 
-  async toggleSaved(item) {
-    return contentRepository.toggleSaved(item)
+  async toggleSaved(item, options) {
+    return contentRepository.toggleSaved(item, options)
   },
 
   /** Machapisho yangu (pamoja na vikao vyangu vya Live) — halisi */

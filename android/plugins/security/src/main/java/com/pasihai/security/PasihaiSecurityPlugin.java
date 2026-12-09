@@ -32,7 +32,6 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.security.Signature;
@@ -43,7 +42,6 @@ import java.security.spec.ECPublicKeySpec;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.KeySpec;
 import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -56,200 +54,25 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import com.getcapacitor.JSObject;
-import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;
-import com.getcapacitor.PluginMethod;
-import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.Key;
-import java.security.KeyFactory;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.SecureRandom;
-import java.security.Signature;
-import java.security.spec.ECGenParameterSpec;
-import java.security.spec.ECParameterSpec;
-import java.security.spec.ECPoint;
-import java.security.spec.ECPublicKeySpec;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.KeySpec;
-import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
 
-import javax.crypto.Cipher;
-import javax.crypto.KeyAgreement;
-import javax.crypto.KeyGenerator;
-import javax.crypto.Mac;
-import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 
-import android.util.Base64;
-import android.util.Log;
 
-import androidx.annotation.NonNull;
-import androidx.security.crypto.EncryptedSharedPreferences;
-import androidx.security.crypto.MasterKey;
 
-import com.getcapacitor.JSObject;
-import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;
-import com.getcapacitor.PluginMethod;
-import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.math.BigInteger;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.Key;
-import java.security.KeyFactory;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.SecureRandom;
-import java.security.Signature;
-import java.security.spec.ECGenParameterSpec;
-import java.security.spec.ECParameterSpec;
-import java.security.spec.ECPoint;
-import java.security.spec.ECPublicKeySpec;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.KeySpec;
-import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
 
-import javax.crypto.Cipher;
-import javax.crypto.KeyAgreement;
-import javax.crypto.KeyGenerator;
-import javax.crypto.Mac;
-import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.Build;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
-import android.util.Log;
 
-import androidx.annotation.NonNull;
-import androidx.security.crypto.EncryptedSharedPreferences;
-import androidx.security.crypto.MasterKey;
 
-import com.getcapacitor.JSObject;
-import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;
-import com.getcapacitor.PluginMethod;
-import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.math.BigInteger;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.security.AlgorithmParameters;
-import java.security.Key;
-import java.security.KeyFactory;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.SecureRandom;
-import java.security.Signature;
-import java.security.spec.ECGenParameterSpec;
-import java.security.spec.ECParameterSpec;
-import java.security.spec.ECPoint;
-import java.security.spec.ECPublicKeySpec;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.KeySpec;
-import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
 
-import javax.crypto.Cipher;
-import javax.crypto.KeyAgreement;
-import javax.crypto.KeyGenerator;
-import javax.crypto.Mac;
-import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.Build;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
-import android.util.Log;
 
-import androidx.annotation.NonNull;
-import androidx.security.crypto.EncryptedSharedPreferences;
-import androidx.security.crypto.MasterKey;
 
-import com.getcapacitor.JSObject;
-import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;
-import com.getcapacitor.PluginMethod;
-import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.math.BigInteger;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.AlgorithmParameters;
-import java.security.Key;
-import java.security.KeyFactory;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.SecureRandom;
-import java.security.Signature;
-import java.security.spec.ECGenParameterSpec;
-import java.security.spec.ECParameterSpec;
-import java.security.spec.ECPoint;
-import java.security.spec.ECPublicKeySpec;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.KeySpec;
-import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
 
-import javax.crypto.Cipher;
-import javax.crypto.KeyAgreement;
-import javax.crypto.KeyGenerator;
-import javax.crypto.Mac;
-import javax.crypto.SecretKey;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 
 @CapacitorPlugin(name = "PasihaiSecurity")
 public class PasihaiSecurityPlugin extends Plugin {
@@ -275,10 +98,6 @@ public class PasihaiSecurityPlugin extends Plugin {
 
     private static final String EC_KEY_ALGORITHM_NAME = "EC";
     private static final String EC_CURVE_NAME = "P-256";
-    private static final String AES_KEY_ALGORITHM = "AES";
-    private static final String AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding";
-    private static final String HKDF_ALGORITHM = "HmacSHA256";
-    private static final String ECDH_ALGORITHM = "ECDH";
 
     private SharedPreferences securePrefs;
     private KeyStore keyStore;
@@ -305,9 +124,9 @@ public class PasihaiSecurityPlugin extends Plugin {
                     .build();
 
             securePrefs = EncryptedSharedPreferences.create(
+                    getContext(),
                     PREFS_NAME,
                     masterKey,
-                    getContext(),
                     EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
@@ -413,7 +232,7 @@ public class PasihaiSecurityPlugin extends Plugin {
             KeyPairGenerator ecdhGenerator = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
             KeyGenParameterSpec ecdhSpec = new KeyGenParameterSpec.Builder(
                     KEY_ALIAS_PREFIX + deviceId + "_ecdh_private",
-                    KeyProperties.PURPOSE_DERIVE_KEY | KeyProperties.PURPOSE_DECRYPT)
+                    KeyProperties.PURPOSE_AGREE_KEY)
                     .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
                     .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
                     .setUserAuthenticationRequired(false)
@@ -574,10 +393,8 @@ public class PasihaiSecurityPlugin extends Plugin {
                 return;
             }
 
-            // Get session key from KeyStore
-            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-            keyStore.load(null);
-            Key sessionKey = keyStore.getKey(KEY_ALIAS_PREFIX + sessionAlias, null);
+            // Session keys are persisted by storeSessionKey() in EncryptedSharedPreferences.
+            SecretKey sessionKey = getSessionKey(sessionAlias);
 
             if (sessionKey == null) {
                 call.reject("Session key not found for alias: " + sessionAlias);
@@ -592,10 +409,10 @@ public class PasihaiSecurityPlugin extends Plugin {
             // Encrypt with AES-GCM
             Cipher cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION);
             GCMParameterSpec gcmSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
-            cipher.init(Cipher.ENCRYPT_MODE, (SecretKey) keyStore.getKey(sessionAlias, null), gcmSpec);
+            cipher.init(Cipher.ENCRYPT_MODE, sessionKey, gcmSpec);
 
-            byte[] data = call.getString("data").getBytes(StandardCharsets.UTF_8);
-            byte[] encryptedData = cipher.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            byte[] plaintextBytes = data.getBytes(StandardCharsets.UTF_8);
+            byte[] encryptedData = cipher.doFinal(plaintextBytes);
 
             // Combine IV + ciphertext + auth tag
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -625,9 +442,8 @@ public class PasihaiSecurityPlugin extends Plugin {
                 return;
             }
 
-            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-            keyStore.load(null);
-            Key sessionKey = keyStore.getKey(KEY_ALIAS_PREFIX + sessionAlias, null);
+            // Session keys are persisted by storeSessionKey() in EncryptedSharedPreferences.
+            SecretKey sessionKey = getSessionKey(sessionAlias);
 
             if (sessionKey == null) {
                 call.reject("Session key not found for alias: " + sessionAlias);
@@ -650,7 +466,7 @@ public class PasihaiSecurityPlugin extends Plugin {
             // Decrypt with AES-GCM
             Cipher cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION);
             GCMParameterSpec gcmSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
-            cipher.init(Cipher.DECRYPT_MODE, (SecretKey) keyStore.getKey(KEY_ALIAS_PREFIX + sessionAlias, null), gcmSpec);
+            cipher.init(Cipher.DECRYPT_MODE, sessionKey, gcmSpec);
 
             byte[] decrypted = cipher.doFinal(ciphertext);
 
@@ -899,7 +715,7 @@ public class PasihaiSecurityPlugin extends Plugin {
 
         ECParameterSpec ecSpec = new ECParameterSpec(
                 new java.security.spec.EllipticCurve(
-                        new java.security.spec.EllipticCurve.FieldFp(new java.math.BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)),
+                        new java.security.spec.ECFieldFp(new java.math.BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)),
                         new java.math.BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFC", 16),
                         new java.math.BigInteger("5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B", 16)
                 ),

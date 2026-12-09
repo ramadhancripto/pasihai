@@ -23,7 +23,7 @@
 //   const liked = await offlineActions.toggleLike(postId)
 // ══════════════════════════════════════════════════════════════
 
-import { outboxManager } from './outboxManager.js'
+import { outboxManager, STATUS } from './outboxManager.js'
 import { contentCache } from './contentCache.js'
 import { supabaseContentRepository } from '../data/repositories/supabaseContentRepository.js'
 import { supabaseIdentityRepository } from '../data/repositories/supabaseIdentityRepository.js'
@@ -41,6 +41,21 @@ function generateUUID() {
   })
 }
 
+function queuedComment(action) {
+  return {
+    id: `temp-${action.idempotencyKey}`,
+    clientKey: action.idempotencyKey,
+    userId: action.ownerId,
+    mine: true,
+    author: 'Wewe',
+    text: action.payload.text,
+    createdAt: action.createdAt,
+    parentId: action.payload.parentId || null,
+    queued: true,
+    syncState: action.status === STATUS.FAILED ? 'failed' : 'pending',
+  }
+}
+
 /* ── Offline Actions Manager ───────────────────────────────── */
 export const offlineActions = {
   /**
@@ -51,76 +66,42 @@ export const offlineActions = {
    * @param {string} [draft.visibility] - Visibility (public, followers, private)
    * @returns {Promise<Object>} - Post iliyoundwa (optimistic)
    */
-  async addPost(draft) {
-    const idempotencyKey = generateUUID()
-    const optimisticId = `temp-${idempotencyKey}`
-    
-    // Unda optimistic post
-    const optimisticPost = {
-      id: optimisticId,
-      authorId: 'me', // Itabadilishwa na server
-      kind: draft.kind || 'text',
-      text: draft.text || null,
-      mediaUrl: draft.mediaUrl || null,
-      visibility: draft.visibility || 'public',
-      createdAt: new Date().toISOString(),
-      _optimistic: true,
+  async addPost(draft, { ownerId, idempotencyKey = generateUUID() } = {}) {
+    const text = String(draft.text || '').trim()
+    if (!text || (draft.kind && draft.kind !== 'text') || draft.file || draft.spaceId || draft.mediaUrl
+      || draft.pollQuestion || draft.scheduledFor || (draft.status && draft.status !== 'published')) {
+      throw new Error('Bila mtandao unaweza kupanga chapisho la maandishi pekee.')
     }
-    
-    // Hifadhi kwenye cache (optimistic update)
-    await contentCache.cachePost(optimisticPost, { ttlMs: 24 * 60 * 60 * 1000 }) // 1 siku
-    
-    // Ongeza kwenye outbox
-    await outboxManager.enqueue({
-      type: 'addPost',
-      payload: {
-        kind: draft.kind || 'text',
-        text: draft.text || null,
-        mediaUrl: draft.mediaUrl || null,
-        visibility: draft.visibility || 'public',
-      },
-      idempotencyKey,
-      priority: 1, // Muhimu
+    const action = await outboxManager.enqueue({
+      type: 'addPost', ownerId,
+      payload: { draft: { kind: 'text', text, visibility: draft.visibility || 'public' } },
+      idempotencyKey, priority: 1,
     })
-    
-    return optimisticPost
+    return {
+      id: `temp-${idempotencyKey}`, authorId: action.ownerId, text,
+      kind: 'text', visibility: action.payload.draft.visibility,
+      createdAt: action.createdAt, queued: true, _optimistic: true,
+    }
   },
-  
+
   /**
    * Ongeza comment (offline-safe).
    * @param {string} postId - Post ID
    * @param {string} text - Maandishi ya comment
    * @returns {Promise<Object>} - Comment iliyoundwa (optimistic)
    */
-  async addComment(postId, text) {
-    const idempotencyKey = generateUUID()
-    const optimisticId = `temp-${idempotencyKey}`
-    
-    // Unda optimistic comment
-    const optimisticComment = {
-      id: optimisticId,
-      postId,
-      authorId: 'me',
-      text: text.trim(),
-      createdAt: new Date().toISOString(),
-      _optimistic: true,
-    }
-    
-    // Hifadhi kwenye cache
-    await contentCache.cacheComment(optimisticComment, { ttlMs: 24 * 60 * 60 * 1000 })
-    
-    // Ongeza kwenye outbox
-    await outboxManager.enqueue({
-      type: 'addComment',
-      payload: {
-        postId,
-        text: text.trim(),
-      },
-      idempotencyKey,
-      priority: 1,
+  async addComment(postId, text, { ownerId, parentId = null, idempotencyKey = generateUUID() } = {}) {
+    const action = await outboxManager.enqueue({
+      type: 'addComment', ownerId, payload: { postId, text: text.trim(), parentId },
+      idempotencyKey, priority: 1,
     })
-    
-    return optimisticComment
+    return queuedComment(action)
+  },
+
+  async listQueuedComments(postId, ownerId) {
+    const entries = await outboxManager.getQueue({ ownerId, type: 'addComment' })
+    return entries.filter((entry) => entry.payload.postId === postId
+      && [STATUS.PENDING, STATUS.SENDING, STATUS.FAILED].includes(entry.status)).map(queuedComment)
   },
   
   /**
@@ -191,7 +172,7 @@ export const offlineActions = {
     // Ongeza kwenye outbox
     await outboxManager.enqueue({
       type: 'toggleFollow',
-      payload: { userId },
+      payload: { userId, on: newFollowingState },
       idempotencyKey,
       priority: 1,
     })
@@ -223,7 +204,7 @@ export const offlineActions = {
     // Ongeza kwenye outbox
     await outboxManager.enqueue({
       type: 'updateProfile',
-      payload: { updates },
+      payload: { patch: updates },
       idempotencyKey,
       priority: 1,
     })

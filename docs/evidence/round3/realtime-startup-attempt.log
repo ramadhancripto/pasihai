@@ -1,0 +1,6 @@
+DO
+DO
+CREATE SCHEMA
+CREATE SCHEMA
+Error response from daemon: failed to resolve reference "docker.io/supabase/realtime:v2.34.47": failed to do request: Head "https://registry-1.docker.io/v2/supabase/realtime/manifests/v2.34.47": Forbidden (agent proxy: no rule or network setting allows this host)
+BLOCKED: cannot pull supabase/realtime:v2.34.47 (registry not reachable)

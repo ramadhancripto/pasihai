@@ -113,12 +113,32 @@ export function NotificationsPanel({ onOpenProfile, onToast }) {
   const [scope, setScope] = useState('zote')
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
-  // Kuchuja (scope) na kuunganisha na entity ni kazi ya service.
-  useEffect(() => notificationService.subscribe(() => setVersion((v) => v + 1)), [])
-  const list = useAsyncData(() => notificationService.list({ scope }), [scope, version])
-  const unread = useAsyncData(() => notificationService.countUnread(), [version])
+  useEffect(() => {
+    const refresh = () => setVersion((v) => v + 1)
+    const unsubscribe = notificationService.subscribe(refresh)
+    window.addEventListener('online', refresh)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('online', refresh)
+    }
+  }, [])
+  const result = useAsyncData(async () => {
+    try {
+      const [list, unread] = await Promise.all([notificationService.list({ scope }), notificationService.countUnread()])
+      return { list, unread }
+    } catch (error) {
+      return { error: error?.message || 'Taarifa hazikupakiwa.' }
+    }
+  }, [scope, version])
 
-  if (!list || unread == null) return null
+  if (!result) return <p role="status">Inapakia taarifa…</p>
+  if (result.error) return (
+    <div className="psh-panelstack">
+      <p role="alert">{result.error}</p>
+      <Button onClick={() => setVersion((v) => v + 1)}>Jaribu tena</Button>
+    </div>
+  )
+  const { list, unread } = result
 
   const markAll = async () => {
     setBusy(true)
@@ -199,7 +219,7 @@ export function NotificationsPanel({ onOpenProfile, onToast }) {
                 type="button"
                 className="psh-notif__open"
                 onClick={() => openOne(n)}
-                aria-label={`Fungua ${user?.name}`}
+                aria-label={user?.name ? `Fungua ${user.name}` : 'Fungua taarifa'}
               />
             </li>
           )
@@ -617,11 +637,12 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
               <Button
                 variant="quiet"
                 onClick={async () => {
-                  const result = await signOut()
-                  if (!result.success) {
-                    onToast?.(`Hitilafu ya kutoka: ${result.error}`)
+                  let result = await signOut()
+                  if (result.requiresDiscardConfirmation) {
+                    if (!window.confirm(`${result.error} Unataka kuendelea?`)) return
+                    result = await signOut({ allowDiscardPending: true })
                   }
-                  // AuthContext itasasisha user state na App itarudisha Login page
+                  if (!result.success) onToast?.(`Hitilafu ya kutoka: ${result.error}`)
                 }}
               >
                 Toka
@@ -1041,6 +1062,13 @@ export function ComposerPanel({ kind: initialKind = 'text', spaceId = null, onTo
       })
       if (!post?.id) {
         throw new Error('Chapisho halijahifadhiwa: mfumo haukurudisha kitambulisho cha post.')
+      }
+
+      if (post.queued) {
+        onPosted?.(post)
+        onToast?.('Limehifadhiwa kwenye kifaa. Bado halijachapishwa.')
+        onClose?.()
+        return
       }
 
       let delivery = null
@@ -1712,9 +1740,14 @@ export function ContentPrefsPanel({ onToast }) {
   }
   const save = async () => {
     setBusy(true)
-    await settingsService.saveUserPrefs({ contentInterests: chosen })
-    setBusy(false)
-    onToast?.(`Mapendeleo yamehifadhiwa — maslahi ${chosen.length}`)
+    try {
+      await settingsService.saveUserPrefs({ contentInterests: chosen })
+      onToast?.('Mapendeleo yamehifadhiwa - maslahi ' + chosen.length)
+    } catch (error) {
+      onToast?.(error?.message || 'Imeshindikana kuhifadhi mapendeleo.')
+    } finally {
+      setBusy(false)
+    }
   }
   return (
     <div className="psh-panelstack">
@@ -1752,10 +1785,17 @@ export function ContentPrefsPanel({ onToast }) {
 
 /* ── Zilizohifadhiwa ──────────────────────────────────────── */
 
-export function SavedPanel({ onToast, onOpenItem, onGoReels }) {
+export function SavedPanel({ onToast, onOpenItem, onGoReels, onOpenPlace }) {
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(null)
-  const saved = useAsyncData(() => feedService.listSaved(), [version])
+  const savedResult = useAsyncData(async () => {
+    try {
+      return { items: await feedService.listSaved() }
+    } catch (error) {
+      return { error: error?.message || 'Zilizohifadhiwa hazikupakiwa.' }
+    }
+  }, [version])
+  const saved = savedResult?.items
   const places = useAsyncData(() => feedService.listSavedEntities(), [version])
 
   const unsave = async (entity) => {
@@ -1768,13 +1808,25 @@ export function SavedPanel({ onToast, onOpenItem, onGoReels }) {
 
   const remove = async (item) => {
     setBusy(item.id)
-    await feedService.toggleSaved(item)
-    setBusy(null)
-    setVersion((v) => v + 1)
-    onToast?.('Kimeondolewa kwenye zilizohifadhiwa')
+    try {
+      const result = await feedService.toggleSaved(item, { desired: false })
+      if (result === true || result?.saved === true) throw new Error('Chapisho bado limehifadhiwa.')
+      setVersion((v) => v + 1)
+      onToast?.('Kimeondolewa kwenye zilizohifadhiwa')
+    } catch (error) {
+      onToast?.(error?.message || 'Chapisho halikuondolewa.')
+    } finally {
+      setBusy(null)
+    }
   }
 
-  if (!saved) return null
+  if (savedResult?.error) return (
+    <div className="psh-panelstack">
+      <p role="alert">{savedResult.error}</p>
+      <Button onClick={() => setVersion((v) => v + 1)}>Jaribu tena</Button>
+    </div>
+  )
+  if (!saved) return <p role="status">Inapakia zilizohifadhiwa…</p>
 
   if (saved.length === 0 && (places || []).length === 0) {
     return (

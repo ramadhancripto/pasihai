@@ -129,7 +129,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-14);
   font-weight: 600;
   cursor: pointer;
@@ -154,7 +154,7 @@
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-13);
   font-weight: 600;
   line-height: 1.4;
@@ -184,7 +184,7 @@
 
 /* Hashtags — kijani, zinaonekana kama viungo */
 .psh-feedtext__tag {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 500;
 }
 
@@ -209,7 +209,7 @@
   border: 1px solid var(--c-green);
   border-radius: 999px;
   background: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-11);
   font-weight: 600;
   cursor: pointer;
@@ -304,13 +304,13 @@
   border: 0;
   border-radius: var(--r-full);
   background: var(--bg);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   cursor: pointer;
   box-shadow: var(--sh-1);
 }
 .psh-audio__play.is-on {
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-audio .psh-wave {
   flex: 1 1 auto;
@@ -390,7 +390,7 @@
   height: 18px;
   border-radius: var(--r-full);
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-pollopt__pct {
   font-weight: 600;
@@ -423,7 +423,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 
 /* ── Video Controls ───────────────────────────────────────── */
@@ -549,7 +549,7 @@
 .psh-feed-social__btn--friend {
   background: var(--c-green);
   border-color: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-feed-social__btn--friend:hover {
   background: var(--c-green-600, #1a8c5a);
@@ -589,7 +589,7 @@
 .psh-feed-social__btn--msg {
   background: transparent;
   border-color: transparent;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-feed-social__btn--msg.is-active {
   color: var(--t-3);
@@ -605,7 +605,9 @@
 }
 .psh-feed-social__btn--join:hover {
   background: var(--c-gold, #f59e0b);
-  color: var(--t-1);
+  /* BUG FIX: a bright gold fill with body ink -> 1.47:1 in dark mode.
+     --c-gold is light in BOTH themes, so its ink is always DARK (#3d2c05). */
+  color: var(--on-gold);
 }
 .psh-feed-social__btn--join.is-active {
   background: var(--bg-subtle);
@@ -877,6 +879,69 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* ── COMMENT PREVIEW (FeedActions.jsx) ──────────────────────────────────
+   MISSING CSS FIX: the component rendered `.psh-feedactions__cpreview`,
+   `-line`, `-name`, `-text` and `-more`, but none of them existed in any
+   stylesheet — the browser fell back to UA defaults (grey #6b6b6b button
+   with inherited ink), which measured 4.12:1 in dark mode. Defined here with
+   the same tokens as the rest of the action bar so both themes are correct. */
+.psh-feedactions__cpreview {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--t-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-1) var(--ease);
+}
+.psh-feedactions__cpreview:hover {
+  background: var(--bg-hover);
+}
+.psh-feedactions__cpreview:focus-visible {
+  outline: 2px solid var(--c-green);
+  outline-offset: 1px;
+}
+.psh-feedactions__cpreview-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.psh-feedactions__cpreview-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--t-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psh-feedactions__cpreview-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--t-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psh-feedactions__cpreview-more {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: var(--c-green-ink);
+  white-space: nowrap;
+}
 .psh-feedactions__meta {
   color: var(--t-2);
   font-variant-numeric: tabular-nums;
@@ -892,19 +957,36 @@
 
 /* Tabaka 2 — vitendo vyenye lebo */
 .psh-feedactions__bar {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* BALANCED / JUSTIFIED SINGLE ROW.
+     One line, icons distributed evenly across the full card width — not
+     clustered on the left, not pushed apart into ragged gaps.
+
+     How: every action is a flex child with `flex: 1 1 0`, so the row divides
+     by the ACTUAL number of actions (5 today, 3 if some are hidden) instead of
+     a hard-coded column count. Each cell gets an equal share and centres its
+     own icon, which is what "justified" means here.
+
+     Why not `justify-content: space-between`: with only 5 narrow icons that
+     leaves one huge ragged gap in the middle. Why not `repeat(4, 1fr)` grid:
+     that silently mis-laid-out the 5th action (the original bug). */
+  display: flex;
   align-items: stretch;
+  justify-content: stretch;
+  gap: 0;
+  flex-wrap: nowrap;
 }
 .psh-feedaction {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  /* Equal share of the row -> perfectly balanced columns. */
+  flex: 1 1 0;
+  min-width: 44px;        /* WCAG 2.5.5 touch target, kept */
   min-height: 44px;
-  padding: 8px 6px;
+  padding: 8px 4px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--t-2);
   font-size: var(--fs-13);
@@ -912,9 +994,11 @@
   cursor: pointer;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-/* Vipatanisho vya wima kati ya vitendo */
+/* No vertical dividers: X/IG keep the action cluster visually continuous.
+   (Was `border-left: 1px solid var(--line)` on every action after the first,
+   which drew 4 hairlines and made the row look like a segmented control.) */
 .psh-feedaction + .psh-feedaction {
-  border-left: 1px solid var(--line);
+  border-left: 0;
 }
 .psh-feedaction:hover {
   background: var(--bg-hover);
@@ -924,7 +1008,7 @@
   font-variant-numeric: tabular-nums;
 }
 .psh-feedaction.is-liked {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-feedaction.is-liked:hover {
   background: var(--c-green-soft);
@@ -1001,13 +1085,13 @@
 .psh-announce__list svg {
   flex: 0 0 auto;
   margin-top: 2px;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 
 /* ── Kura: alama ya "(Inaongoza)" ─────────────────────────── */
 .psh-pollopt__lead {
   font-size: var(--fs-11);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 
 /* ── Live: jukwaa la washiriki + mawimbi ──────────────────── */
@@ -1069,7 +1153,7 @@
 .psh-liveseg__pill.is-active {
   background: var(--c-green);
   border-color: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
 }
 .psh-liveseg__dot {
   width: 7px;
@@ -1096,7 +1180,7 @@
   color: var(--av-teal-fg);
 }
 .psh-role--business {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-role--creator {
   color: var(--av-gold-fg);
@@ -1274,7 +1358,7 @@
   margin-bottom: 4px;
   border-radius: var(--r-full);
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-feed__endTitle {
   font-family: var(--font-display);
@@ -1324,7 +1408,7 @@
   color: var(--t-1);
 }
 .psh-cmts__lead svg {
-  color: var(--c-green);
+  color: var(--c-green-ink);
   vertical-align: -1px;
   margin-right: 6px;
 }
@@ -1332,7 +1416,7 @@
   padding: 1px 7px;
   border-radius: var(--r-full);
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-12);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1399,7 +1483,7 @@
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--bg);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-cmts__text {
   margin: 0;
@@ -1421,7 +1505,7 @@
 .psh-cmts__act {
   background: none;
   border: none;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font: inherit;
   font-size: var(--fs-12);
   font-weight: 600;
@@ -1461,7 +1545,7 @@
   margin: 2px 0 0;
   font-size: var(--fs-13);
   font-weight: 600;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: none;
   border: none;
   cursor: pointer;
@@ -1531,7 +1615,7 @@
   border-radius: 999px;
   background: var(--c-green);
   border: none;
-  color: #fff;
+  color: var(--on-green-mid);
   cursor: pointer;
   font-size: 14px;
   line-height: 1;
@@ -1551,7 +1635,7 @@
   color: var(--t-2);
 }
 .psh-share__lead svg {
-  color: var(--c-green);
+  color: var(--c-green-ink);
   vertical-align: -2px;
   margin-right: 5px;
 }
@@ -1588,7 +1672,7 @@
   place-items: center;
   border-radius: 10px;
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-share__text { min-width: 0; display: grid; gap: 2px; }
 .psh-share__text b { font-size: var(--fs-13); color: var(--t-1); }
@@ -1671,7 +1755,7 @@
   line-height: 1.5;
   color: var(--t-2);
 }
-.psh-livepanel__facts svg { color: var(--c-green); margin-top: 1px; }
+.psh-livepanel__facts svg { color: var(--c-green-ink); margin-top: 1px; }
 .psh-livepanel__actions {
   display: flex;
   flex-wrap: wrap;
@@ -1714,7 +1798,7 @@
   text-align: left;
   cursor: pointer;
 }
-.psh-statusall__identity:hover .psh-statusall__text b { color: var(--c-green-700); }
+.psh-statusall__identity:hover .psh-statusall__text b { color: var(--c-green-ink); }
 .psh-statusall__text { min-width: 0; display: grid; gap: 2px; }
 .psh-statusall__text b { font-size: var(--fs-14); color: var(--t-1); }
 .psh-statusall__text span {
@@ -2290,7 +2374,7 @@
   margin-bottom: 4px;
   border-radius: var(--r-full);
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-cmts__empty-title {
   font-size: var(--fs-14);
@@ -2310,7 +2394,7 @@
   padding: 1px 7px;
   border-radius: var(--r-full);
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-size: var(--fs-12);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2375,11 +2459,11 @@
    bluu ni ya "channel/entity"; kijani ni ya vitendo vya mtumiaji
    (saved, active).                                                        */
 .psh-feedaction.is-reposted {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 600;
 }
 .psh-feedaction.is-reposted svg {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 /* Icon isikazwe hadi upana 0 pale lebo inapokuwa ndefu.
    Bila hii, `flex` inagawanya nafasi na SVG (18px) inabaki 0×18 —

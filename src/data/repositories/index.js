@@ -60,7 +60,14 @@ const loadPromises = {
   contacts: null,
 }
 
-const failedRepos = {}
+function unavailableRepository() {
+  return new Proxy({}, {
+    get(_, prop) {
+      if (typeof prop === 'symbol' || prop === 'then') return undefined
+      return () => Promise.reject(new Error(supabaseConfig.problems.join(' ')))
+    },
+  })
+}
 
 async function loadSupabaseRepo(name) {
   if (supabaseRepos[name]) return supabaseRepos[name]
@@ -79,11 +86,12 @@ async function loadSupabaseRepo(name) {
     }
 
     loadPromises[name] = loaders[name]().then(repo => {
+      if (!repo) throw new Error(`Supabase ${name} repository haipo.`)
       supabaseRepos[name] = repo
       return repo
     }).catch(err => {
       console.error(`[Repository] Imeshindwa kupakia Supabase ${name}:`, err)
-      failedRepos[name] = true
+      loadPromises[name] = null
       return null
     })
   }
@@ -93,41 +101,27 @@ async function loadSupabaseRepo(name) {
 
 /* ── Repository proxy (sync interface, async loading) ─────── */
 function createRepositoryProxy(mockRepo, supabaseName) {
-  const isLive = checkIsLive()
-
-  if (!isLive) {
-    return mockRepo
-  }
+  if (supabaseConfig.problems.length) return unavailableRepository()
+  if (!checkIsLive()) return mockRepo
 
   return new Proxy(mockRepo, {
-    get(target, prop) {
-      if (supabaseRepos[supabaseName] && supabaseRepos[supabaseName][prop]) {
-        return supabaseRepos[supabaseName][prop]
-      }
-
-      if (failedRepos[supabaseName]) {
-        throw new Error(
-          `[Repository] Live mode: Supabase ${supabaseName} repository imeshindwa kupakia. ` +
-          `Hakikisha credentials ni sahihi na mtandao unafanya kazi.`
-        )
-      }
-
-      if (!supabaseRepos[supabaseName] && !loadPromises[supabaseName]) {
-        loadSupabaseRepo(supabaseName).catch(err => {
-          console.error(`[Repository] Live mode: Imeshindwa kupakia Supabase ${supabaseName}:`, err)
-        })
-      }
-
+    get(_, prop) {
       if (typeof prop === 'symbol' || prop === 'then') return undefined
-
-      if (supabaseRepos[supabaseName]) {
-        return () => Promise.reject(liveNotImplemented(`${supabaseName}.${String(prop)}`))
+      const loaded = supabaseRepos[supabaseName]
+      if (loaded) {
+        const method = loaded[prop]
+        return method == null
+          ? () => Promise.reject(liveNotImplemented(`${supabaseName}.${String(prop)}`))
+          : typeof method === 'function' ? method.bind(loaded) : method
       }
-
-      throw new Error(
-        `[Repository] Live mode: Supabase ${supabaseName} repository bado inapakia. ` +
-        `Tumia await waitForSupabaseRepos() kabla ya kutumia repositories.`
-      )
+      return async (...args) => {
+        const repo = await loadSupabaseRepo(supabaseName)
+        if (!repo) {
+          throw new Error(`Supabase ${supabaseName} repository imeshindwa kupakia. Angalia mtandao na build.`)
+        }
+        if (typeof repo[prop] !== 'function') throw liveNotImplemented(`${supabaseName}.${String(prop)}`)
+        return repo[prop](...args)
+      }
     }
   })
 }
@@ -139,8 +133,10 @@ export function liveNotImplemented(name) {
   return err
 }
 
-/* Repo ya mock isiyo na Supabase: kwenye live, `allowed` methods zinaruhusiwa. */
+/* Repo ya mock isiyo na Supabase: kwenye live, `allowed` methods zinaruhusiwa.
+   Kwenye live mode, methods zisizoruhusiwa hutupa error wazi badala ya kutumia mock. */
 function liveGuard(mockRepo, label, allowed = {}) {
+  if (supabaseConfig.problems.length) return unavailableRepository()
   if (!checkIsLive()) return mockRepo
   return new Proxy(mockRepo, {
     get(target, prop) {
@@ -219,14 +215,18 @@ const LIVE_GUNDUA_FRIENDSHIP_METHODS = new Set([
 ])
 
 function createGunduaRepository(mockRepo) {
+  if (supabaseConfig.problems.length) return unavailableRepository()
   if (!checkIsLive()) return mockRepo
   return new Proxy(mockRepo, {
     get(target, prop) {
+      if (typeof prop === 'symbol' || prop === 'then') return undefined
+
       // Friendship methods → supabaseFriendshipRepository
       if (LIVE_GUNDUA_FRIENDSHIP_METHODS.has(prop)) {
         return async (...args) => {
           const repo = await loadSupabaseRepo('friendship')
           if (!repo) throw new Error('Friendship repository imeshindwa kupakia. Jaribu tena.')
+          if (!repo[prop]) throw new Error(`Method friendship.${String(prop)} haipo kwenye Supabase repository.`)
           return repo[prop](...args)
         }
       }
@@ -235,13 +235,13 @@ function createGunduaRepository(mockRepo) {
         return async (...args) => {
           const repo = await loadSupabaseRepo('gunduaDiscovery')
           if (!repo) throw new Error('Gundua discovery repository imeshindwa kupakia. Jaribu tena.')
+          if (!repo[prop]) throw new Error(`Method gunduaDiscovery.${String(prop)} haipo kwenye Supabase repository.`)
           return repo[prop](...args)
         }
       }
-      if (typeof target[prop] === 'function') {
-        return () => Promise.reject(liveNotImplemented(`gunduaRepository.${String(prop)}`))
-      }
-      return target[prop]
+
+      // In live mode, any unlisted method should throw explicit error - no mock fallback
+      return () => Promise.reject(liveNotImplemented(`gunduaRepository.${String(prop)}`))
     },
   })
 }
@@ -274,7 +274,7 @@ registerRepo('systemRepository', systemRepository)
 registerRepo('gunduaRepository', gunduaRepository)
 
 /* ── Mode export (kwa debugging) ─────────────────────────── */
-export const REPOSITORY_MODE = checkIsLive() ? 'supabase' : 'mock'
+export const REPOSITORY_MODE = supabaseConfig.problems.length ? 'unavailable' : checkIsLive() ? 'supabase' : 'mock'
 
 /* ── Helper: Subiri Supabase repos zipakie (kwa testing) ── */
 export async function waitForSupabaseRepos() {

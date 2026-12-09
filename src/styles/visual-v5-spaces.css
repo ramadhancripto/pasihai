@@ -94,10 +94,11 @@
 .psh-spaces__chip.is-active {
   background: var(--pg-dark);
   border-color: var(--pg-dark);
-  color: var(--t-1);
+  /* BUG FIX: --t-1 is body ink; on a green fill it measured 1.47:1 in dark. */
+  color: var(--on-green);
 }
 .psh-spaces__chip.is-active svg {
-  color: var(--t-1);
+  color: var(--on-green);
 }
 .psh-spaces__chip:active {
   background: var(--bg);
@@ -115,8 +116,11 @@
   font-size: 12px;
 }
 .psh-spaces__chip.is-active .psh-spaces__chipCount {
-  background: rgba(255, 255, 255, 0.22);
-  color: var(--t-1);
+  /* BUG FIX: a WHITE scrim (0.22) lightened the green fill to rgb(68,151,132)
+     and white ink measured only 3.49:1. A dark scrim keeps the fill deep so
+     the paired ink clears AA (7.62:1). */
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--on-green);
 }
 .psh-spaces__filters > svg {
   color: var(--pg-gold);

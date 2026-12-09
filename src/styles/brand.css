@@ -118,7 +118,7 @@
 }
 .psh-htab.is-active {
   background: var(--bg);
-  color: var(--c-green);
+  color: var(--c-green-ink);
   box-shadow: 0 1px 2px rgba(20, 40, 30, 0.08), 0 0 0 1px var(--line);
 }
 .psh-htabs__tools {
@@ -149,7 +149,7 @@
   height: 46px;
   border-radius: 50%;
   background: var(--c-green);
-  color: var(--t-1);
+  color: var(--on-green-mid);
   border: 0;
   box-shadow: 0 4px 12px rgba(24, 169, 130, 0.3);
 }
@@ -233,14 +233,14 @@
 
 :root[data-theme='dark'] .psh-wordmark,
 :root[data-theme='dark'] .psh-wordmark__mark {
-  color: var(--c-green);
+  color: var(--c-green-ink);
 }
 :root[data-theme='dark'] .psh-wordmark__mark {
   color: #34e39b;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .psh-wordmark {
-    color: var(--c-green);
+    color: var(--c-green-ink);
   }
   :root:not([data-theme='light']) .psh-wordmark__mark {
     color: #34e39b;

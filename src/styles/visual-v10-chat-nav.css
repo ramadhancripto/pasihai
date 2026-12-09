@@ -130,10 +130,10 @@
 .psh-fc__tile:active { background: var(--bg-highest, var(--bg-hover)); }
 .psh-fc__label { font-size: 13px; overflow-wrap: anywhere; }
 .psh-fc__count { display: flex; align-items: center; gap: 6px; }
-.psh-fc__count strong { font-size: 18px; color: var(--c-green); }
+.psh-fc__count strong { font-size: 18px; color: var(--c-green-ink); }
 .psh-fc__badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--c-error-container, #b3261e); color: var(--t-inverse); font-size: 11px; line-height: 20px; text-align: center; }
 .psh-fc__panel { display: grid; gap: 8px; }
-.psh-fc__back { justify-self: start; background: none; border: 0; color: var(--c-green); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 0; }
+.psh-fc__back { justify-self: start; background: none; border: 0; color: var(--c-green-ink); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 0; }
 .psh-fc__ptitle { margin: 0; font-size: 14px; color: var(--t-1); }
 .psh-fc__ptitle span { color: var(--t-2); font-weight: 400; }
 .psh-fc__empty { margin: 6px 0; font-size: 13px; color: var(--t-2); }

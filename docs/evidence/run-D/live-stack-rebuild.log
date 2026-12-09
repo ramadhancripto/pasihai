@@ -1,0 +1,5 @@
+NOTICE:  role "authenticator" has already been granted membership in role "anon" by role "postgres"
+NOTICE:  role "authenticator" has already been granted membership in role "authenticated" by role "postgres"
+NOTICE:  role "authenticator" has already been granted membership in role "service_role" by role "postgres"
+storage: real Storage API (39 storage migrations)
+migrations applied: 67

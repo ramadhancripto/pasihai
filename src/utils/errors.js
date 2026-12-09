@@ -132,12 +132,15 @@ export function parseSupabaseError(error, context) {
     return new PASIHAIError('Hitilafu isiyojulikana', 'UNKNOWN_ERROR')
   }
   
+  if (error instanceof PASIHAIError) return error
+
   const message = error.message || String(error)
   const code = error.code || ''
   
   // Network errors
   if (
-    message.includes('Failed to fetch') ||
+    code === 'retryable_fetch_error' ||
+    /failed to fetch|fetch failed|load failed/i.test(message) ||
     message.includes('NetworkError') ||
     message.includes('net::ERR_') ||
     message.includes('ECONNREFUSED') ||
@@ -172,8 +175,17 @@ export function parseSupabaseError(error, context) {
     return new ValidationError(`Data ya input si sahihi (${context})`, { originalError: error })
   }
 
+  // Permission failures can come from a grant check or RLS, not a missing schema.
+  if (
+    code === '42501' || // insufficient_privilege
+    message.includes('permission denied') ||
+    message.includes('RLS') ||
+    message.includes('row-level security')
+  ) {
+    return new RLSError(`Huna ruhusa ya kufanya operesheni hii (${context})`, { originalError: error })
+  }
+
   // Schema errors — codes and specific status codes
-  // 409 from PostgREST when table not in schema cache (not a real conflict)
   // 406 from .single() when 0 rows returned
   // 404 when relation not found
   if (
@@ -184,9 +196,6 @@ export function parseSupabaseError(error, context) {
     code === 'PGRST205' || // table not in schema cache
     error?.status === 404 ||
     error?.status === 406 ||
-    // 409 from PostgREST = relation not in schema cache OR
-    // "permission denied for table X" = table exists but RLS not configured,
-    // PostgREST cannot expose it — both are schema problems, not RLS.
     (error?.status === 409) ||
     message.includes('does not exist') ||
     message.includes('schema cache') ||
@@ -195,16 +204,6 @@ export function parseSupabaseError(error, context) {
     return new SchemaError(`Schema ya database si sahihi (${context})`, { originalError: error })
   }
 
-  // RLS errors
-  if (
-    code === '42501' || // insufficient_privilege
-    message.includes('permission denied') ||
-    message.includes('RLS') ||
-    message.includes('row-level security')
-  ) {
-    return new RLSError(`Huna ruhusa ya kufanya operesheni hii (${context})`, { originalError: error })
-  }
-  
   // Rate limit errors
   if (
     code === '429' ||

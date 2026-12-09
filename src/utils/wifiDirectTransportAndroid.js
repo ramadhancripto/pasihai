@@ -64,7 +64,7 @@ export async function scanForDevices(timeoutMs = 20000) {
 export async function stopScan() {
   const plugin = Capacitor.Plugins.PasihaiWifiDirect;
   if (!plugin) return;
-  await plugin.stopScan();
+  await plugin.stopDiscovery();
 }
 
 /**

@@ -13,7 +13,8 @@
 //   notifications.post_id → linked post
 // ══════════════════════════════════════════════════════════════
 
-import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
+import { supabase, isSupabaseLive, requireCurrentSession } from '../../lib/supabaseClient.js'
+import { parseSupabaseError } from '../../utils/errors.js'
 import { getLiveUpdates } from '../../lib/liveUpdates.js'
 
 /* ── Error handling helper ────────────────────────────────── */
@@ -31,6 +32,7 @@ function mapNotification(row) {
     name: row.actor_profile.display_name || row.actor_profile.username,
     handle: `@${row.actor_profile.username}`,
     avatarTone: row.actor_profile.avatar_tone || 'green',
+    type: row.actor_profile.entity_type || 'person',
   } : null
 
   return {
@@ -39,6 +41,8 @@ function mapNotification(row) {
     actor,
     postId: row.post_id,
     title: row.title,
+    text: [row.title, row.body].filter(Boolean).join(' · '),
+    time: row.created_at ? new Date(row.created_at).toLocaleString('sw-TZ') : '',
     body: row.body || '',
     read: row.read_at !== null,
     // Contract ya notificationService (sawa na mock): `unread` na `userId`.
@@ -61,57 +65,26 @@ export const supabaseActivityRepository = {
     return () => { cancelled = true; if (off) off() }
   },
   /* ── READ: List notifications ───────────────────────────── */
-  async listNotifications(filter = 'all') {
+  async listNotifications(scope = 'zote') {
     if (!isSupabaseLive || !supabase) return []
-
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      let query = supabase
-        .from('notifications')
-        .select(`
-          *,
-          actor_profile:profiles!actor_id(user_id, username, display_name, avatar_tone)
-        `)
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(50)
-
-      if (filter === 'unread') {
-        query = query.is('read_at', null)
-      }
-
-      const { data, error } = await query
-      if (error) throw error
-
-      return (data || []).map(mapNotification).filter(Boolean)
-    } catch (err) {
-      handleError(err, 'listNotifications')
-      return []
-    }
+    const { user } = await requireCurrentSession('listNotifications')
+    let query = supabase.from('notifications').select(`
+      *, actor_profile:profiles!actor_id(user_id, username, display_name, avatar_tone, entity_type)
+    `).eq('user_id', user.id).order('created_at', { ascending: false }).limit(50)
+    if (scope === 'mpya' || scope === 'unread') query = query.is('read_at', null)
+    const { data, error } = await query
+    if (error) throw parseSupabaseError(error, 'listNotifications')
+    return (data || []).map(mapNotification).filter(Boolean)
   },
 
-  /* ── READ: Unread count ─────────────────────────────────── */
+  /* Count all unread rows, not just those on the latest page. */
   async getUnreadCount() {
     if (!isSupabaseLive || !supabase) return 0
-
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return 0
-
-      const { count, error } = await supabase
-        .from('notifications')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .is('read_at', null)
-
-      if (error) throw error
-      return count || 0
-    } catch (err) {
-      handleError(err, 'getUnreadCount')
-      return 0
-    }
+    const { user } = await requireCurrentSession('getUnreadCount')
+    const { count, error } = await supabase.from('notifications').select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id).is('read_at', null)
+    if (error) throw parseSupabaseError(error, 'getUnreadCount')
+    return count ?? 0
   },
 
   /* ── WRITE: Mark as read ────────────────────────────────── */
@@ -122,14 +95,16 @@ export const supabaseActivityRepository = {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return false
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('notifications')
         .update({ read_at: new Date().toISOString() })
         .eq('id', notificationId)
         .eq('user_id', user.id)
+        .select('id')
+        .maybeSingle()
 
       if (error) throw error
-      return true
+      return Boolean(data)
     } catch (err) {
       handleError(err, 'markAsRead')
       return false

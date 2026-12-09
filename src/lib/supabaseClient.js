@@ -17,12 +17,8 @@
 // ══════════════════════════════════════════════════════════════
 
 import { createClient } from '@supabase/supabase-js'
-import { resolveSupabaseConfig } from './supabaseConfig.js'
-
-// Chanzo kimoja cha ukweli: supabaseConfig.js (inasoma VITE_* env).
-// Safe access kwa import.meta.env (SSR-compatible)
-const env = (typeof import.meta !== 'undefined' && import.meta.env) || {}
-const config = resolveSupabaseConfig(env)
+import { AuthError, parseSupabaseError } from '../utils/errors.js'
+import { supabaseConfig as config } from './supabaseConfig.js'
 const supabaseUrl = config.url
 const supabaseKey = config.key
 
@@ -63,7 +59,7 @@ export function getSupabaseClient() {
   
   _clientInitialized = true
   
-  if (!isSupabaseConfigured) {
+  if (!isSupabaseLive) {
     _supabaseClient = null
     return null
   }
@@ -93,8 +89,8 @@ export function getSupabaseClient() {
 export const supabase = new Proxy({}, {
   get(target, prop) {
     const client = getSupabaseClient()
-    if (!client) return undefined
-    return client[prop]
+    const value = client?.[prop]
+    return typeof value === 'function' ? value.bind(client) : value
   }
 })
 
@@ -135,4 +131,14 @@ export async function getCurrentSession() {
   }
   const { data: { session } } = await client.auth.getSession()
   return session
+}
+
+/** Guard signed-in repositories; authorization is still enforced by Supabase. */
+export async function requireCurrentSession(context) {
+  const client = getSupabaseClient()
+  if (!client) throw new AuthError('Supabase haijasanidiwa.')
+  const { data, error } = await client.auth.getSession()
+  if (error) throw parseSupabaseError(error, context)
+  if (!data?.session?.user?.id) throw new AuthError('Ingia kwenye akaunti yako ili kuendelea.')
+  return data.session
 }

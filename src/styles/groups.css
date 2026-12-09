@@ -62,7 +62,7 @@
 }
 .psh-gw-steppill.is-on {
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-gw-steppill.is-done {
   opacity: 0.75;
@@ -473,7 +473,7 @@
   height: 34px;
   border-radius: 10px;
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   flex: 0 0 auto;
 }
 .psh-gi-row__label {

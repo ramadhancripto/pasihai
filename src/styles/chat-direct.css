@@ -25,7 +25,7 @@
 }
 .psh-chat__rel--saved {
   background: var(--c-green-soft);
-  color: var(--c-green);
+  color: var(--c-green-ink);
   border-color: #16804A;
 }
 

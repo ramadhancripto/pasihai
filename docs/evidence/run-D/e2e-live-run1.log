@@ -1,0 +1,82 @@
+PASS  [auth] signUp amina  — null
+PASS  [auth] signUp baraka  — null
+PASS  [auth] signUp chausiku  — null
+PASS  [auth] signIn amina + session
+PASS  [auth] profile ya amina iliundwa na trigger (handle_new_user)  — {"user_id":"9098d1bb-55c8-4a5e-97c9-814e973e40d9","username":"amina_mx0ktl2o"}
+PASS  [auth] signIn baraka + session
+PASS  [auth] profile ya baraka iliundwa na trigger (handle_new_user)  — {"user_id":"6f2de112-77c6-4774-929d-62e4361a953b","username":"baraka_mx0ktl2o"}
+PASS  [auth] signIn chausiku + session
+PASS  [auth] profile ya chausiku iliundwa na trigger (handle_new_user)  — {"user_id":"4c7c3880-36cd-47e5-8672-81eb4ea14762","username":"chausiku_mx0ktl2o"}
+PASS  [auth] nenosiri baya linakataliwa  — Barua pepe au nenosiri si sahihi
+PASS  [friends] A anamtumia B ombi la urafiki  — {"id":"6f2de112-77c6-4774-929d-62e4361a953b","state":"sent","changed":true}
+PASS  [security] A HAWEZI kuandika urafiki "accepted" na C bila ridhaa  — new row violates row-level security policy for table "friendships"
+PASS  [friends] B anaona ombi la A (pending)  — [{"id":"6dd333b4-f3c2-4d95-8c4a-e5695c5f25b3","from":"9098d1bb-55c8-4a5e-97c9-814e973e40d9","at":"2026-11-28T18:40:00.69
+PASS  [friends] B anakubali
+PASS  [friends] B: A yuko kwenye Marafiki  — {"myFriends":[{"id":"9098d1bb-55c8-4a5e-97c9-814e973e40d9","name":"amina","handle":"@amina_mx0ktl2o","avatarTone":"green
+PASS  [friends] A: B yuko kwenye Marafiki (pande zote mbili)  — {"myFriends":[{"id":"6f2de112-77c6-4774-929d-62e4361a953b","name":"baraka","handle":"@baraka_mx0ktl2o","avatarTone":"gre
+PASS  [chat] A anaanzisha DM na B  — {"conversationId":"f0e30d9d-cedb-4e02-8d08-bd2d31e82ec3","conversation":{"id":"f0e30d9d-cedb-4e02-8d08-bd2d31e82ec3","title":"baraka"}}
+PASS  [chat] A anatuma ujumbe (unahifadhiwa)
+PASS  [chat] chatService.sendMessage (njia ya UI) inafanikiwa bila TypeError kwenye live  — {"message":{"id":"15089489-2a0d-47ca-a255-9b3321920c85","from":"me","kind":"text","text":"Kupitia service mx0ktl2o","at"
+PASS  [chat] DM ya pili na B inarudisha mazungumzo yale yale (hakuna nakala)  — {"conversationId":"f0e30d9d-cedb-4e02-8d08-bd2d31e82ec3","conversation":{"id":"f0e30d9d-cedb-4e02-8d08-bd2d31e82ec3","title":"baraka"}}
+PASS  [chat] B anapokea ujumbe wa A baada ya kuingia (kutoka DB)  — n=2
+PASS  [chat] B anaweka hisia (heart) kwenye ujumbe — inahifadhiwa kwenye DB  — {"messageId":"e4716433-b8fa-4b8e-be0f-375fbe550288","counts":{"heart":1},"mine":"heart"}
+PASS  [chat] B: mazungumzo yanaonekana kwenye orodha  — n=1
+PASS  [chat] B akifungua mazungumzo, unread inashuka hadi 0 (last_read_at imehifadhiwa kwenye DB)  — before=2 after=0
+PASS  [chat] A anaona hisia ya B baada ya kuingia upya (data halisi, si state ya ndani)  — {"messageId":"e4716433-b8fa-4b8e-be0f-375fbe550288","counts":{"heart":1},"mine":null}
+PASS  [security] C (si mshiriki) HAONI ujumbe wa DM ya A↔B  — n=0
+PASS  [security] C HAWEZI kutuma kwenye DM ya wengine  — new row violates row-level security policy for table "chat_messages"
+PASS  [block] B anamzuia C
+[SupabaseChatRepository] startDirect: {
+  code: '42501',
+  details: null,
+  hint: null,
+  message: 'direct_conversation_blocked'
+}
+PASS  [security] C (amezuiwa) HAWEZI kumfikia B kwa kuunda mazungumzo mapya  — {"conversationId":null,"error":"Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia"}
+PASS  [security] C (amezuiwa) HAWEZI kumwomba B urafiki  — new row violates row-level security policy for table "friendships"
+PASS  [security] C HAWEZI kughushi notification kwenye inbox ya A  — permission denied for table notifications
+PASS  [notifications] tukio halali (ombi la urafiki) linaunda notification kwa mlengwa  — ["friend_request"]
+PASS  [notifications] unread count inasomeka (> 0)  — 1
+PASS  [notifications] mark all read → unread = 0 (kwenye DB)
+[ContentRepo] cache imeshindwa: [LocalDB] IndexedDB haipatikani (SSR au privacy mode)
+[ContentRepo] cache imeshindwa: [LocalDB] IndexedDB haipatikani (SSR au privacy mode)
+PASS  [posts] A anachapisha post (wazi + siri)
+[ContentRepo] cache imeshindwa: [LocalDB] IndexedDB haipatikani (SSR au privacy mode)
+PASS  [posts] C anaona post ya wazi ya A kwenye feed  — n=1 texts=["Post ya wazi mx0ktl2o"] keys=id,kind,sourceKind,userId,relationship,ageMinutes,text,label,media,poll,live,highlights
+PASS  [security] C HAONI post ya siri ya A
+PASS  [security] C HAWEZI kutoa maoni/kupenda post ya siri asiyoiona  — new row violates row-level security policy for table "comments" | new row violates row-level security policy for table "reactions"
+PASS  [spaces] A anaunda Community  — {"id":"92e99ae8-4dda-40e4-bb5f-d4125b4c70bc","type":"community","kind":"community","name":"Jumuiya mx0ktl2o","handle":"@
+PASS  [spaces] Community ipo baada ya kutoka na kuingia tena (DB)
+PASS  [spaces] muundaji ni owner wa Community  — {"role":"owner"}
+PASS  [spaces] B anajiunga na Community ya wazi
+PASS  [security] B (member) HAWEZI kubadili jina la Community  — rows=0
+PASS  [live] B anapata ujumbe mpya wa A bila refresh (ndani ya 2.5s)  — events=1 realtime=CHANNEL_ERROR
+PASS  [live] njia iliyotumika imeandikwa kwa ukweli: polling (hakuna Realtime server hapa)  — status=CHANNEL_ERROR
+PASS  [live] B anaarifiwa notification mpya bila refresh (ndani ya 10.9s)  — events=1
+PASS  [live] kujiondoa kunasimamisha polling
+PASS  [media] A anatuma picha kwenye DM — imepakiwa na ujumbe umehifadhiwa  — f0e30d9d-cedb-4e02-8d08-bd2d31e82ec3/11a8a707-1474-4488-86b5-4b446f612019.png
+PASS  [media] A anapakua kupitia signed URL — bytes ni zile zile
+PASS  [media] faili lisilokubalika (text/html) linakataliwa KABLA ya upload  — Aina ya faili haikubaliki. Tumia picha, video, sauti au PDF.
+PASS  [security] ujumbe hauwezi kuelekeza kwenye faili la mazungumzo mengine (CHECK)  — new row for relation "chat_messages" violates check constraint "chat_messages_media_url_check"
+PASS  [media] B (mshiriki) anaona kiambatisho na anakipakua (bytes sawa)  — found=true
+PASS  [security] C (si mshiriki) HAWEZI kupata signed URL wala kupakua kiambatisho  — Object not found | Object not found
+PASS  [security] C HAWEZI kupakia faili kwenye folder ya mazungumzo ya A↔B  — new row violates row-level security policy
+PASS  [private] A anaifanya akaunti yake kuwa binafsi (imehifadhiwa)  — {"ok":true,"isPrivate":true}
+PASS  [private] C HAONI post ya "wazi" ya akaunti binafsi kabla ya idhini
+PASS  [security] C HAWEZI kujikubalia follow ya akaunti binafsi (server inaweka pending)  — pending
+PASS  [private] kufuata akaunti binafsi → state "requested", si "following" (njia ya UI)  — {"id":"9098d1bb-55c8-4a5e-97c9-814e973e40d9","following":false,"state":"requested"}
+PASS  [private] C bado HAONI post wakati ombi linasubiri
+PASS  [private] A anaona ombi la C kwenye maombi ya kufuata  — [{"id":"4c7c3880-36cd-47e5-8672-81eb4ea14762","name":"chausiku","handle":"@chausiku_mx0ktl2o","avatarTone":"green","requ
+PASS  [private] wafuasi wa A hawajaongezeka kwa ombi linalosubiri  — 0 → 0
+PASS  [private] A anakubali ombi (DB imethibitisha)  — {"id":"4c7c3880-36cd-47e5-8672-81eb4ea14762","ok":true,"state":"accepted"}
+PASS  [private] wafuasi wa A +1 baada ya kukubali  — 0 → 1
+[ContentRepo] cache imeshindwa: [LocalDB] IndexedDB haipatikani (SSR au privacy mode)
+PASS  [private] C sasa anaona post ya A baada ya idhini
+PASS  [media] signed upload (njia ya app): saini kutoka Edge Function, folder ni ya mtumiaji, hakuna preset  — {"file":{},"api_key":"000000000000000","timestamp":"1795880418","signature":"687f6487692e5761e240f551dfaa8a2b2723333a","folder":"pasihai/post/9098d1bb-55c8-4a5e
+PASS  [security] bila kuingia: hakuna saini na HAKUNA upload inayotumwa  — Haikuwezekana kupata ruhusa ya kupakia media. Jaribu tena.
+PASS  [posts] mtumiaji aliyeingia anapenda post ya wazi na anaiona (reaction ipo kwenye DB)  — rows=1
+PASS  [security] anon (bila kuingia) HASOMI reactions wala follows — permission denied, si orodha tupu  — permission denied for table reactions | permission denied for table follows
+PASS  [security] anon (bila kuingia) HASOMI profiles wala reactions  — profiles=0 | permission denied for table reactions
+
+E2E LIVE STACK: 69/69 zimepita
+Kwa eneo: {"auth":[10,0],"friends":[5,0],"security":[16,0],"chat":[9,0],"block":[1,0],"notifications":[3,0],"posts":[3,0],"spaces":[4,0],"live":[4,0],"media":[5,0],"private":[9,0]}

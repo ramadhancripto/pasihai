@@ -1,0 +1,10 @@
+PASS  ensure_profile(mtu mwingine) inakataliwa (42501)  — ensure_profile_forbidden
+PASS  ensure_profile(uuid isiyojulikana) haifichui kama akaunti ipo (42501, si "haipo")  — ensure_profile_forbidden
+PASS  ensure_profile(mimi) inafanya kazi
+PASS  is_blocked_by(watu wengine) inakataliwa — hakuna oracle ya "nani amemzuia nani"  — block_lookup_forbidden
+PASS  is_blocked_pair(watu wengine) inakataliwa  — block_lookup_forbidden
+PASS  mhusika (B) anauliza kuhusu yeye mwenyewe → jibu sahihi (true)
+PASS  mhusika (A) na X → false (hakuna block)
+PASS  is_blocked_pair search_path = ''  — ["search_path=\"\""]
+
+RESULTS: 8/8 passed

@@ -150,9 +150,10 @@
   color: var(--t-1);
 }
 .psh-chat__filter.is-active {
-  background: var(--c-green-700);
+  /* BUG FIX: --c-green-700 is a FILL; dark mode #00d68f + #fff = 1.91:1. */
+  background: var(--c-green-solid);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-green);
   box-shadow: 0 4px 12px rgba(15, 122, 97, 0.22);
 }
 .psh-chat__filtercount {
@@ -219,8 +220,10 @@
   min-width: 22px;
   height: 22px;
   padding: 0 7px;
-  background: var(--c-green-700);
-  color: #fff;
+  /* BUG FIX: --c-green-700 in dark is #00d68f (a light FILL) and the ink was
+     hard-coded #fff -> 1.91:1. Use the solid/ink token pair instead. */
+  background: var(--c-green-solid);
+  color: var(--on-green);
   font-weight: 700;
   box-shadow: 0 4px 12px rgba(15, 122, 97, 0.3);
 }
@@ -229,8 +232,8 @@
 .psh-chat__fab {
   width: 56px;
   height: 56px;
-  background: var(--c-green-700);
-  color: #fff;
+  background: var(--c-green-solid);
+  color: var(--on-green);
   box-shadow: 0 10px 26px rgba(15, 122, 97, 0.34), 0 0 0 6px var(--c-green-soft);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -418,15 +421,15 @@
 .psh-chat__cbtn--send {
   width: 46px;
   height: 46px;
-  background: var(--c-green-700);
+  background: var(--c-green-solid);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-green);
   box-shadow: 0 8px 20px rgba(15, 122, 97, 0.3);
 }
 .psh-chat__cbtn--send:hover {
   transform: translateY(-1px) scale(1.03);
   background: var(--c-green-600);
-  color: #fff;
+  color: var(--on-green);
 }
 
 /* Chips za hali chini ya thread */
@@ -544,10 +547,10 @@
    ══════════════════════════════════════════════════════════════ */
 .psh-msg__sender {
   font-weight: 650;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 [data-theme='dark'] .psh-msg__sender {
-  color: var(--c-green);
+  color: var(--c-green-ink);
 }
 .psh-msg__role {
   border-radius: 999px;
@@ -620,7 +623,7 @@
   letter-spacing: 0.01em;
 }
 /* Rangi ina maana: ok=green · blue=read · gold=foleni/retry · red=fail */
-.psh-msg__ico--ok { color: var(--c-green-700); }
+.psh-msg__ico--ok { color: var(--c-green-ink); }
 .psh-msg__ico--blue { color: var(--c-blue-600); }
 .psh-msg__ico--gold { color: var(--c-gold); }
 .psh-msg__ico--red { color: var(--c-error); }
@@ -663,7 +666,7 @@
   gap: 5px;
   color: var(--t-3);
 }
-.psh-chat__fnote.is-on { color: var(--c-green-700); }
+.psh-chat__fnote.is-on { color: var(--c-green-ink); }
 .psh-chat__fnote.is-off { color: var(--t-3); opacity: 0.6; }
 .psh-chat__fnodedot {
   width: 5px;
@@ -672,7 +675,7 @@
   background: currentColor;
   opacity: 0.75;
 }
-[data-theme='dark'] .psh-chat__fnote.is-on { color: var(--c-green); }
+[data-theme='dark'] .psh-chat__fnote.is-on { color: var(--c-green-ink); }
 
 /* ── Taarifa za uwasilishaji (Sheet) ─────────────────────────── */
 .psh-delivery {
@@ -728,9 +731,9 @@
   display: inline-block;
   vertical-align: -2px;
   margin-right: 6px;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
-[data-theme='dark'] .psh-delivery__notes svg { color: var(--c-green); }
+[data-theme='dark'] .psh-delivery__notes svg { color: var(--c-green-ink); }
 .psh-delivery__demo { color: #8a6d18; }
 [data-theme='dark'] .psh-delivery__demo { color: var(--c-gold); }
 .psh-delivery__notes b { color: var(--t-1); }

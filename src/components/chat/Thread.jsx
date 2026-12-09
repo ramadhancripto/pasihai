@@ -497,7 +497,7 @@ export default function Thread({
               setAction(m)
             }}
             onReplySwipe={(msg) => {
-              setReply({ by: msg.from === 'me' ? 'Wewe' : msg.senderName, text: msg.text || msg.doc?.name || msg.media?.label || 'Ujumbe' })
+              setReply({ id: msg.id, by: msg.from === 'me' ? 'Wewe' : msg.senderName, text: msg.text || msg.doc?.name || msg.media?.label || 'Ujumbe' })
               onToast?.('Jibu — andika ujumbe wako')
             }}
             onResolve={onResolveMedia}
@@ -619,7 +619,7 @@ export default function Thread({
                   type="button"
                   className="psh-menu__row"
                   onClick={() => {
-                    setReply({ by: action.from === 'me' ? 'Wewe' : action.senderName || action.from, text: action.text || 'Ujumbe' })
+                    setReply({ id: action.id, by: action.from === 'me' ? 'Wewe' : action.senderName || action.from, text: action.text || 'Ujumbe' })
                     setAction(null)
                   }}
                 >

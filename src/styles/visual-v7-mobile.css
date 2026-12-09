@@ -138,7 +138,9 @@ html[data-chrome='hidden'] .psh-nav {
   --pg-dark: var(--c-green-700, #22875f);
   --pg-hover: var(--c-green-600, #2c9a6c);
   /* Kijani kirefu: maandishi na mkazo tu */
-  --pg-dark-ink: var(--c-green, #1f5a40);
+  /* BUG FIX: same defect as visual-v4.css:21 — a FILL colour used as TEXT ink.
+     This file loads AFTER visual-v4, so it was silently re-breaking the fix. */
+  --pg-dark-ink: var(--c-green-ink, #1f5a40);
   /* Surfaces laini */
   --c-green-soft: var(--c-green-soft);
 }

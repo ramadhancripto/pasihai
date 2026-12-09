@@ -40,7 +40,7 @@
   color: var(--t-2);
 }
 .psh-gu-head__sub b {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 600;
 }
 
@@ -119,12 +119,12 @@
 }
 .psh-gu-search__filter:hover {
   border-color: var(--c-green);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-gu-search__filter.is-on {
   background: var(--c-green-soft);
   border-color: var(--c-green);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-gu-search__filterlabel {
   display: none;
@@ -176,7 +176,7 @@
   font: inherit;
   font-size: var(--fs-13);
   font-weight: 500;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -207,7 +207,7 @@
   font: inherit;
   font-size: var(--fs-13);
   font-weight: 600;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--bg);
   border: 1px solid var(--c-green-soft-2);
   border-radius: var(--r-sm);
@@ -262,7 +262,7 @@
   place-items: center;
   border-radius: var(--r-md);
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-gu-mod--blue .psh-gu-mod__ic {
   background: var(--c-blue-soft);
@@ -373,7 +373,7 @@
   height: 30px;
   border-radius: var(--r-sm);
   background: var(--bg-sunken);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 
 .psh-gu-cat__label {
@@ -437,7 +437,7 @@
   font: inherit;
   font-size: var(--fs-13);
   font-weight: 600;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: transparent;
   border: 0;
   border-radius: var(--r-sm);
@@ -458,6 +458,11 @@
   padding-bottom: var(--s-2);
   scroll-snap-type: x mandatory;
   scrollbar-width: thin;
+  /* BUG FIX: grid items default to `align-items: stretch`, so a short card
+     (e.g. "Maombi ya Urafiki") was stretched to the height of the tallest
+     card in the rail, leaving a large empty gap above its button. Cards in a
+     horizontal rail should size to their own content. */
+  align-items: start;
 }
 .psh-gu-rail > * {
   scroll-snap-align: start;
@@ -578,7 +583,7 @@
   align-items: center;
   gap: var(--s-2);
   padding: 10px var(--card-pad);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft);
 }
 
@@ -597,7 +602,7 @@
 }
 
 .psh-gu-band--biz {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft);
 }
 .psh-gu-band--channel {
@@ -695,7 +700,7 @@
   border-radius: var(--r-full);
 }
 .psh-gu-pill--open {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--bg);
 }
 .psh-gu-pill--gold {
@@ -743,7 +748,7 @@
   align-self: flex-start;
   padding: 4px 9px;
   font-size: var(--fs-12);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft);
   border-radius: var(--r-sm);
 }
@@ -822,7 +827,7 @@
   min-width: 0;
 }
 .psh-gu-preview__row span {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -858,7 +863,7 @@
   color: var(--av-gold-fg);
   background: var(--c-gold-soft);
 }
-.psh-gu-offerlabel--green { color: var(--c-green-700); background: var(--c-green-soft); }
+.psh-gu-offerlabel--green { color: var(--c-green-ink); background: var(--c-green-soft); }
 .psh-gu-offerlabel--blue { color: var(--c-blue-700); background: var(--c-blue-soft); }
 
 .psh-gu-code {
@@ -911,7 +916,7 @@
   border-radius: var(--r-sm);
 }
 .psh-gu-chip-ok {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft-2);
 }
 .psh-gu-chip-wait {
@@ -981,7 +986,7 @@
   width: 30px;
   height: 30px;
   border-radius: var(--r-sm);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--bg);
 }
 .psh-gu-privacy__text {
@@ -1050,7 +1055,7 @@
   font: inherit;
   font-size: inherit;
   font-weight: 600;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: transparent;
   border: 0;
   padding: 0;
@@ -1133,7 +1138,7 @@
   background: var(--bg-hover);
 }
 .psh-gu-fchip.is-on {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft);
   border-color: var(--c-green);
   font-weight: 600;
@@ -1477,7 +1482,7 @@
   color: var(--t-1);
 }
 .psh-gu-prod > li strong {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1496,7 +1501,7 @@
   border-radius: var(--r-full);
 }
 .psh-gu-pills--label > li {
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   background: var(--c-green-soft);
 }
 
@@ -1728,7 +1733,7 @@
   display: grid;
   place-items: center;
   background: var(--c-green-soft);
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
   border-radius: var(--r-sm);
 }
 [data-sec='channels'] .psh-gu-sechead__ic {
@@ -1816,7 +1821,7 @@
   gap: 6px;
   font-size: var(--fs-12);
   font-weight: 600;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-gu-hero__eyedot {
   width: 8px;
@@ -1959,7 +1964,7 @@
   display: grid;
   place-items: center;
   background: var(--c-green);
-  color: var(--on-green);
+  color: var(--on-green-mid);
   border-radius: var(--r-full);
 }
 .psh-gu-reqbadge__n {
@@ -1993,7 +1998,7 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--c-green-700);
+  color: var(--c-green-ink);
 }
 .psh-gu-post__title {
   margin: 0;

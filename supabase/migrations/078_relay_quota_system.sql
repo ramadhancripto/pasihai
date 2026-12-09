@@ -13,7 +13,7 @@
 -- 1. Relay Quotas Table (per-user per-day)
 -- ─────────────────────────────────────────────────────────────────
 
-CREATE TABLE IF NOT EXISTS relay_quotas (
+CREATE TABLE IF NOT EXISTS relay_daily_quotas (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   date DATE NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS relay_quotas (
 );
 
 -- Index for quota lookups
-CREATE INDEX IF NOT EXISTS idx_relay_quotas_user_date ON relay_quotas (user_id, date);
+CREATE INDEX IF NOT EXISTS idx_relay_daily_quotas_user_date ON relay_daily_quotas (user_id, date);
 
 -- ─────────────────────────────────────────────────────────────────
 -- 2. Relay Messages Table (audit log of all relayed messages)
@@ -93,18 +93,18 @@ EXCEPTION WHEN duplicate_column THEN NULL; END $$;
 -- ─────────────────────────────────────────────────────────────────
 
 -- Relay Quotas RLS
-ALTER TABLE relay_quotas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE relay_daily_quotas ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "Users can view own relay quotas" ON relay_quotas;
-CREATE POLICY "Users can view own relay quotas" ON relay_quotas
+DROP POLICY IF EXISTS "Users can view own relay quotas" ON relay_daily_quotas;
+CREATE POLICY "Users can view own relay quotas" ON relay_daily_quotas
   FOR SELECT USING (auth.uid() = user_id);
 
-DROP POLICY IF EXISTS "System can insert relay quotas" ON relay_quotas;
-CREATE POLICY "System can insert relay quotas" ON relay_quotas
+DROP POLICY IF EXISTS "System can insert relay quotas" ON relay_daily_quotas;
+CREATE POLICY "System can insert relay quotas" ON relay_daily_quotas
   FOR INSERT WITH CHECK (auth.uid() = user_id);
 
-DROP POLICY IF EXISTS "System can update relay quotas" ON relay_quotas;
-CREATE POLICY "System can update relay quotas" ON relay_quotas
+DROP POLICY IF EXISTS "System can update relay quotas" ON relay_daily_quotas;
+CREATE POLICY "System can update relay quotas" ON relay_daily_quotas
   FOR UPDATE USING (auth.uid() = user_id);
 
 -- Relay Messages RLS
@@ -137,10 +137,10 @@ CREATE POLICY "System can insert relay security events" ON relay_security_events
 -- 6. Updated_at Triggers
 -- ─────────────────────────────────────────────────────────────────
 
-DROP TRIGGER IF EXISTS update_relay_quotas_updated_at ON relay_quotas;
-CREATE TRIGGER update_relay_quotas_updated_at
-  BEFORE UPDATE ON relay_quotas
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DROP TRIGGER IF EXISTS update_relay_daily_quotas_updated_at ON relay_daily_quotas;
+CREATE TRIGGER update_relay_daily_quotas_updated_at
+  BEFORE UPDATE ON relay_daily_quotas
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ─────────────────────────────────────────────────────────────────
 -- 7. Helper Functions
@@ -168,10 +168,15 @@ DECLARE
   v_allowed BOOLEAN := FALSE;
   v_message TEXT;
 BEGIN
+  -- SECURITY DEFINER: only act for the caller, unless invoked by service_role.
+  IF COALESCE(auth.role(), 'anon') <> 'service_role' AND p_user_id IS DISTINCT FROM auth.uid() THEN
+    RETURN jsonb_build_object('allowed', FALSE, 'message', 'Not authorized for this user');
+  END IF;
+
   -- Get user profile and relay settings
   SELECT relay_enabled, relay_daily_limit_mb, relay_opted_in_at
   INTO v_profile
-  FROM profiles WHERE id = p_user_id;
+  FROM profiles WHERE user_id = p_user_id;
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('allowed', FALSE, 'message', 'User not found');
@@ -191,7 +196,7 @@ BEGIN
   -- Get today's quota
   SELECT bytes_used, messages_count
   INTO v_quota
-  FROM relay_quotas
+  FROM relay_daily_quotas
   WHERE user_id = p_user_id AND date = v_today;
 
   v_used_bytes := COALESCE(v_quota.bytes_used, 0);
@@ -215,7 +220,7 @@ BEGIN
       'limit_mb', ROUND(v_daily_limit_bytes / 1024.0 / 1024.0, 2),
       'remaining_bytes', 0
     );
-  END IF
+  END IF;
 
   -- Check hard cap
   IF v_used_bytes + p_message_size > v_hard_max_bytes THEN
@@ -224,7 +229,7 @@ BEGIN
       'message', 'Hard quota limit reached (5 MB maximum)',
       'remaining_bytes', 0
     );
-  END IF
+  END IF;
 
   -- All checks passed - authorize
   v_allowed := TRUE;
@@ -235,11 +240,11 @@ BEGIN
   VALUES (v_relay_id, p_user_id, p_device_id, p_message_id, p_message_type, p_message_size, p_recipient_id, p_encrypted);
 
   -- Update quota
-  INSERT INTO relay_quotas (user_id, date, bytes_used, messages_count)
+  INSERT INTO relay_daily_quotas (user_id, date, bytes_used, messages_count)
   VALUES (p_user_id, v_today, p_message_size, 1)
   ON CONFLICT (user_id, date) DO UPDATE SET
-    bytes_used = relay_quotas.bytes_used + p_message_size,
-    messages_count = relay_quotas.messages_count + 1,
+    bytes_used = relay_daily_quotas.bytes_used + p_message_size,
+    messages_count = relay_daily_quotas.messages_count + 1,
     updated_at = NOW();
 
   -- Log security event
@@ -264,9 +269,14 @@ DECLARE
   v_used_bytes BIGINT;
   v_remaining_bytes BIGINT;
 BEGIN
+  -- SECURITY DEFINER: only read the caller's own quota, unless service_role.
+  IF COALESCE(auth.role(), 'anon') <> 'service_role' AND p_user_id IS DISTINCT FROM auth.uid() THEN
+    RETURN jsonb_build_object('error', 'Not authorized for this user');
+  END IF;
+
   SELECT relay_enabled, relay_daily_limit_mb, relay_opted_in_at
   INTO v_profile
-  FROM profiles WHERE id = p_user_id;
+  FROM profiles WHERE user_id = p_user_id;
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('error', 'User not found');
@@ -279,7 +289,7 @@ BEGIN
 
   SELECT bytes_used, messages_count
   INTO v_quota
-  FROM relay_quotas
+  FROM relay_daily_quotas
   WHERE user_id = p_user_id AND date = v_today;
 
   v_used_bytes := COALESCE(v_quota.bytes_used, 0);
@@ -301,5 +311,11 @@ END $$;
 -- 8. Grants
 -- ─────────────────────────────────────────────────────────────────
 
-GRANT EXECUTE ON FUNCTION check_and_update_relay_quota(UUID, TEXT, TEXT, TEXT, BIGINT, TEXT, BOOLEAN) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION get_relay_quota_status(UUID) TO anon, authenticated;
+-- SECURITY DEFINER functions act on the caller's own rows only (guarded in
+-- the function bodies), so they are exposed to authenticated callers and
+-- service_role — never to anon.
+REVOKE ALL ON FUNCTION check_and_update_relay_quota(UUID, TEXT, TEXT, TEXT, BIGINT, TEXT, BOOLEAN) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION get_relay_quota_status(UUID) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION check_and_update_relay_quota(UUID, TEXT, TEXT, TEXT, BIGINT, TEXT, BOOLEAN) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION get_relay_quota_status(UUID) TO authenticated, service_role;

@@ -1,0 +1,1208 @@
+=== test-auth exit=0
+
+═══ PASIHAI Auth Tests (Batch 1) ═══
+
+── 1. Mock mode boot ──
+  ✅ 1.1: .env.example ina VITE_SUPABASE_MODE=mock
+  ✅ 1.2: supabaseClient.js ina default ya mock
+
+── 2. Publishable key acceptance ──
+  ✅ 2.1: supabaseClient.js inatumia VITE_SUPABASE_PUBLISHABLE_KEY (kupitia supabaseConfig.js)
+  ✅ 2.2: supabaseClient.js HAITUMII service_role au secret kwenye code
+
+── 3. Signup ──
+  ✅ 3.1: authService.js ipo na ina signUp method
+  ✅ 3.2: signUp inakubali email, password, metadata
+
+── 4. Login success ──
+  ✅ 4.1: authService.js ina signIn method
+  ✅ 4.2: signIn inatumia supabase.auth.signInWithPassword
+
+── 5. Login failure ──
+  ✅ 5.1: authService.js ina formatAuthError kwa error handling
+  ✅ 5.2: formatAuthError inatafsiri errors za kawaida kwa Kiswahili
+
+── 6. Session persistence ──
+  ✅ 6.1: supabaseClient.js ina persistSession: true
+  ✅ 6.2: authService.js ina getSession method
+
+── 7. Logout ──
+  ✅ 7.1: authService.js ina signOut method
+  ✅ 7.2: signOut inatumia supabase.auth.signOut()
+
+── 8. Profile association ──
+  ✅ 8.1: supabaseIdentityRepository.js ina getCurrentUser inayotumia auth
+  ✅ 8.2: supabaseIdentityRepository.js inatafuta profile kwa user_id
+
+── 9. Privileged field protection ──
+  ✅ 9.1: supabaseIdentityRepository.js HAITUMII service_role
+  ✅ 9.2: Migrations zina RLS policies kwa profiles
+
+── 10. No fake user fallback ──
+  ✅ 10.1: authService.getCurrentUser inarudisha null kwa mock mode
+  ✅ 10.2: AuthGate ina Auth gate inayorudisha Login kwa live mode
+
+── 11. Existing build/tests unbroken ──
+  ✅ 11.1: main.jsx ina AuthProvider wrapper
+  ✅ 11.2: AuthContext.jsx ipo na inatoa useAuth hook
+  ✅ 11.3: Login.jsx ipo na ina form ya email/password
+
+═══ Summary ═══
+✅ Passed: 23
+❌ Failed: 0
+   Total:  23
+=== test-background-tools exit=0
+✓ mandhari mpya ina uwazi 1 kwa chaguo-msingi, na hakuna ukungu kwenye rangi
+✓ uwazi unabanwa ndani ya 0..1 na ukungu wa picha ndani ya 0..40
+✓ mandhari ya awali si sahihi inapuuzwa bila kuvunja mandhari kuu
+✓ setBackground: kubadilisha aina kunahifadhi mandhari ya awali
+✓ setBackground: kubadilisha rangi kunabaki na mandhari ya awali ile ile
+✓ setBackground: uwazi haubadilishi mandhari ya awali
+✓ Rudisha mandhari ya awali: inabadilishana kati ya ya sasa na ya awali
+✓ Rudisha mandhari (asili): inarudisha nyeupe na uwazi 1, na inahifadhi ya zamani
+✓ export: uwazi wa rangi unachorwa juu ya msingi mweupe
+✓ export: picha bila ukungu inachorwa kwa uwazi wake, bila filter
+✓ export: ukungu wa picha unaongeza ukingo na kuweka filter ya blur
+✓ export: transparent haichori mandhari kabisa
+✓ rejista: uwazi, ukungu, rudisha ni ready; nafasi na kipimo ni planned
+
+Majaribio ya mandhari: 13 PASS
+=== test-batch-b exit=1
+
+═══ PASIHAI — Batch B Tests ═══
+
+── 1. Content Sharing Index ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 1.1: Add content to index
+  ✅ 1.2: Get content from index
+  ✅ 1.3: Query content
+  ✅ 1.4: Can share public content
+  ✅ 1.5: Cannot share private content
+  ✅ 1.6: Get stats
+  ✅ 1.7: Remove content
+
+── 2. Content Cache ──
+  ✅ 2.1: Cache post
+  ✅ 2.2: Get cached post
+  ✅ 2.3: Get posts with filters
+  ✅ 2.4: Cache comment
+  ✅ 2.5: Get comments for post
+  ✅ 2.6: Cache profile
+  ✅ 2.7: Get cached profile
+  ✅ 2.8: Get cache stats
+  ✅ 2.9: Remove post from cache
+
+── 3. Offline Actions ──
+  ✅ 3.1: Add post offline
+  ❌ 3.2: Add comment offline
+  ✅ 3.3: Toggle like offline
+  ✅ 3.4: Toggle saved offline
+  ✅ 3.5: Get offline stats
+
+── 4. Transport Interfaces ──
+  ❌ 4.1: ContentProvider interface exists
+  ❌ 4.2: LocalMessagingTransport interface exists
+  ❌ 4.3: InternetRelayTransport interface exists
+file:///C:/Users/user/Desktop/PYTHON/pasihai/pasihai/scripts/test-batch-b.mjs:206
+const contentProvider = new ContentProvider()
+                        ^
+
+TypeError: ContentProvider is not a constructor
+    at file:///C:/Users/user/Desktop/PYTHON/pasihai/pasihai/scripts/test-batch-b.mjs:206:25
+
+Node.js v26.5.1
+=== test-batch-c-integration exit=1
+
+═══ PASIHAI — Batch C Integration Tests ═══
+
+── 1. Sync Engine Integration ──
+[SyncEngine] Mock mode — hakuna sync
+[LocalDB] Upgrading from v0 to v3
+  ✅ 1.1: Sync engine starts
+[SyncEngine] Imesimama (resources zimesafishwa)
+  ✅ 1.2: Sync engine stops
+[SyncEngine] Mock mode — hakuna sync
+  ✅ 1.3: Process queue returns stats
+
+── 2. Recover Stuck Actions ──
+  ✅ 2.1: Enqueue action
+  ✅ 2.2: Mark as sending
+[Outbox] Recovered 1 stuck actions, 0 marked as failed
+  ✅ 2.4: Recover stuck actions
+  ✅ 2.5: Action recovered
+
+── 3. Offline Actions Integration ──
+  ✅ 3.1: Add post offline
+  ❌ 3.2: Post in cache
+  ✅ 3.3: Post in outbox
+  ❌ 3.4: Add comment offline
+  ❌ 3.5: Comment in cache
+
+── 4. Content Cache Integration ──
+  ✅ 4.1: Cache post from repository
+  ✅ 4.2: Cache with TTL
+  ✅ 4.3: Post expires after TTL
+  ✅ 4.4: Get posts with filters
+
+── 5. Content Sharing Index Integration ──
+  ✅ 5.1: Add content to index
+  ✅ 5.2: Query public content
+  ✅ 5.3: Can share public content
+  ✅ 5.4: Cannot share private content
+
+── 6. Idempotency Keys ──
+  ✅ 6.1: Custom idempotency key
+  ✅ 6.2: Has pending action
+  ✅ 6.3: Auto-generate idempotency key
+
+── 7. Error Handling ──
+  ✅ 7.1: Parse network error
+  ✅ 7.2: Parse auth error
+  ✅ 7.3: Network error is retryable
+  ✅ 7.4: Auth error is not retryable
+
+── 8. Database Schema Migration ──
+  ✅ 8.1: Database opens
+  ✅ 8.2: Database version is 3
+  ✅ 8.3: posts table exists
+  ✅ 8.4: comments table exists
+  ✅ 8.5: outbox table exists
+  ✅ 8.6: contentSharingIndex table exists
+  ✅ 8.7: outbox has idempotencyKey index
+
+── 9. Repository Offline Integration ──
+  ✅ 9.1: Repository imports with offline support
+  ✅ 9.2: listFeed returns array
+  ✅ 9.3: contentCache has cacheFeed method
+  ✅ 9.4: contentCache has getFeed method
+  ✅ 9.5: Cache and retrieve feed
+
+── 10. Cleanup ──
+  ✅ 9.1: Outbox cleared
+  ✅ 9.2: Content sharing index cleared
+  ✅ 9.3: Database closed
+
+═══ RESULTS: 39/42 passed, 3 failed ═══
+=== test-batch-d exit=0
+
+═══ PASIHAI — Batch D Integration Tests ═══
+
+── 1. SyncEngine Lifecycle (Memory Leak Fix) ──
+[SyncEngine] Mock mode — hakuna sync
+  ✅ 1.1: Start inaongeza online listener 1
+  ✅ 1.2: Start inaongeza offline listener 1
+  ✅ 1.3: Start ya pili haiongezi online listener
+  ✅ 1.4: Start ya pili haiongezi offline listener
+[SyncEngine] Imesimama (resources zimesafishwa)
+  ✅ 1.5: Stop inaondoa online listener
+  ✅ 1.6: Stop inaondoa offline listener
+[SyncEngine] Mock mode — hakuna sync
+[SyncEngine] Imesimama (resources zimesafishwa)
+[SyncEngine] Mock mode — hakuna sync
+[SyncEngine] Imesimama (resources zimesafishwa)
+[SyncEngine] Mock mode — hakuna sync
+[SyncEngine] Imesimama (resources zimesafishwa)
+  ✅ 1.7: Start/stop x3 hakuna memory leak
+
+── 2. OutboxManager ID/IdempotencyKey Consistency ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 2.1: ID = idempotencyKey (auto)
+  ✅ 2.2: ID = idempotencyKey (custom)
+  ✅ 2.3: Actions zina id tofauti
+  ✅ 2.4: getAction inarudisha action sahihi
+
+── 3. TTL kwa Actions za Zamani ──
+  ✅ 3.1: Old action ipo kwenye outbox
+  ✅ 3.2: Action ni ya zamani zaidi ya TTL (7 siku)
+
+── 4. Retry Jitter ──
+  ✅ 4.1: shouldRetry = false (hivi karibuni)
+  ✅ 4.2: shouldRetry = true (baada ya delay)
+  ✅ 4.3: shouldRetry = false (max retries)
+
+── 5. Error Handling Resilience ──
+  ✅ 5.1: Unknown handler imeshindwa vizuri
+  ✅ 5.2: Action bado ipo baada ya error
+
+── 6. Recover Stuck Actions ──
+[Outbox] Recovered 1 stuck actions, 0 marked as failed
+  ✅ 6.1: Recover imeshughulikia stuck action
+  ✅ 6.2: Action si stuck tena
+
+── 7. Queue Priority na Ordering ──
+  ✅ 7.1: High priority kwanza
+  ✅ 7.2: Medium priority pili
+  ✅ 7.3: Low priority mwisho
+
+── 8. SyncEngine Status na Methods ──
+  ✅ 8.1: getStatus ina isProcessing
+  ✅ 8.2: getStatus ina isOnline
+  ✅ 8.3: getStatus ina queue stats
+  ✅ 8.4: getStatus ina isLiveMode
+[SyncEngine] Imefuta sent actions 0
+  ✅ 8.5: clearSent inarudisha count
+[SyncEngine] Imefuta failed actions 0
+  ✅ 8.6: clearFailed inarudisha count
+
+── 9. Cleanup ──
+  ✅ 9.1: Outbox imefutwa
+  ✅ 9.2: Database imefungwa
+
+═══ RESULTS: 31/31 passed, 0 failed ═══
+=== test-chat-send-replay exit=0
+PASS: chat network failures remain retryable; lost-response replay accepts only the same conversation and message.
+=== test-color-styles exit=0
+✓ createStyle: maandishi yanahifadhi rangi ya maandishi na mandhari yake
+✓ createStyle: umbo linahifadhi fill na stroke tu (si upana)
+✓ createStyle: picha haina mtindo wa rangi (null)
+✓ createStyle: jina tupu linapata "Mtindo", na jina refu linakatwa
+✓ styleApplies: mtindo wa umbo haufai kwa maandishi, na kinyume chake
+✓ stylePatch: inatumia sehemu zinazofaa tu
+✓ removePatch: inarudisha sehemu alizogusa mtindo kwa thamani ya chaguo-msingi
+✓ loadStyles: hifadhi tupu/ibovu/si array inarudisha orodha tupu
+✓ loadStyles: inakataa mitindo yenye HEX batili au bila jina, na inaweka ya kwanza tu kwa id
+✓ saveStyles → loadStyles inarudi mitindo ile ile (safari ya kifaa)
+✓ saveStyles: kifaa kimejaa (setItem inatupa) inarudisha false bila kuanguka
+✓ kikomo: mitindo haizidi STYLE_MAX, na addStyle inaweka mpya mbele
+✓ deleteStyle: inaondoa id moja tu
+✓ rejista: style.reuse ni ready kwenye kundi G na ina action
+
+Majaribio ya mitindo ya rangi: 14 PASS
+=== test-color-tools exit=0
+✓ hexToRgb: #rrggbb, #rgb, bila #, herufi kubwa
+✓ hexToRgb: HEX batili inarudisha null
+✓ rgbToHex: inabana 0–255 na inatoa herufi ndogo zenye sufuri
+✓ rgbToHsl: rangi za kawaida zina thamani sahihi
+✓ hslToRgb: inarudi rangi za kawaida, na s=0 inatoa kijivu
+✓ HSL → HEX → HSL inarudi thamani karibu (hue ina maana kwa s>=25 na l 30–70)
+✓ HSL kijivu (s=0) hakina hue, na mwangaza unabaki
+✓ RGB → HEX → RGB inarudi thamani zile zile kwa rangi zote za mfano
+✓ hexToHsl: HEX batili inarudi null (haibadilishi mradi)
+✓ rejista: rangi za HEX, za hivi karibuni na RGB/HSL ni ready na zinafungua kundi G
+✓ rejista: palette, brand colours, nakili/bandika mtindo bado ni planned (bila action)
+
+Majaribio ya rangi: 11 PASS
+=== test-creative-engine exit=0
+Creative engine — modeli ya hati
+  ✓ modes zote zina ukubwa chanya na status halali
+  ✓ createDocument inatumia ukubwa wa mode; custom inabana kwenye 200..4000
+  ✓ mode yenye layers za kuanzia zinajengwa na ni halali
+  ✓ mode isiyojulikana inaanguka kwa blank
+  ✓ sanitize: schema batili inakataliwa
+  ✓ sanitize: hati si object inakataliwa
+  ✓ sanitize: javascript: na http kwenye picha vinakataliwa
+  ✓ sanitize: rangi, font, na thamani za nambari zinabanwa
+  ✓ sanitize: aina ya kipengele isiyojulikana inakataliwa
+  ✓ sanitize: kitambulisho kilichorudiwa kinabadilishwa na onyo linatolewa
+  ✓ sanitize: maandishi yanabaki maandishi (HTML haitekelezwi, herufi za udhibiti zinaondolewa)
+  ✓ sanitize: tabaka zaidi ya 200 zinakataliwa
+  ✓ normalizeLayer: aina haibadiliki kwa updateLayer, id inabaki
+  ✓ updateLayer: hakuna mabadiliko inarudisha hati ile ile
+  ✓ updateLayer: thamani mpya inatumika na hati ya zamani haibadiliki
+  ✓ addLayer: kikomo cha 200 kinafanya kazi
+  ✓ duplicateLayer: nakala iko juu ya asili, id mpya, imesogezwa
+  ✓ moveLayer: front/back/forward/backward zinafanya kazi na zinabana mipaka
+  ✓ removeLayer: inaondoa kipengele kimoja tu
+  ✓ alignLayer: centerX inaweka kipengele katikati ya turubai
+  ✓ snapPosition: karibu na katikati inavutwa na mwongozo unaonyeshwa
+  ✓ setBackground: gradient na picha vinabanwa; picha isiyo salama inakataliwa
+  ✓ makeImage: inahifadhi uwiano na inakaa ndani ya 80% ya turubai
+  ✓ makeShape: mistari haina fill, ina stroke
+Creative engine — historia (undo/redo)
+  ✓ undo na redo zinarudisha hali sahihi
+  ✓ commit mpya baada ya undo inafuta future
+  ✓ mabadiliko yenye key sawa yanaunganishwa kuwa hatua moja ya undo
+  ✓ historia inabana kwa limit
+Creative engine — jiometri ya kuhariri
+  ✓ resizeGeometry: kona ya kusini-mashariki bila mzunguko
+  ✓ resizeGeometry: kona ya kaskazini-magharibi inasogeza x,y
+  ✓ resizeGeometry: kona iliyo kinyume inabaki mahali pake, hata umbo likiwa limezungushwa
+  ✓ resizeGeometry: picha inahifadhi uwiano wake
+  ✓ resizeGeometry: haishuki chini ya ukubwa wa chini
+  ✓ rotationFor: mzunguko unaongezeka na unazunguka 360
+  ✓ rotationFor: karibu na 15° inarekebishwa; mbali haijarekebishwa
+  ✓ angleDeg: kielekezi juu ya kituo ni -90°, kulia ni 0°
+Creative engine — maandishi, maumbo, gradient
+  ✓ wrapLines: inavunja kwa upana na kuhifadhi mistari mipya
+  ✓ wrapLines: neno refu kuliko turubai linakatwa bila kupotea herufi
+  ✓ shapePrimitives: kila umbo lina primitive halali
+  ✓ gradientEndpoints: 135° inaenda chini-kulia (x1>x0, y1>y0)
+Creative engine — renderer (ctx ya kuigwa)
+  ✓ renderDocument: mandhari ya rangi imejazwa kwanza
+  ✓ renderDocument: maandishi yanachorwa mstari kwa mstari
+  ✓ renderDocument: tabaka iliyofichwa haichorwi
+  ✓ renderDocument: picha inapakiwa na kuchorwa kwa crop
+  ✓ renderDocument: picha inayoshindwa kupakiwa inatupa ExportError yenye jina la tabaka
+  ✓ renderDocument: progress inaripoti picha zinazopakiwa
+  ✓ renderDocument: bila loadImage inatupa kosa wazi
+  ✓ applyTemplate: template zote zinaundwa na ni halali
+  ✓ FONTS: fonti mbili tu ndizo zimefungwa kwenye app
+  ✓ schema version ni 1
+Creative engine — store ya miradi (kifaa)
+  ✓ saveProject: inahifadhi, revision inapanda, na listProjects inarudisha mradi
+  ✓ saveProject: revision ya zamani inazuia overwrite (CreativeConflictError)
+  ✓ saveProject: mradi usiokuwepo unakataliwa
+  ✓ miradi imetengwa kwa mtumiaji
+  ✓ saveProject: hati batili haihifadhiwi
+  ✓ saveProject: quota ya localStorage inageuzwa kuwa CreativeQuotaError
+  ✓ saveProject: mradi mkubwa kuliko kikomo unakataliwa (picha kubwa)
+  ✓ removeProject: inaondoa na inarudisha false kwa id isiyopo
+  ✓ recovery: inaandika, inasoma, na inafuta
+  ✓ recovery: data iliyoharibika inapuuzwa bila kuvunja app
+
+60 PASS, 0 FAIL
+=== test-creative-tools exit=0
+Zana — rejista
+  ✓ rejista: kila kundi A–P lina angalau zana moja
+  ✓ rejista: kitambulisho hakirudiwi
+  ✓ rejista: kila zana ina hali halali
+  ✓ rejista: zana ready/partial ina action (kwenye ACTION_IDS) au where
+  ✓ rejista: kila action kwenye ACTION_IDS inatumiwa na zana moja angalau
+  ✓ rejista: planned/service/premium zote zina maelezo (note)
+  ✓ rejista: zana ya huduma ina service, ya premium ina entitlement
+  ✓ rejista: njia za mkato hazirudiwi
+  ✓ rejista: utafutaji unapata kwa lebo, maneno muhimu, na njia ya mkato
+  ✓ rejista: ACTION_IDS zote zinaonekana kwenye msimbo wa mhariri (CreativeEditor.jsx)
+
+Zana — safu ya uwezo
+  ✓ uwezo: planned imezimwa na lebo "Mpango"
+  ✓ uwezo: service imezimwa wakati huduma haijaunganishwa
+  ✓ uwezo: service inawaka tu huduma ikiwa imeunganishwa
+  ✓ uwezo: premium imefungwa kwenye mpango wa free
+  ✓ uwezo: zana inayohitaji uteuzi imezimwa bila uteuzi, na inaeleza kwa nini
+  ✓ uwezo: zana ya maandishi haiwaki kwa picha iliyochaguliwa
+  ✓ uwezo: multi3 inahitaji vipengele vitatu
+  ✓ uwezo: paste inahitaji clipboard
+  ✓ uwezo: partial inaonyesha lebo "Sehemu" lakini inawaka
+  ✓ uwezo: hakuna zana ya AI inayodai kufanya kazi bila huduma
+  ✓ uwezo: hesabu kwa hali inalingana na rejista
+
+Vipengele vingi — shughuli za modeli
+  ✓ vingi: duplicateLayers inaweka nakala kila moja juu ya asili
+  ✓ vingi: duplicateLayers haifanyi kitu kwa orodha tupu
+  ✓ vingi: removeLayers inafuta vyote kwa mpigo mmoja
+  ✓ vingi: setLayersFlag inafunga/inaficha vyote
+  ✓ vingi: alignLayers centerX inapanga kwa mpaka wa kikundi
+  ✓ vingi: alignLayers haigusi vilivyofungwa
+  ✓ vingi: alignLayers inahitaji vipengele viwili
+  ✓ vingi: distributeLayers inaweka nafasi sawa kati ya vilivyokithiri
+  ✓ vingi: distributeLayers inahitaji vipengele vitatu
+  ✓ clipboard: copy kisha paste kunaunda vipengele vipya vyenye id mpya
+  ✓ clipboard: pasteLayers inaheshimu kikomo cha tabaka
+  ✓ clipboard: payload tupu haibadilishi hati
+
+Flip na uwazi wa renderer
+  ✓ flip: vipengele vya zamani havina flip (default = false)
+  ✓ flip: updateLayer inaweka flipX kwenye maandishi
+  ✓ flip: renderer inatumia scale(-1) kwa flipX
+  ✓ uwazi: transparent=true haichori mandhari
+  ✓ uwazi: transparent=false inachora mandhari kama kawaida
+  ✓ export: miundo mitatu yenye MIME sahihi
+
+39 PASS, 0 FAIL
+=== test-creator-studio exit=0
+Creator Studio — model
+  ✓ hali sita zinalingana na lebo zilizoombwa
+  ✓ sehemu zote 14 zinazohitajika zipo
+  ✓ ids za sehemu ni za kipekee
+  ✓ kila sehemu ina lebo, hali halali na kikundi halali
+  ✓ sehemu ya nyumbani ipo nje ya vikundi; vikundi vyote vina sehemu
+  ✓ sectionById inarudisha null kwa id isiyopo
+  ✓ mpango wa sasa ni free
+  ✓ monetization haiwezi kufunguliwa kwenye mpango wa free
+  ✓ vipengele vya premium havifunguki kwenye mpango wa free
+  ✓ vipengele vilivyopangwa / visivyounganishwa haviwezi kufunguliwa
+  ✓ kipengele cha bure kinachopatikana kinafunguka
+  ✓ kipengele kisichojulikana hakifunguki
+  ✓ mpango wa creator hauna malipo: hali yake ni Haijaunganishwa
+  ✓ catalog: ids za kipekee na hali halali
+  ✓ catalog: action halali; studio inatumia aina zilizopo kwenye POST_TYPES
+  ✓ catalog: vitu vilivyopangwa ni angalau 3 na hali yake ni Inakuja
+  ✓ catalogItemsByCategory bila neno inarudisha vitu vyote
+  ✓ catalogItemsByCategory inachuja kwa neno
+  ✓ searchSections: tupu kwa swali tupu, na inapata sehemu kwa lebo
+  ✓ urambazaji: sehemu 10 kwa mpangilio wa MASTER, kila kundi lina sehemu
+  ✓ urambazaji: kila lengo la sehemu lipo kwenye SECTIONS na sub-item zenye intent ni Create
+  ✓ urambazaji: utafutaji wa sub-items unafanya kazi na zisizo tayari hazifunguki
+  ✓ hakuna bei au sarafu bandia kwenye msimbo wa Studio
+
+Creator Studio — helper za data
+  ✓ postStats: thamani zisizo sahihi zinakuwa 0
+  ✓ interactionTotal ni jumla ya reactions, maoni na shares
+  ✓ mediaOf: chapisho lisilo na media linarudisha null; picha na video zinatambulika
+  ✓ draftTypeLabel: aina zote za POST_TYPES zina lebo ya Kiswahili; aina isiyojulikana ina chaguo-msingi
+
+27 PASS, 0 FAIL
+(node:16376) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+=== test-error-mapping exit=0
+═══ Simulating exact Supabase production errors ═══
+
+--- statuses INSERT (table doesn't exist) ---
+  ✅ 409 + PGRST205 → SCHEMA_ERROR
+  ✅ 409 + 42P01 → SCHEMA_ERROR
+  ✅ 409 + no code + permission denied for table → RLS_ERROR
+  ✅ hosted anonymous posts SELECT: 401/42501 → RLS_ERROR
+  ✅ 403 + 42501 (real RLS) → RLS_ERROR
+
+--- profiles SELECT (.single() 0 rows) ---
+  ✅ PGRST116 .single() no rows → SCHEMA_ERROR
+  ✅ 406 .single() no rows → SCHEMA_ERROR
+
+--- profiles table doesn't exist ---
+  ✅ 404 + PGRST205 profiles → SCHEMA_ERROR
+
+--- Real constraint violations ---
+  ✅ 23514 check violation → VALIDATION_ERROR
+  ✅ 23503 FK violation → VALIDATION_ERROR
+  ✅ 23502 not-null violation → VALIDATION_ERROR
+  ✅ 23505 unique violation → VALIDATION_ERROR
+
+--- Real 409 conflict (e.g., idempotency key duplicate) ---
+  ✅ 409 + no schema indicators → VALIDATION_ERROR
+
+═══ Results: 13 passed, 0 failed ═══
+=== test-export-panel exit=0
+✓ scales zinazoruhusiwa ni 1× na 2× tu
+✓ 1× inaacha ukubwa wa muundo kama ulivyo
+✓ 2× inazidisha ukubwa mara mbili
+✓ scale isiyo halali inatumia 1×
+✓ turubai kubwa kuliko kikomo inapunguzwa, uwiano unabaki
+✓ hakuna ukubwa unaozidi kikomo kwa mchanganyiko wowote
+✓ export.resolution ni ready na inafungua paneli ya P (export.panel)
+✓ zana za P zenye action zinaelekeza kwenye vitendo vilivyounganishwa, si planned
+
+Majaribio ya Export & Publish: 8 PASS
+=== test-failure-scenarios exit=0
+
+═══ PASIHAI — Failure Scenario Tests (Batch E - Part 2) ═══
+
+── 1. Network Kukatika Kabla ya Request ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 1.1: Action inabaki SENDING
+[Outbox] Recovered 1 stuck actions, 0 marked as failed
+  ✅ 1.2: recoverStuckActions() inarejesha
+  ✅ 1.3: Action sasa ni PENDING
+
+── 2. Server Kuhifadhi Lakini Response Kupotea ──
+  ✅ 2.1: Action inabaki SENT_TO_SERVER
+  ✅ 2.2: Sync engine haitaituma tena
+  ✅ 2.3: clearSent() inafuta SENT_TO_SERVER
+
+── 3. IndexedDB Kushindwa Kusasisha Status ──
+  ✅ 3.1: Action ipo kabla ya update
+  ✅ 3.2: Status ni PENDING
+  ✅ 3.3: Status imebadilika kuwa SENDING
+
+── 4. remove() Kushindwa Baada ya Server Kupokea ──
+  ✅ 4.1: Action bado ipo kwenye outbox
+  ✅ 4.2: Status ni SENT_TO_SERVER
+  ✅ 4.3: Haitatumwa tena
+  ✅ 4.4: Inaweza kufutwa baadaye
+
+── 5. App Kufungwa Action Ikiwa SENDING ──
+[Outbox] Recovered 1 stuck actions, 0 marked as failed
+  ✅ 5.1: recoverStuckActions() inarejesha
+  ✅ 5.2: Action sasa ni PENDING
+  ✅ 5.3: Retries hazijabadilika (recovery si failure)
+
+── 6. Queue Processor Mbili Kujaribu Action Ileile ──
+  ✅ 6.1: Update ya kwanza inafanikiwa
+  ✅ 6.2: Update ya pili inafanikiwa
+  ✅ 6.3: Kuna action moja tu
+
+── 7. Recovery ya Actions Zilizokwama ──
+[Outbox] Recovered 2 stuck actions, 0 marked as failed
+  ✅ 7.1: recoverStuckActions() inarejesha 2
+  ✅ 7.2: SENDING → PENDING
+  ✅ 7.3: SENT_TO_SERVER inabaki
+  ✅ 7.4: SENDING → PENDING
+
+── 8. Cleanup ──
+  ✅ 8.1: Cleanup imekamilika
+
+═══ RESULTS: 24/24 passed, 0 failed ═══
+=== test-idempotency exit=0
+
+═══ PASIHAI — Idempotency Tests (Batch E - Part 3) ═══
+
+── 1. Code Review - IdempotencyKey Parameter ──
+  ✅ 1.2: addComment handler inapitisha idempotencyKey
+  ✅ 1.3: addPost handler inapitisha idempotencyKey
+  ✅ 1.5: hideItem handler inapitisha idempotencyKey
+  ✅ 1.6: reportItem handler inapitisha idempotencyKey
+  ✅ 1.7: toggleFollow handler inapitisha idempotencyKey
+  ✅ 1.8: updateProfile handler inapitisha idempotencyKey
+
+── 2. Code Review - Repository Methods ──
+  ✅ 2.1: addPost inatumia idempotency_key
+  ✅ 2.2: addPost inashughulikia duplicate error (23505) kwa idempotency_key
+  ✅ 2.3: addComment inatumia idempotency_key
+  ✅ 2.7: hideItem inatumia idempotency_key
+  ✅ 2.8: reportItem inatumia idempotency_key
+  ✅ 2.9: toggleFollow inatumia idempotency_key
+  ✅ 2.10: updateProfile haitumii idempotency_key (UPDATE ni idempotent)
+
+── 3. Migration 016 Existence ──
+  ✅ 3.1: Migration 016 ipo
+  ✅ 3.2: Migration inaongeza idempotency_key kwa posts
+  ✅ 3.3: Migration inaongeza idempotency_key kwa comments
+  ✅ 3.4: Migration inaongeza idempotency_key kwa reactions
+  ✅ 3.5: Migration inaongeza idempotency_key kwa bookmarks
+  ✅ 3.6: Migration inaongeza idempotency_key kwa hidden_items
+  ✅ 3.7: Migration ina unique indexes
+  ✅ 3.8: Migration inatumia partial indexes
+
+── 4. Handler Signatures ──
+  ✅ 4.1: addPost(draft, options = {})
+  ✅ 4.2: addComment(itemId, text, options = {})
+  ✅ 4.5: hideItem(id, options = {})
+  ✅ 4.6: reportItem(id, reason, options = {})
+  ✅ 4.7: toggleFollow(id, on, options = {})
+  ✅ 4.8: updateProfile(patch, options = {})
+
+── 5. Duplicate Handling Logic ──
+  ✅ 5.1: addPost inajaribu kupata existing post kama duplicate
+  ✅ 5.2: addComment inajaribu kupata existing comment kama duplicate
+  ✅ 5.3: toggleLike inarudisha true kama duplicate
+  ✅ 5.4: toggleSaved inarudisha true kama duplicate
+  ✅ 5.5: hideItem inarudisha true kama duplicate
+  ✅ 5.6: reportItem inarudisha true kama duplicate
+  ✅ 5.7: toggleFollow: duplicate (23505) inakubaliwa, kisha status halisi inasomwa kutoka DB
+
+═══ RESULTS: 34/34 passed, 0 failed ═══
+=== test-image-filters exit=0
+✓ vichujio vitano vyenye ids za kipekee na lebo
+✓ kila lengo liko ndani ya mipaka ya marekebisho ya picha
+✓ nguvu 0 inarudisha hali ya kawaida kwa kila kichujio
+✓ nguvu 100 inarudisha lengo kamili la kichujio
+✓ nguvu 50 inachanganya katikati, na joto 17.5 linazungushwa hadi 18
+✓ nguvu nje ya 0–100 inabanwa
+✓ kichujio kisichojulikana kinarudisha null
+✓ vichujio havigusi ukungu (blur) wala uwazi
+✓ clearFilterPatch inarudisha sehemu tano kwenye hali ya kawaida
+✓ hasFilter: picha ya kawaida haina kichujio, na blur pekee haihesabiwi
+✓ rejista: img.presets na fx.clear ni ready kwenye kundi H na zina action
+✓ rejista: fx.blur imeondolewa kwa sababu ukungu uko kundi C (hakuna marudio)
+✓ rejista: athari zingine za kundi H bado ni planned
+✓ ACTION_IDS inajumuisha vitendo vipya vya kundi H
+
+Majaribio ya vichujio: 14 PASS
+=== test-image-tools exit=0
+✓ picha mpya ina temperature, tint na kivuli kwa chaguo-msingi
+✓ temperature na tint zinabanwa ndani ya -100..100
+✓ kivuli cha picha kinasafishwa (blur hadi 80)
+✓ uwiano 1:1 kwenye picha pana: kata katikati, upana unabaki sawa na urefu
+✓ uwiano 9:16 kwenye picha pana: kata kwa upana
+✓ uwiano kwenye picha ndefu: kata kwa urefu
+✓ uwiano wa asili unarudisha picha nzima
+✓ tintColor: 0/0 ni null (hakuna athari)
+✓ tintColor: joto chanya linapunguza bluu na kijani, nyekundu inabaki 255
+✓ tintColor: joto hasi linapunguza nyekundu, bluu inabaki 255
+✓ tintColor: tint chanya (magenta) linapunguza kijani tu
+✓ tintColor: tint hasi (kijani) linapunguza nyekundu na bluu
+✓ drawImage bila tint wala kivuli: drawImage moja, hakuna fillRect
+✓ drawImage na tint: multiply kisha destination-in (uwazi wa PNG unabaki)
+✓ drawImage na kivuli: picha inachorwa mara mbili (kivuli kwanza)
+✓ filter ya picha bado inafanya kazi bila mabadiliko ya kawaida
+✓ rejista: uwiano, kivuli, rudisha na joto ni ready na vina vitendo au maelezo
+
+Majaribio ya picha: 17 PASS
+=== test-live-method-coverage exit=0
+repository methods called by the app: 243
+without a live implementation: 0
+=== test-live-notification-mapping exit=0
+(node:7272) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS: live notification mapping, server-side unread filtering, uncapped count, and visible permission errors.
+=== test-local-db exit=0
+
+═══ PASIHAI — Local Database & Outbox Tests ═══
+
+── 0. Setup ──
+  ✅ 0.1: fake-indexeddb installed
+
+── 1. Local database — open/close ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 1.1: localDb.open() succeeds
+  ✅ 1.2: Database is open
+  ✅ 1.3: Database name is "pasihai"
+  ✅ 1.4: Database version is 3 (v3 adds contentSharingIndex)
+
+── 2. Posts store — CRUD operations ──
+  ✅ 2.1: posts.put() succeeds
+  ✅ 2.2: posts.get() returns post
+  ✅ 2.3: posts.getAll() returns array
+  ✅ 2.4: posts.getByIndex() works
+  ✅ 2.5: posts.count() returns number
+  ✅ 2.6: posts.put() updates post
+  ✅ 2.7: posts.delete() removes post
+
+── 3. Outbox manager — enqueue/queue ──
+  ✅ 3.1: outboxManager.enqueue() returns action
+  ✅ 3.2: Action has pending status
+  ✅ 3.3: Action has idempotency key
+  ✅ 3.4: Enqueue second action
+  ✅ 3.5: getQueue() returns array
+  ✅ 3.6: Queue sorted by priority
+  ✅ 3.7: getQueue({ status }) filters
+  ✅ 3.8: count() returns counts
+
+── 4. Outbox manager — status updates ──
+  ✅ 4.1: updateStatus() changes status
+  ✅ 4.2: Status updated to sent
+  ✅ 4.3: Failed status with error
+  ✅ 4.4: Retries incremented
+
+── 5. Outbox manager — retry logic ──
+  ✅ 5.1: shouldRetry() false for non-failed
+  ✅ 5.2: shouldRetry() false at max retries
+  ✅ 5.3: shouldRetry() logic exists
+  ✅ 5.4: getRetryableActions() returns array
+
+── 6. Outbox manager — duplicate prevention ──
+  ✅ 6.1: hasPendingAction() finds existing pending
+  ✅ 6.2: hasPendingAction() false for non-existing
+
+── 7. Outbox manager — cleanup ──
+  ✅ 7.1: clearSent() returns count
+  ✅ 7.2: Sent action removed
+  ✅ 7.3: clear() removes all
+
+── 8. Offline scenarios ──
+  ✅ 8.1: Multiple actions queued offline
+  ✅ 8.2: Actions persist across restart
+  ✅ 8.3: High priority action first
+
+── 9. Cleanup ──
+  ✅ 9.1: Cleanup completed
+
+═══ RESULTS: 37/37 passed, 0 failed ═══
+=== test-logout-wipe exit=0
+[LocalDB] Upgrading from v0 to v3
+✓ kabla ya logout: cache ina post ya mtumiaji A
+✓ authService.signOut inaita wipeLocalPrivateData → localDb.destroy
+[LocalDB] Upgrading from v0 to v3
+✓ baada ya logout: cache ya IndexedDB haina data ya mtumiaji A
+✓ baada ya logout: localStorage ya PasiHai imesafishwa
+
+Logout wipe: 4/4 zimepita
+=== test-notification-contract exit=0
+✓ mock.listNotifications ipo
+✓ live.listNotifications ipo (inaoana na notificationService)
+✓ mock.markRead ipo
+✓ live.markRead ipo (inaoana na notificationService)
+✓ mock.markAllRead ipo
+✓ live.markAllRead ipo (inaoana na notificationService)
+✓ mock.countUnread ipo
+✓ live.countUnread ipo (inaoana na notificationService)
+✓ mock items zina unread + userId
+✓ live mapper inaweka unread + userId
+✓ live.markAllRead bila Supabase inarusha kosa la wazi (si mafanikio bandia) — Taarifa hazikuwekwa kama zimesomwa. Jaribu tena.
+
+Notification contract: 11/11 zimepita
+=== test-offline-comments exit=0
+[LocalDB] Upgrading from v0 to v3
+[SyncEngine] Imesimama (resources zimesafishwa)
+[SyncEngine] Imekamilika: 0/1 succeeded
+[SyncEngine] Imekamilika: 1/1 succeeded
+PASS: offline comment survives reopen, stays account-scoped, and retries a lost server reply without duplicates.
+=== test-offline-home-feed exit=0
+(node:17384) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[LocalDB] Upgrading from v0 to v3
+PASS: offline Home restores an IndexedDB snapshot across reopen, isolates accounts, surfaces permission denial, and replaces stale snapshots on reconnect.
+=== test-offline exit=0
+
+═══ PASIHAI — Offline & Persistence Tests ═══
+
+── 1. storage.js utility ──
+  ✅ 1.1: storage.set returns boolean
+  ✅ 1.2: storage.get returns saved value
+  ✅ 1.3: storage.get returns default
+  ✅ 1.4: storage.remove deletes key
+  ✅ 1.5: storage handles complex objects
+  ✅ 1.6: storage.getInfo returns info object
+  ✅ 1.7: storage.clearAll removes data — removed 4 items
+  ✅ 1.8: clearAll removes all PASIHAI data
+
+── 2. User preferences persistence ──
+  ✅ 2.1: getPrefs returns object
+  ✅ 2.2: getPrefs has contentInterests
+  ✅ 2.3: savePrefs returns updated prefs
+  ✅ 2.4: getPrefs reflects saved changes
+  ✅ 2.5: savePrefs merges patches
+  ✅ 2.6: Preferences persist across imports
+
+── 3. Online/offline detection (structure) ──
+  ✅ 3.1: useOnlineStatus module exists
+  ✅ 3.2: useOnlineStatusWithHistory exists
+  ✅ 3.3: default export exists
+
+── 4. Repository mode selection ──
+  ✅ 4.1: REPOSITORY_MODE is "mock"
+  ✅ 4.2: contentRepository exists
+  ✅ 4.3: identityRepository exists
+  ✅ 4.4: chatRepository exists
+  ✅ 4.5: activityRepository exists
+  ✅ 4.6: catalogRepository exists
+  ✅ 4.7: systemRepository exists
+  ✅ 4.8: contentRepository.listFeed exists
+  ✅ 4.9: contentRepository.toggleLike exists
+  ✅ 4.10: waitForSupabaseRepos exists
+
+── 5. SSR safety ──
+  ✅ 5.1: storage works in Node.js
+  ✅ 5.2: storage.getInfo.available is false in Node.js
+  ✅ 5.3: memory fallback works
+  ✅ 5.4: memory fallback remove works
+
+── 6. Offline data contracts ──
+  ✅ 6.1: mockContentRepository.listFeed works offline
+  ✅ 6.2: mockIdentityRepository.getCurrentUser works offline
+  ✅ 6.3: mockActivityRepository.listNotifications works offline
+  ✅ 6.4: supabaseContentRepository.listFeed returns [] in mock mode
+  ✅ 6.5: supabaseIdentityRepository returns null in mock mode
+
+── 7. Pending queue contract (structure only — implementation missing) ──
+  ✅ 7.1: systemRepository.listQueue exists
+  ✅ 7.2: systemRepository.syncQueue exists
+  ✅ 7.3: systemRepository.enqueue exists
+  ✅ 7.4: listQueue returns array
+  ✅ 7.5: syncQueue returns result
+
+═══ RESULTS: 41/41 passed, 0 failed ═══
+=== test-outbox-replay exit=0
+PASS: signed-out feed, profile and Spaces do not call REST
+[LocalDB] Upgrading from v0 to v3
+[SyncEngine] Imesimama (resources zimesafishwa)
+[SyncEngine] Imekamilika: 0/1 succeeded
+[SyncEngine] Imekamilika: 0/0 succeeded
+[SyncEngine] Imekamilika: 1/1 succeeded
+[SyncEngine] Imekamilika: 0/1 succeeded
+PASS: offline post survives IndexedDB reopen; owner-scoped retry, lost reply deduplication, server acknowledgement, permanent failure retention
+[SyncEngine] Imesimama (resources zimesafishwa)
+=== test-outbox-safety exit=0
+
+═══ PASIHAI — Outbox Safety Tests (Batch E) ═══
+
+── 1. SENT_TO_SERVER Status ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 1.1: SENT_TO_SERVER si PENDING
+  ✅ 1.2: SENT_TO_SERVER si retryable
+  ✅ 1.3: Action ipo na status SENT_TO_SERVER
+
+── 2. clearSent() Inafuta SENT_TO_SERVER ──
+  ✅ 2.1: Kuna actions 2 kabla ya clearSent
+  ✅ 2.2: clearSent() inafuta actions 2
+  ✅ 2.3: Outbox haina actions baada ya clearSent
+
+── 3. Action Iliyoshindwa Kufutwa Haipotei ──
+  ✅ 3.1: Action bado ipo kwenye outbox
+  ✅ 3.2: Status ni SENT_TO_SERVER
+  ✅ 3.3: Sync engine haitaituma tena
+  ✅ 3.4: Action inaweza kufutwa baadaye
+
+── 4. STATUS Enum Ina SENT_TO_SERVER ──
+  ✅ 4.1: STATUS.SENT_TO_SERVER ipo
+  ✅ 4.2: STATUS.PENDING ipo
+  ✅ 4.3: STATUS.SENDING ipo
+  ✅ 4.4: STATUS.SENT ipo
+  ✅ 4.5: STATUS.FAILED ipo
+  ✅ 4.6: STATUS.CANCELLED ipo
+
+── 5. Count Inahesabu SENT_TO_SERVER ──
+  ✅ 5.1: Pending count ni 2
+  ✅ 5.2: SENT_TO_SERVER count ni 1
+  ✅ 5.3: SENT count ni 1
+  ✅ 5.4: Total count ni 4
+
+── 6. Cleanup ──
+  ✅ 6.1: Cleanup imekamilika
+
+═══ RESULTS: 21/21 passed, 0 failed ═══
+=== test-panel-config exit=0
+✓ picha na graphic: Tabaka + Kurasa
+✓ story: Tabaka + Scenes
+✓ carousel na slideshow: Tabaka + Slaidi
+✓ video: Tabaka + Ratiba ya video
+✓ tabo ni "ready" moja tu (Tabaka); zingine zina lebo ya mpango
+
+5 PASS, 0 FAIL
+=== test-planned-groups exit=0
+✓ makundi sita ya display tu: F, K, L, M, N, O
+✓ muhtasari upo kwa makundi haya, na haupo kwa makundi mengine
+✓ jina la kundi linatoka kwenye rejista (lebo za spec)
+✓ hesabu zinalingana na ukaguzi: F 10, K 9, L 11, M 6, N 7 planned + 2 service
+✓ hakuna zana ya display tu iliyo ready/partial (premium inaruhusiwa kwa O tu)
+✓ O: huduma 12 na premium 1 (jumla 13), zote zikiwa hazijaunganishwa
+✓ hakuna zana ya display tu yenye action (hakuna kitendo cha kuigiza)
+✓ kila kipengele kina lebo ya hali inayoeleweka
+✓ N inaonyesha huduma mbili (transcription, voice) zikiwa hazijaunganishwa
+✓ vidokezo vya planned vinabaki kwenye muhtasari
+
+Majaribio ya makundi ya display tu: 10 PASS
+=== test-post-studio exit=0
+Post content — aina na templates
+  ✓ kila aina ina template chaguo-msingi inayoiunga mkono
+  ✓ templates zina id, version na layout
+  ✓ templatesFor(article) ni Makala pekee
+  ✓ template isiyoungwa haibadilishi aina (createContent inaanguka kwa default)
+  ✓ aina isiyojulikana → text
+Post content — sanitize na usalama
+  ✓ HTML inabaki kama maandishi (haitekelezwi)
+  ✓ ukubwa usiopo kwenye allowlist unarudi default
+  ✓ rangi isiyo kwenye palette inarudi default
+  ✓ background isiyo kwenye allowlist → none
+  ✓ control characters zinaondolewa
+  ✓ urefu wa heading unakatwa hadi 120
+  ✓ options hazizidi 4
+Post content — uthibitishaji
+  ✓ article bila heading → si ok
+  ✓ article kamili → ok (conclusion si lazima)
+  ✓ poll yenye chaguo moja → si ok
+  ✓ poll yenye chaguo zinazorudiwa → si ok
+  ✓ poll sahihi → ok
+  ✓ text tupu → si ok
+Post content — uhifadhi (serialize/parse)
+  ✓ text ya kawaida inabaki plain (hakuna envelope)
+  ✓ article inahifadhiwa kama envelope na inasomeka tena
+  ✓ envelope iliyoharibika → null (hakuna crash)
+  ✓ envelope yenye aina isiyojulikana → null
+  ✓ plainText ya envelope inarudisha maandishi yote bila JSON
+  ✓ plainText ya maandishi ya kawaida ni yenyewe
+Post content — kubadilisha aina
+  ✓ kubadilisha Article→Text na content ipo → needsConfirm
+  ✓ kubadilisha na uthibitisho → aina mpya, template default
+  ✓ kubadilisha bila maudhui yanayopotea → hakuna confirm
+Muundo — contrast (WCAG AA ≥ 4.5 kwa maandishi)
+  ✓ kila rangi ya palette (isiyo onDark) inasomeka kwenye nyeupe
+  ✓ kila rangi inayotolewa na picker inasomeka kwenye background yake
+  ✓ picker haitoi nyeupe kwenye background nyepesi, lakini inaitoa bila background
+Rasimu za kifaa (local, revision, owner)
+  ✓ save → list → get → rasimu ipo na revision 1
+  ✓ kuhifadhi tena kwa revision sahihi → revision 2, id ileile
+  ✓ revision isiyolingana → DraftConflictError (hakuna overwrite)
+  ✓ rasimu ya mtumiaji mmoja haionekani kwa mwingine
+  ✓ bila user ID → kosa wazi, si kuhifadhi
+  ✓ removeDraft inafuta rasimu ya mmiliki tu
+  ✓ storage inayoshindwa → kosa linarushwa (si success ya uongo)
+
+Post Studio tests: 37 PASS, 0 FAIL
+=== test-production-shell exit=1
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+browserType.launch: Executable doesn't exist at C:\Users\user\AppData\Local\ms-playwright\chromium-1140\chrome-win\chrome.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     npx playwright install                                              ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+    at C:\Users\user\Desktop\PYTHON\pasihai\pasihai\scripts\test-production-shell.mjs:8:32
+    at C:\Users\user\Desktop\PYTHON\pasihai\pasihai\async node:internal\modules\esm\loader:650:26 {
+  name: 'Error'
+}
+
+Node.js v26.5.1
+=== test-quick-post exit=0
+Quick Post — tags/mentions
+  ✓ tag inaondoa # ya mwanzo na nafasi
+  ✓ tag yenye nafasi inakataliwa
+  ✓ tag tupu inakataliwa
+  ✓ tag yenye herufi 31 inakataliwa
+  ✓ tag yenye alama za HTML inakataliwa
+  ✓ handle inaongeza @
+  ✓ handle yenye @ tayari inabaki
+  ✓ handle yenye nafasi inakataliwa
+Quick Post — insertAtRange
+  ✓ inaingiza mwishoni
+  ✓ inabadilisha selection
+  ✓ selection nje ya mpaka inabanwa
+Quick Post — publishOutcome (hakuna "imehifadhiwa" bila id)
+  ✓ post bila id → failed
+  ✓ null → failed
+  ✓ id tupu ya string → failed
+  ✓ temp- id → pending (si published)
+  ✓ id halisi katika live → published
+  ✓ id ya demo (si live) → local, si published
+  ✓ id ya demo katika live mode bado ni published tu kama backend ilirudisha
+Quick Post — ujumbe wa hali
+  ✓ published inasema "Imechapishwa."
+  ✓ pending haisemi imechapishwa
+  ✓ local inaonyesha demo
+  ✓ failed haisemi imehifadhiwa
+Quick Post — formatMediaSize
+  ✓ bytes
+  ✓ KB
+  ✓ MB
+  ✓ batili → tupu
+
+Quick Post tests: 26 PASS, 0 FAIL
+=== test-repair-verification exit=1
+
+── Repair Verification Tests ──
+node:internal/modules/esm/load:193
+    throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes);
+          ^
+
+Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Received protocol 'c:'
+    at throwIfUnsupportedURLScheme (node:internal/modules/esm/load:193:11)
+    at defaultLoadSync (node:internal/modules/esm/load:146:3)
+    at #loadAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:809:12)
+    at #loadSync (node:internal/modules/esm/loader:841:53)
+    at ModuleLoader.load (node:internal/modules/esm/loader:790:26)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:501:31)
+    at #getOrCreateModuleJobAfterResolve (node:internal/modules/esm/loader:567:36)
+    at afterResolve (node:internal/modules/esm/loader:614:52)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:620:12)
+    at node:internal/modules/esm/loader:639:32 {
+  code: 'ERR_UNSUPPORTED_ESM_URL_SCHEME'
+}
+
+Node.js v26.5.1
+=== test-saved-post-retrieval exit=0
+PASS: saved posts return real mapped text and author, omit inaccessible posts, and surface permission errors.
+=== test-shape-tools exit=0
+✓ mstatili wenye radius: rx inafuata radius, ikibanwa na nusu ya upana/urefu
+✓ mstatili bila radius: rx ni 0 (hakuna mabadiliko kwa data ya zamani)
+✓ umbo la zamani la "rounded" bado linatoa rx
+✓ kivuli cha umbo kinasafishwa na alpha isiyokuwepo ni 1 (data ya zamani)
+✓ shadowCss: hex + alpha inakuwa rgba; alpha 1 inabaki sawa
+✓ kivuli chenye uwazi 35% hakigeuki kuwa nyeusi kamili (kasoro iliyorekebishwa)
+✓ drawShape bila kivuli: kujaza kunachorwa bila shadowBlur
+✓ drawShape na kivuli: kujaza kunachorwa na kivuli, na save/restore zimeoanishwa
+✓ presets: ni nne, ids za kipekee, na kila moja ina lebo
+✓ preset "Kidonge": umbo la mviringo lenye radius ya nusu ya urefu mfupi
+✓ preset "Mpaka tu": hakuna kujaza, mpaka mweusi wa 8px, bila kivuli
+✓ preset inaweza kutumika na kubanwa na normalizeLayer bila hitilafu
+✓ preset isiyojulikana inarudisha null
+✓ rejista: maumbo ni ready na ni kundi E; kuchora bure bado ni planned
+
+Majaribio ya maumbo: 14 PASS
+=== test-supabase-config exit=0
+
+--- Supabase config tests ---
+  PASS: Empty environment uses mock mode without problems
+  PASS: Production requires an explicit mode instead of silently enabling mock
+  PASS: Production can explicitly select a mock test build
+  PASS: Mock mode without URL or key has no problems
+  PASS: URL and key without mode produce an explicit problem
+  PASS: Mock mode with URL and key produces an explicit problem
+  PASS: Live mode without URL and key reports both problems
+  PASS: ANON_KEY alone is not accepted as the configured key name
+  PASS: Valid URL and publishable key allow live mode
+  PASS: Whitespace around configuration values is trimmed
+  PASS: Mode Live with mixed case is normalised
+  PASS: URL without a scheme is rejected
+  PASS: HTTP external URLs are rejected but local HTTP URLs are accepted
+  PASS: sb_secret_ keys are refused
+  PASS: Legacy service_role JWT is refused and anon JWT is allowed
+  PASS: Configured service_role JWT is blocked even in mock mode
+  PASS: Mode is case-insensitive for LIVE, Live and surrounding whitespace
+  PASS: Unknown mode produces a visible problem
+
+RESULTS: 18 passed, 0 failed
+=== test-supabase-repos exit=0
+
+═══ PASIHAI — Supabase Repository Tests ═══
+
+── 1. supabaseFeedMapper ──
+  ✅ 1.1: text post mapped
+  ✅ 1.1: id preserved
+  ✅ 1.1: kind = text
+  ✅ 1.1: userId = author_id
+  ✅ 1.1: text preserved
+  ✅ 1.1: visibility preserved
+  ✅ 1.1: stats.reactions
+  ✅ 1.1: stats.comments
+  ✅ 1.1: stats.shares
+  ✅ 1.1: ageMinutes ≈ 30 — got 30
+  ✅ 1.1: source = post
+  ✅ 1.1: filters includes posts
+  ✅ 1.2: image kind
+  ✅ 1.2: media.url
+  ✅ 1.2: media.tone
+  ✅ 1.2: filters includes picha
+  ✅ 1.3: reel kind
+  ✅ 1.3: reel source
+  ✅ 1.3: reel filters
+  ✅ 1.4: poll kind
+  ✅ 1.4: poll.question
+  ✅ 1.4: poll.options
+  ✅ 1.5: product → image kind
+  ✅ 1.5: product label
+  ✅ 1.6: null input → null
+  ✅ 1.7: live mapped
+  ✅ 1.7: live kind
+  ✅ 1.7: live source
+  ✅ 1.7: live state
+  ✅ 1.7: live viewers
+  ✅ 1.7: live speakers
+  ✅ 1.8: feed has 3 items
+  ✅ 1.8: feed has post + image + live
+
+── 2. Repository contracts (mock mode) ──
+  ✅ 2.1: listFeed → []
+  ✅ 2.2: listMyPosts → []
+  ✅ 2.3: listHidden → []
+  ✅ 2.4: listLikes → []
+  ✅ 2.5: listSaved → []
+  ✅ 2.6: listVotes → {}
+  ✅ 2.7: getStatuses → []
+  ✅ 2.7a: deleteStatus inarudisha deleted=false bila live backend
+  ✅ 2.8: getCurrentUser → null
+  ✅ 2.9: listUsers → []
+  ✅ 2.10: listFollowed → []
+  ✅ 2.11: getEntityVocabulary → has roles
+  ✅ 2.11: vocabulary has actions
+
+── 3. Write operations (Phase 1B stubs) ──
+  ✅ 3.1: toggleLike → false au kosa la wazi
+  ✅ 3.2: toggleSaved → false au kosa la wazi
+  ✅ 3.3: addComment → null au kosa la wazi
+  ✅ 3.4: addPost → null au kosa la wazi
+  ✅ 3.5: hideItem → false au kosa la wazi
+  ✅ 3.6: reportItem → false au kosa la wazi
+  ✅ 3.7: toggleFollow → state 'error' (si mafanikio bandia) au kosa la wazi
+  ✅ 3.8: updateProfile → null au kosa la wazi
+  ✅ 3.9: addStatus → null/kosa la wazi bila Supabase
+
+── 4. Composition root (index.js) ──
+  ✅ 4.1: contentRepository exported
+  ✅ 4.2: identityRepository exported
+  ✅ 4.3: activityRepository exported
+  ✅ 4.4: catalogRepository exported
+  ✅ 4.5: chatRepository exported
+  ✅ 4.6: gunduaRepository exported
+  ✅ 4.7: spacesRepository exported
+  ✅ 4.8: contentRepository = mock (mode=mock)
+
+── 5. Feed service integration (mock mode) ──
+  ✅ 5.1: getFeed returns items — 19 items
+  ✅ 5.2: getFeed returns tab
+  ✅ 5.3: getFeed returns total
+
+═══ RESULTS: 66/66 passed, 0 failed ═══
+(node:2692) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+=== test-supplemental exit=0
+
+═══ PASIHAI — Supplemental Tests ═══
+
+── 1. Duplicate Submission Prevention ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 1.1: Action ya kwanza imeongezwa
+[Outbox] Duplicate action duplicate-test-key-001 — kurudisha iliyopo
+  ✅ 1.2: Duplicate inazuiliwa au kufutwa
+  ✅ 1.3: Kuna action moja tu kwenye queue
+
+── 2. Concurrent Processing Safety ──
+[SyncEngine] Mock mode — hakuna sync
+[SyncEngine] Mock mode — hakuna sync
+  ✅ 2.1: Concurrent calls hazijasababisha error
+  ✅ 2.2: Results zina format sahihi
+
+── 3. Content Cache Integrity ──
+  ✅ 3.1: Post imerudishwa kutoka cache
+  ✅ 3.2: Comment imerudishwa kutoka cache
+  ✅ 3.3: Post imefutwa kutoka cache
+
+── 4. Action Status Transitions ──
+  ✅ 4.1: Initial status ni PENDING
+  ✅ 4.2: Status imebadilika kuwa SENDING
+  ✅ 4.3: Status imebadilika kuwa SENT
+  ✅ 4.4: Action imefutwa
+
+── 5. Outbox Statistics Accuracy ──
+  ✅ 5.1: Pending count ni sahihi
+  ✅ 5.2: Sending count ni sahihi
+  ✅ 5.3: Failed count ni sahihi
+  ✅ 5.4: Total count ni sahihi
+
+── 6. Cleanup ──
+  ✅ 6.1: Cleanup imekamilika
+
+═══ RESULTS: 17/17 passed, 0 failed ═══
+=== test-sync exit=0
+
+═══ PASIHAI — Sync Engine Tests ═══
+
+── 1. Error handling — parseSupabaseError ──
+  ✅ 1.1: Network error detected
+  ✅ 1.2: Network error is retryable
+  ✅ 1.3: Auth error detected
+  ✅ 1.4: Auth error not retryable
+  ✅ 1.5: RLS error detected
+  ✅ 1.6: RLS error not retryable
+  ✅ 1.7: Schema error detected
+  ✅ 1.8: Schema error not retryable
+  ✅ 1.9: Error has timestamp
+  ✅ 1.10: Error toJSON works
+
+── 2. Sync engine — structure ──
+  ✅ 2.1: syncEngine exists
+  ✅ 2.2: syncEngine.start exists
+  ✅ 2.3: syncEngine.stop exists
+  ✅ 2.4: syncEngine.processQueue exists
+  ✅ 2.5: syncEngine.getStatus exists
+  ✅ 2.6: syncEngine.retryAction exists
+
+── 3. Sync engine — getStatus ──
+[LocalDB] Upgrading from v0 to v3
+  ✅ 3.1: getStatus returns object
+  ✅ 3.2: Status has isProcessing
+  ✅ 3.3: Status has isOnline
+  ✅ 3.4: Status has queue stats
+  ✅ 3.5: Status has isLiveMode
+
+── 4. Sync engine — processQueue (mock mode) ──
+[SyncEngine] Mock mode — hakuna sync
+  ✅ 4.1: processQueue returns stats
+  ✅ 4.2: Mock mode — nothing processed
+
+── 5. Outbox + sync integration ──
+  ✅ 5.1: Enqueue action
+  ✅ 5.2: Action is pending
+  ✅ 5.3: Queue has action
+[SyncEngine] Mock mode — hakuna sync
+  ✅ 5.4: Mock mode — no processing
+  ✅ 5.5: Action still pending
+
+── 6. Retry logic ──
+  ✅ 6.1: Action marked as failed
+  ✅ 6.2: Retries incremented
+  ✅ 6.3: shouldRetry returns boolean
+  ✅ 6.4: getRetryableActions returns array
+
+── 7. Conflict handling ──
+  ✅ 7.1: Conflict error detected
+  ✅ 7.2: Conflict error is retryable
+
+── 8. Duplicate prevention ──
+  ✅ 8.1: Enqueue with idempotency key
+  ✅ 8.2: hasPendingAction detects duplicate
+  ✅ 8.3: hasPendingAction false for non-existing
+
+── 9. Cleanup ──
+  ✅ 9.1: Outbox cleared
+
+═══ RESULTS: 38/38 passed, 0 failed ═══
+=== test-text-tools exit=0
+✓ tabaka mpya za maandishi zina thamani za chaguo-msingi (data ya zamani inaendelea)
+✓ orodha isiyo sahihi inarudi kwa none
+✓ displayText: bila orodha ni maandishi yale yale
+✓ displayText: vitone na namba kwa kila aya
+✓ drawText bila mstari haichori mistari ya ziada
+✓ mstari chini unachora mstari mmoja chini ya kila mstari wa maandishi
+✓ mstari wa katikati uko juu ya chini ya maandishi, na chini ya mstari wa juu
+✓ mstari unafuata mpangilio: katikati na kulia vinaanza kwenye x sahihi
+✓ mistari yote miwili kwa mistari mingi ya orodha
+✓ rejista: mstari na orodha ni ready na vina vitendo vilivyosajiliwa
+✓ rejista: gradient, glow na curve bado ni planned
+
+Majaribio ya maandishi: 11 PASS

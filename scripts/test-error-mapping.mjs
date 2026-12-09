@@ -34,12 +34,15 @@ assert('409 + 42P01', parseSupabaseError({
   details: null, hint: null, status: 409
 }, 'addStatus'), 'SCHEMA_ERROR');
 
-// Some PostgREST returns 409 + no code + "permission denied for table"
+// A relation-level denial is a permission failure, not a missing table.
 assert('409 + no code + permission denied for table', parseSupabaseError({
   code: undefined,
   message: 'permission denied for table statuses',
   details: null, hint: null, status: 409
-}, 'addStatus'), 'SCHEMA_ERROR');
+}, 'addStatus'), 'RLS_ERROR');
+assert('hosted anonymous posts SELECT: 401/42501', parseSupabaseError({
+  code: '42501', message: 'permission denied for table posts', status: 401
+}, 'listFeed'), 'RLS_ERROR');
 
 // Real RLS — table EXISTS but policy blocks INSERT — MUST stay RLS_ERROR
 assert('403 + 42501 (real RLS)', parseSupabaseError({

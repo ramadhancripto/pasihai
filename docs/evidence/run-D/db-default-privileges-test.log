@@ -1,0 +1,7 @@
+PASS  new SECURITY DEFINER function: anon cannot EXECUTE
+PASS  new function: PUBLIC has no EXECUTE
+PASS  new function: authenticated can EXECUTE
+PASS  contact_friend_state(uuid): anon no, authenticated yes
+PASS  contact_message_gate(uuid): anon no, authenticated yes
+
+RESULTS: 5/5 passed

@@ -79,7 +79,7 @@ export function SpaceCard({ s, onOpen, onJoin, busy = false }) {
         aria-label={`${s.name} — ${familyLabel(s.type)}`}
         data-tone={s.cover || 'green'}
       >
-        {s.img ? <img className="psh-spc__bandImg" src={s.img} alt="" aria-hidden="true" /> : null}
+        {s.img ? <img className="psh-spc__bandImg" src={s.img} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = 'none' }} /> : null}
         <span className="psh-spc__ic" aria-hidden="true">
           <Icon size={22} />
         </span>
@@ -148,7 +148,7 @@ export function ChannelCard({ c, onOpen, onFollow, busy = false }) {
         aria-label={`${c.name} — Channel`}
         data-tone={c.cover || 'blue'}
       >
-        {c.img ? <img className="psh-spc__bandImg" src={c.img} alt="" aria-hidden="true" /> : null}
+        {c.img ? <img className="psh-spc__bandImg" src={c.img} alt="" aria-hidden="true" onError={(e) => { e.currentTarget.style.display = 'none' }} /> : null}
         <span className="psh-spc__ic" aria-hidden="true">
           <IconMegaphone size={22} />
         </span>
@@ -210,7 +210,7 @@ export function SpaceHeader({ s, onBack, onJoin, onLeave, onManage, busy = false
   return (
     <header className="psh-sph">
       <div className="psh-sph__band" data-tone={s.cover || 'green'} aria-hidden="true">
-        {s.img ? <img className="psh-sph__bandImg" src={s.img} alt="" /> : null}
+        {s.img ? <img className="psh-sph__bandImg" src={s.img} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} /> : null}
       </div>
       <div className="psh-sph__top">
         <button type="button" className="psh-sph__back" onClick={onBack} aria-label="Rudi kwenye orodha ya Spaces">

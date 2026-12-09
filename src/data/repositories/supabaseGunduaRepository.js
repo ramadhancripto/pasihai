@@ -303,8 +303,46 @@ export const supabaseGunduaRepository = {
     }
   },
 
+  /* Audio rooms reuse live_sessions (mode = 'Sauti', 015): the schema
+     already models them, so do not keep a second engine or a stub. */
   async getRooms(filters = {}) {
-    return [] // Audio rooms not yet in schema
+    if (!isSupabaseLive || !supabase) return []
+    try {
+      const { data, error } = await supabase
+        .from('live_sessions')
+        .select('*')
+        .eq('state', 'live')
+        .eq('visibility', 'public')
+        .eq('mode', 'Sauti')
+        .order('viewers_count', { ascending: false })
+        .limit(20)
+
+      if (error) throw error
+
+      return (data || []).map(s => ({
+        id: s.id,
+        kind: 'room',
+        type: 'room',
+        name: s.title,
+        title: s.title,
+        host: s.host_id,
+        hostId: s.host_id,
+        listeners: s.viewers_count,
+        state: s.state,
+        liveNow: true,
+        category: s.category,
+        mada: s.category ? [s.category] : [],
+        tone: 'green',
+        place: { mji: '', mkoa: '', nchi: 'Tanzania' },
+        visibility: 'public',
+        reach: ['global', 'online'],
+        when: ['live_sasa', 'leo'],
+      }))
+    } catch (err) {
+      const parsed = handleError(err, 'getRooms')
+      if (parsed?.code === 'SCHEMA_ERROR') return []
+      throw parsed
+    }
   },
 
   async getMode(mode, filters = {}) {
