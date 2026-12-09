@@ -13,6 +13,7 @@
 
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
 import { parseSupabaseError } from '../../utils/errors.js'
+import { sanitizeOrFilterTerm } from './postgrestFilter.js'
 
 function handleError(error, context) {
   const parsed = parseSupabaseError(error, context)
@@ -438,7 +439,8 @@ export const supabaseGunduaRepository = {
       return { people: [], businesses: [], channels: [], communities: [], groups: [], live: [], total: 0 }
     }
     try {
-      const q = String(query).trim()
+      // Safisha neno kabla ya kuliweka ndani ya .or() (kinga ya filter injection)
+      const q = sanitizeOrFilterTerm(query)
       if (!q) {
         return { people: [], businesses: [], channels: [], communities: [], groups: [], live: [], total: 0 }
       }

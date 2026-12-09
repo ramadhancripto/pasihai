@@ -1,3 +1,10 @@
+-- !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+-- USIENDESHE / DO NOT RUN — weakens RLS (security audit 2026-12).
+-- Script hii inalegeza au inaondoa RLS policies na inaweza kufichua
+-- data ya watumiaji. Imehifadhiwa kwa historia tu. Tumia migrations
+-- zilizokaguliwa katika supabase/migrations badala yake.
+-- See PASIHAI_FULL_REAL_SYSTEM_IMPLEMENTATION_REPORT.md.
+-- !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 -- ══════════════════════════════════════════════════════════════
 -- PASIHAI — FIX KAMILI: Endesha hii kwenye Supabase SQL Editor
 --

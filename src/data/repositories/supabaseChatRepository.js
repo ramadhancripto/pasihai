@@ -22,6 +22,7 @@ import { chatFilters, chatSettings } from '../mock.js'
 import { groupMemberLimit } from '../../config/groupLimits.js'
 import { normalizeDraftSettings, rowToSettings, settingsToRow } from './groupSettingsShape.js'
 import { supabaseFriendshipRepository } from './supabaseFriendshipRepository.js'
+import { sanitizeOrFilterTerm } from './postgrestFilter.js'
 import { messages as localMessages, metadata as localMeta } from '../../utils/localDatabase.js'
 
 /* ── Hakuna implementation ya live bado → kosa la wazi (si success ya uongo) ── */
@@ -745,7 +746,8 @@ export const supabaseChatRepository = {
 
   /* ── READ: Search conversations/messages/people ───────────── */
   async search(query = '') {
-    const q = query.trim().toLowerCase()
+    // Safisha neno kabla ya kuliweka ndani ya .or() (kinga ya filter injection)
+    const q = sanitizeOrFilterTerm(query).toLowerCase()
     if (!q || !isSupabaseLive || !supabase) return { conversations: [], messages: [], people: [] }
     try {
       const { data: { user } } = await supabase.auth.getUser()

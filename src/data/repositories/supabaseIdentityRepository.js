@@ -18,6 +18,7 @@
 
 import { supabase, isSupabaseLive, requireCurrentSession } from '../../lib/supabaseClient.js'
 import { parseSupabaseError } from '../../utils/errors.js'
+import { sanitizeOrFilterTerm } from './postgrestFilter.js'
 
 /* ── Error handling helper ────────────────────────────────── */
 function handleError(error, context) {
@@ -275,10 +276,12 @@ export const supabaseIdentityRepository = {
   /* ── SEARCH: Users by name/handle (for @mentions) ───────── */
   async searchUsers(query, limit = 8) {
     if (!isSupabaseLive || !supabase) return []
-    if (!query || query.length < 2) return []
+    // Safisha neno kabla ya kuliweka ndani ya .or() (kinga ya filter injection)
+    const term = sanitizeOrFilterTerm(query)
+    if (term.length < 2) return []
 
     try {
-      const pattern = `%${query}%`
+      const pattern = `%${term}%`
       const { data, error } = await supabase
         .from('profiles')
         .select('user_id, display_name, handle, avatar_url, user_type')
