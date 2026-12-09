@@ -1,3 +1,24 @@
+// PasiHai — relay-quota Edge Function
+//
+// Inaidhinisha ujumbe mmoja wa Internet Relay dhidi ya quota ya kila siku ya
+// mtumiaji (default 3 MB, kikomo 5 MB, ujumbe ≤ 20 KB).
+//
+// Mabadiliko (2026-12):
+// * Inatumia RPC za migration 078 (check_and_update_relay_quota,
+//   get_relay_quota_status, set_relay_consent) kwa JWT ya mtumiaji mwenyewe,
+//   hivyo auth.uid() na ulinzi wa SECURITY DEFINER vinafanya kazi. Service-role
+//   key HAIHITAJIKI tena hapa.
+// * Hapo awali function ilisoma jedwali lisilokuwepo (`relay_quotas`), ilitafuta
+//   profiles kwa `id` (safu sahihi ni `user_id`) na ilirudisha `allowed: true`
+//   hata pale kurekodi kulipofeli. Sasa kosa lolote la DB linarudishwa kama kosa.
+//
+// Routes:
+//   GET  → hali ya quota ya leo
+//   POST { device_id, message_id, message_type, message_size, recipient_id?, encrypted? }
+//        → { allowed, remaining_bytes, message, relay_id? }
+//   POST { action: 'consent', enabled: boolean, daily_limit_mb?: number }
+//        → hali ya quota baada ya kubadilisha ridhaa
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 
@@ -7,8 +28,6 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 }
 
-const DAILY_LIMIT_DEFAULT = 3 * 1024 * 1024 // 3 MB
-const DAILY_LIMIT_MAX = 5 * 1024 * 1024 // 5 MB
 const MESSAGE_SIZE_LIMIT = 20 * 1024 // 20 KB per message
 
 const ELIGIBLE_MESSAGE_TYPES = [
@@ -16,23 +35,26 @@ const ELIGIBLE_MESSAGE_TYPES = [
   'delivery_ack',
   'notification',
   'system',
-  'emergency'
+  'emergency',
 ]
 
 interface RelayRequest {
-  device_id: string
-  message_type: string
-  message_size: number
-  message_id: string
+  action?: string
+  device_id?: string
+  message_type?: string
+  message_size?: number
+  message_id?: string
   recipient_id?: string
   encrypted?: boolean
+  enabled?: boolean
+  daily_limit_mb?: number
 }
 
-interface RelayResponse {
-  allowed: boolean
-  remaining_bytes: number
-  message: string
-  relay_id?: string
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
 
 serve(async (req) => {
@@ -41,241 +63,120 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    const supabase = createClient(supabaseUrl, supabaseKey)
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+    if (!supabaseUrl || !anonKey) {
+      return json({ allowed: false, message: 'Relay quota service is not configured' }, 500)
+    }
 
     const authHeader = req.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ allowed: false, message: 'Missing authorization' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return json({ allowed: false, message: 'Missing authorization' }, 401)
     }
+
+    // Client inayobeba JWT ya mtumiaji — RLS na auth.uid() vinatumika.
+    const supabase = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
 
     const { data: { user }, error: authError } = await supabase.auth.getUser(
-      authHeader.replace('Bearer ', '')
+      authHeader.slice('Bearer '.length),
     )
-
     if (authError || !user) {
-      return new Response(
-        JSON.stringify({ allowed: false, message: 'Invalid token' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+      return json({ allowed: false, message: 'Invalid token' }, 401)
     }
 
-    if (req.method === 'POST') {
-      return await handleRelayRequest(req, supabase, user.id)
-    } else if (req.method === 'GET') {
+    if (req.method === 'GET') {
       return await handleQuotaQuery(supabase, user.id)
     }
+    if (req.method === 'POST') {
+      let body: RelayRequest
+      try {
+        body = await req.json()
+      } catch {
+        return json({ allowed: false, message: 'Invalid JSON body' }, 400)
+      }
+      if (body.action === 'consent') {
+        return await handleConsent(supabase, body)
+      }
+      return await handleRelayRequest(supabase, user.id, body)
+    }
 
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'Method not allowed' }),
-      { status: 405, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    return json({ allowed: false, message: 'Method not allowed' }, 405)
   } catch (error) {
     console.error('Relay quota error:', error)
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'Internal server error' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    return json({ allowed: false, message: 'Internal server error' }, 500)
   }
 })
 
-async function handleRelayRequest(req: Request, supabase: any, userId: string): Promise<Response> {
-  const body: RelayRequest = await req.json()
-
-  // Validate request
-  if (!body.device_id || !body.message_type || !body.message_size || !body.message_id) {
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'Missing required fields' }),
-      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+// deno-lint-ignore no-explicit-any
+async function handleRelayRequest(supabase: any, userId: string, body: RelayRequest): Promise<Response> {
+  const size = Number(body.message_size)
+  if (!body.device_id || !body.message_type || !body.message_id || !Number.isFinite(size) || size <= 0) {
+    return json({ allowed: false, message: 'Missing required fields' }, 400)
   }
-
-  // Check message type eligibility
   if (!ELIGIBLE_MESSAGE_TYPES.includes(body.message_type)) {
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'Message type not eligible for relay' }),
-      { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    return json({ allowed: false, message: 'Message type not eligible for relay' }, 403)
+  }
+  if (size > MESSAGE_SIZE_LIMIT) {
+    return json({ allowed: false, message: `Message too large (max ${MESSAGE_SIZE_LIMIT} bytes)` }, 413)
   }
 
-  // Check message size limit
-  if (body.message_size > MESSAGE_SIZE_LIMIT) {
-    return new Response(
-      JSON.stringify({ allowed: false, message: `Message too large (max ${MESSAGE_SIZE_LIMIT} bytes)` }),
-      { status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+  const { data, error } = await supabase.rpc('check_and_update_relay_quota', {
+    p_user_id: userId,
+    p_device_id: String(body.device_id).slice(0, 200),
+    p_message_id: String(body.message_id).slice(0, 200),
+    p_message_type: body.message_type,
+    p_message_size: Math.floor(size),
+    p_recipient_id: body.recipient_id ? String(body.recipient_id).slice(0, 200) : null,
+    p_encrypted: body.encrypted === true,
+  })
+
+  if (error) {
+    // Hakuna "allowed: true" ikiwa kurekodi kumefeli.
+    console.error('check_and_update_relay_quota failed:', error)
+    return json({ allowed: false, message: 'Relay quota check failed', code: error.code ?? null }, 502)
+  }
+  if (!data || data.allowed !== true) {
+    const msg = data?.message || 'Relay not allowed'
+    const status = /quota|limit/i.test(msg) ? 429 : 403
+    return json({ allowed: false, remaining_bytes: data?.remaining_bytes ?? 0, message: msg }, status)
   }
 
-  // Get user's relay settings and quota
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('relay_enabled, relay_daily_limit_mb, relay_opted_in_at')
-    .eq('id', userId)
-    .single()
-
-  if (profileError || !profile) {
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'User profile not found' }),
-      { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-  }
-
-  // Check if user has opted in
-  if (!profile.relay_enabled || !profile.relay_opted_in_at) {
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'Internet Relay not enabled. Please opt in first.' }),
-      { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-  }
-
-  // Get or create today's quota record
-  const today = new Date().toISOString().split('T')[0]
-  const { data: quota, error: quotaError } = await supabase
-    .from('relay_quotas')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('date', today)
-    .single()
-
-  const dailyLimitBytes = (profile.relay_daily_limit_mb || 3) * 1024 * 1024
-  const hardMaxBytes = DAILY_LIMIT_MAX
-
-  if (dailyLimitBytes > hardMaxBytes) {
-    return new Response(
-      JSON.stringify({ allowed: false, message: 'Daily limit exceeds maximum allowed' }),
-      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-  }
-
-  const usedBytes = quota?.bytes_used || 0
-  const remainingBytes = Math.max(0, dailyLimitBytes - usedBytes)
-
-  // Check if request would exceed quota
-  if (usedBytes + body.message_size > dailyLimitBytes) {
-    return new Response(
-      JSON.stringify({
-        allowed: false,
-        message: `Daily quota exceeded (${Math.round(usedBytes / 1024 / 1024)} MB / ${Math.round(dailyLimitBytes / 1024 / 1024)} MB used)`,
-        remaining_bytes: 0
-      }),
-      { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-  }
-
-  // Check if hard max would be exceeded
-  if (usedBytes + body.message_size > hardMaxBytes) {
-    return new Response(
-      JSON.stringify({
-        allowed: false,
-        message: `Hard quota limit reached (${Math.round(hardMaxBytes / 1024 / 1024)} MB maximum)`,
-        remaining_bytes: 0
-      }),
-      { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-  }
-
-  // Generate relay ID
-  const relayId = `relay_${crypto.randomUUID()}`
-
-  // Record the relay usage
-  const { error: insertError } = await supabase
-    .from('relay_messages')
-    .insert({
-      id: relayId,
-      user_id: userId,
-      device_id: body.device_id,
-      message_id: body.message_id,
-      message_type: body.message_type,
-      message_size: body.message_size,
-      recipient_id: body.recipient_id,
-      encrypted: body.encrypted || false,
-      created_at: new Date().toISOString()
-    })
-
-  if (insertError) {
-    console.error('Failed to record relay message:', insertError)
-  }
-
-  // Update quota
-  const { error: updateError } = await supabase
-    .from('relay_quotas')
-    .upsert({
-      user_id: userId,
-      date: today,
-      bytes_used: usedBytes + body.message_size,
-      messages_count: (quota?.messages_count || 0) + 1,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'user_id,date' })
-
-  if (updateError) {
-    console.error('Failed to update quota:', updateError)
-  }
-
-  // Log security event
-  await supabase
-    .from('relay_security_events')
-    .insert({
-      user_id: userId,
-      event_type: 'relay_allowed',
-      relay_id: relayId,
-      message_type: body.message_type,
-      message_size: body.message_size,
-      bytes_used_after: usedBytes + body.message_size,
-      created_at: new Date().toISOString()
-    })
-
-  return new Response(
-    JSON.stringify({
-      allowed: true,
-      remaining_bytes: dailyLimitBytes - usedBytes - body.message_size,
-      message: 'Relay authorized',
-      relay_id: relayId
-    }),
-    { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-  )
+  return json({
+    allowed: true,
+    remaining_bytes: data.remaining_bytes,
+    message: data.message || 'Relay authorized',
+    relay_id: data.relay_id,
+  })
 }
 
+// deno-lint-ignore no-explicit-any
 async function handleQuotaQuery(supabase: any, userId: string): Promise<Response> {
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('relay_enabled, relay_daily_limit_mb, relay_opted_in_at')
-    .eq('id', userId)
-    .single()
-
-  if (profileError || !profile) {
-    return new Response(
-      JSON.stringify({ error: 'User not found' }),
-      { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+  const { data, error } = await supabase.rpc('get_relay_quota_status', { p_user_id: userId })
+  if (error) {
+    console.error('get_relay_quota_status failed:', error)
+    return json({ error: 'Relay quota status unavailable', code: error.code ?? null }, 502)
   }
+  if (!data || data.error) {
+    return json({ error: data?.error || 'User not found' }, 404)
+  }
+  return json(data)
+}
 
-  const today = new Date().toISOString().split('T')[0]
-  const { data: quota } = await supabase
-    .from('relay_quotas')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('date', today)
-    .single()
-
-  const dailyLimitBytes = (profile.relay_daily_limit_mb || 3) * 1024 * 1024
-  const usedBytes = quota?.bytes_used || 0
-  const remainingBytes = Math.max(0, dailyLimitBytes - usedBytes)
-
-  return new Response(
-    JSON.stringify({
-      relay_enabled: profile.relay_enabled,
-      opted_in: !!profile.relay_opted_in_at,
-      daily_limit_mb: profile.relay_daily_limit_mb || 3,
-      hard_max_mb: 5,
-      used_mb: Math.round(usedBytes / 1024 / 1024 * 100) / 100,
-      remaining_mb: Math.round(remainingBytes / 1024 / 1024 * 100) / 100,
-      messages_today: quota?.messages_count || 0,
-      percent_used: Math.round((usedBytes / (profile.relay_daily_limit_mb * 1024 * 1024)) * 100)
-    }),
-    { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-  )
+// deno-lint-ignore no-explicit-any
+async function handleConsent(supabase: any, body: RelayRequest): Promise<Response> {
+  if (typeof body.enabled !== 'boolean') {
+    return json({ error: '`enabled` must be a boolean' }, 400)
+  }
+  const { data, error } = await supabase.rpc('set_relay_consent', {
+    p_enabled: body.enabled,
+    p_daily_limit_mb: Number.isFinite(Number(body.daily_limit_mb)) ? Number(body.daily_limit_mb) : 3,
+  })
+  if (error) {
+    console.error('set_relay_consent failed:', error)
+    return json({ error: 'Could not record relay consent', code: error.code ?? null }, 502)
+  }
+  return json(data)
 }

@@ -7,6 +7,18 @@
 -- * User opt-in requirement
 -- * Per-message authorization
 -- * Usage tracking and audit logging
+--
+-- REVIEW 2026-12 (work/pasihai-real-system-completion):
+-- * Wateja (authenticated) HAWARUHUSIWI tena kuandika moja kwa moja kwenye
+--   relay_daily_quotas / relay_messages / relay_security_events. Hapo awali
+--   policy za INSERT/UPDATE ziliruhusu mtumiaji kuweka bytes_used = 0 na
+--   kukwepa quota. Maandishi yote sasa yanapita kwenye RPC za SECURITY DEFINER.
+-- * `relay_daily_limit_mb || 3` ilikuwa concatenation ya maandishi (kosa la
+--   aina) — sasa ni COALESCE.
+-- * SECURITY DEFINER functions zina `SET search_path = public, pg_temp`.
+-- * Imeongezwa set_relay_consent() ili ridhaa (opt-in) irekodiwe na seva.
+-- Faili hili ni idempotent (IF NOT EXISTS / DROP POLICY IF EXISTS /
+-- CREATE OR REPLACE) — bado HAIJATUMIKA kwenye hosted DB; kagua kabla ya kuendesha.
 -- ═══════════════════════════════════════════════════════════════
 
 -- ─────────────────────────────────────────────────────────────────
@@ -99,13 +111,9 @@ DROP POLICY IF EXISTS "Users can view own relay quotas" ON relay_daily_quotas;
 CREATE POLICY "Users can view own relay quotas" ON relay_daily_quotas
   FOR SELECT USING (auth.uid() = user_id);
 
+-- Hakuna INSERT/UPDATE kwa wateja: quota inaandikwa na RPC pekee.
 DROP POLICY IF EXISTS "System can insert relay quotas" ON relay_daily_quotas;
-CREATE POLICY "System can insert relay quotas" ON relay_daily_quotas
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
-
 DROP POLICY IF EXISTS "System can update relay quotas" ON relay_daily_quotas;
-CREATE POLICY "System can update relay quotas" ON relay_daily_quotas
-  FOR UPDATE USING (auth.uid() = user_id);
 
 -- Relay Messages RLS
 ALTER TABLE relay_messages ENABLE ROW LEVEL SECURITY;
@@ -115,12 +123,7 @@ CREATE POLICY "Users can view own relay messages" ON relay_messages
   FOR SELECT USING (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "System can insert relay messages" ON relay_messages;
-CREATE POLICY "System can insert relay messages" ON relay_messages
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
-
 DROP POLICY IF EXISTS "System can update relay messages" ON relay_messages;
-CREATE POLICY "System can update relay messages" ON relay_messages
-  FOR UPDATE USING (auth.uid() = user_id);
 
 -- Relay Security Events RLS
 ALTER TABLE relay_security_events ENABLE ROW LEVEL SECURITY;
@@ -129,9 +132,8 @@ DROP POLICY IF EXISTS "Users can view own relay security events" ON relay_securi
 CREATE POLICY "Users can view own relay security events" ON relay_security_events
   FOR SELECT USING (auth.uid() = user_id);
 
+-- Kumbukumbu za usalama haziwezi kughushiwa na mteja.
 DROP POLICY IF EXISTS "System can insert relay security events" ON relay_security_events;
-CREATE POLICY "System can insert relay security events" ON relay_security_events
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
 
 -- ─────────────────────────────────────────────────────────────────
 -- 6. Updated_at Triggers
@@ -155,7 +157,7 @@ CREATE OR REPLACE FUNCTION check_and_update_relay_quota(
   p_message_size BIGINT,
   p_recipient_id TEXT DEFAULT NULL,
   p_encrypted BOOLEAN DEFAULT FALSE
-) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$
+) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_profile RECORD;
   v_quota RECORD;
@@ -188,7 +190,7 @@ BEGIN
   END IF;
 
   -- Calculate limits
-  v_daily_limit_bytes := (v_profile.relay_daily_limit_mb || 3) * 1024 * 1024;
+  v_daily_limit_bytes := COALESCE(v_profile.relay_daily_limit_mb, 3) * 1024 * 1024;
   IF v_daily_limit_bytes > 5 * 1024 * 1024 THEN
     v_daily_limit_bytes := 5 * 1024 * 1024;
   END IF;
@@ -203,6 +205,12 @@ BEGIN
   v_remaining_bytes := GREATEST(0, v_daily_limit_bytes - v_used_bytes);
 
   -- Check message size limit (20 KB per message)
+  IF p_message_size IS NULL OR p_message_size <= 0 THEN
+    RETURN jsonb_build_object('allowed', FALSE, 'message', 'Invalid message size', 'remaining_bytes', 0);
+  END IF;
+  IF p_message_type IS NULL OR p_message_type NOT IN ('text','delivery_ack','notification','system','emergency') THEN
+    RETURN jsonb_build_object('allowed', FALSE, 'message', 'Message type not eligible for relay', 'remaining_bytes', 0);
+  END IF;
   IF p_message_size > 20 * 1024 THEN
     RETURN jsonb_build_object(
       'allowed', FALSE,
@@ -260,7 +268,7 @@ BEGIN
 END $$;
 
 -- Function to get user's relay quota status
-CREATE OR REPLACE FUNCTION get_relay_quota_status(p_user_id UUID) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$
+CREATE OR REPLACE FUNCTION get_relay_quota_status(p_user_id UUID) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_profile RECORD;
   v_quota RECORD;
@@ -282,7 +290,7 @@ BEGIN
     RETURN jsonb_build_object('error', 'User not found');
   END IF;
 
-  v_daily_limit_bytes := (v_profile.relay_daily_limit_mb || 3) * 1024 * 1024;
+  v_daily_limit_bytes := COALESCE(v_profile.relay_daily_limit_mb, 3) * 1024 * 1024;
   IF v_daily_limit_bytes > 5 * 1024 * 1024 THEN
     v_daily_limit_bytes := 5 * 1024 * 1024;
   END IF;
@@ -298,13 +306,44 @@ BEGIN
   RETURN jsonb_build_object(
     'relay_enabled', v_profile.relay_enabled,
     'opted_in', v_profile.relay_opted_in_at IS NOT NULL,
-    'daily_limit_mb', v_profile.relay_daily_limit_mb || 3,
+    'daily_limit_mb', LEAST(COALESCE(v_profile.relay_daily_limit_mb, 3), 5),
     'hard_max_mb', 5,
     'used_mb', ROUND(v_used_bytes / 1024.0 / 1024.0, 2),
     'remaining_mb', ROUND(v_remaining_bytes / 1024.0 / 1024.0, 2),
     'messages_today', COALESCE(v_quota.messages_count, 0),
-    'percent_used', ROUND((v_used_bytes::NUMERIC / (v_profile.relay_daily_limit_mb * 1024 * 1024)) * 100, 2)
+    'percent_used', ROUND((v_used_bytes::NUMERIC / NULLIF(v_daily_limit_bytes, 0)) * 100, 2)
   );
+END $$;
+
+-- Ridhaa ya mtumiaji (opt-in / opt-out) — inarekodiwa na seva pamoja na tukio la usalama.
+CREATE OR REPLACE FUNCTION set_relay_consent(p_enabled BOOLEAN, p_daily_limit_mb INT DEFAULT 3)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_limit INT := LEAST(GREATEST(COALESCE(p_daily_limit_mb, 3), 1), 5);
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_enabled THEN
+    UPDATE profiles SET relay_enabled = TRUE, relay_daily_limit_mb = v_limit,
+           relay_opted_in_at = NOW(), relay_opted_out_at = NULL
+     WHERE user_id = v_uid;
+  ELSE
+    UPDATE profiles SET relay_enabled = FALSE, relay_opted_out_at = NOW()
+     WHERE user_id = v_uid;
+  END IF;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Profile not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  INSERT INTO relay_security_events (user_id, event_type, details)
+  VALUES (v_uid, CASE WHEN p_enabled THEN 'opt_in' ELSE 'opt_out' END,
+          jsonb_build_object('daily_limit_mb', v_limit));
+
+  RETURN get_relay_quota_status(v_uid);
 END $$;
 
 -- ─────────────────────────────────────────────────────────────────
@@ -319,3 +358,6 @@ REVOKE ALL ON FUNCTION get_relay_quota_status(UUID) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION check_and_update_relay_quota(UUID, TEXT, TEXT, TEXT, BIGINT, TEXT, BOOLEAN) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION get_relay_quota_status(UUID) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION set_relay_consent(BOOLEAN, INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION set_relay_consent(BOOLEAN, INT) TO authenticated;

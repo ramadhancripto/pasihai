@@ -1,997 +1,721 @@
-
-import { generateUUID } from './transmissionProtocol.js'
-import { createMessageEnvelope, DELIVERY_STATES, TRANSPORT_TYPES, PRIORITY } from './transmissionProtocol.js'
-import { isDeviceTrusted, getTrustLevel, addTrustedDevice, updateDeviceLastSeen, isDeviceBlocked } from './deviceIdentity.js'
-import { supabase } from '../lib/supabaseClient.js'
-
 /**
  * PASIHAI — INTERNET RELAY TRANSPORT ADAPTER
  *
- * Implements the Internet Relay transport for essential communication
- * when direct internet is unavailable.
+ * Transport ya WebSocket kwenda kwenye relay server ya PasiHai kwa mawasiliano
+ * muhimu tu (maandishi, delivery acks, notifications, system, emergency).
  *
- * Policy:
- * - Explicit user opt-in required
- * - Default quota: 3 MB/day
- * - Hard cap: 5 MB/day
- * - Only for essential communication (text messages, delivery acks, notifications)
- * - NO media, videos, images, files, or general content
- * - Explicit user consent and transparent data accounting
+ * Sera:
+ * - Ridhaa ya wazi ya mtumiaji inahitajika (enableRelay({ consent: true })).
+ *   Transport HAIWASHWI yenyewe wakati wa initialize — hata kama config ya
+ *   zamani ilisema `enabled: true`.
+ * - Quota ya kila siku: default 3 MB, kikomo 5 MB, ujumbe ≤ 20 KB.
+ *   Quota inayoamua ni ya server (Edge Function `relay-quota`, migration 078);
+ *   hesabu ya hapa ni ya kuonyesha tu.
+ * - Hakuna media/faili/video.
+ *
+ * Mabadiliko (2026-12) — toleo la awali lilikuwa na:
+ *   * `sendMessage` nne zilizojirudia (moja ilijiita yenyewe bila mwisho),
+ *   * vigezo visivyofafanuliwa (`privateKey`, `publicKey`, `registerMessage`),
+ *   * private key inayotolewa (extractable) iliyohifadhiwa kwenye localStorage,
+ *   * URL ya server iliyoandikwa ndani ya code, na `connectToRelayServer`
+ *     ambayo haikuwahi ku-resolve,
+ *   * forwarding ya "store for later" iliyokuwa no-op lakini ikiripoti mafanikio,
+ *   * kujiwasha yenyewe kutoka localStorage bila ridhaa.
+ * Sasa:
+ *   * Njia moja ya kutuma (`sendMessage`) + `_wsSend` ya ndani.
+ *   * URL inatoka `VITE_RELAY_URL`; ikikosekana → kosa NOT_CONFIGURED.
+ *   * Funguo za kusaini ni zile za `deviceIdentity` (hakuna mfumo wa pili wa
+ *     funguo); public JWK pekee ndiyo inayotumwa.
+ *   * Kifaa hiki hakifanyi forwarding kwa vifaa vingine kupitia relay hii —
+ *     routing ni kazi ya server. Ujumbe usio wetu unakataliwa kwa ack.
+ *
+ * HALI: Hakuna relay server ndani ya repo hii. Transport hii haijajaribiwa
+ * dhidi ya server halisi.
  */
 
-const RELAY_SERVER_URL = 'https://relay.pasihai.app' // Would be configurable
+import { initializeDeviceIdentity } from './deviceIdentity.js'
+import { getSupabaseClient } from '../lib/supabaseClient.js'
+
 const RELAY_API_VERSION = 'v1'
 const DEFAULT_DAILY_LIMIT_MB = 3
 const HARD_MAX_DAILY_LIMIT_MB = 5
-const MESSAGE_TTL_HOURS = 24
-const MAX_HOPS = 5
+const MAX_RELAY_MESSAGE_BYTES = 20 * 1024
+const CONNECT_TIMEOUT_MS = 10000
+const ACK_TIMEOUT_MS = 10000
+const HEARTBEAT_MS = 30000
+const SYNC_MS = 60000
+const MAX_RECONNECT_ATTEMPTS = 5
+const RECONNECT_BASE_DELAY_MS = 5000
+const DELIVERED_IDS_LIMIT = 2000
 
-const RELAY_MESSAGE_TYPES = {
-  RELAY_MESSAGE: 'relay_message',
-  RELAY_ACK: 'relay_ack',
-  FETCH_MESSAGES: 'fetch_messages',
-  FETCH_ACK: 'fetch_ack',
-  QUOTA_INFO: 'quota_info',
-  QUOTA_ACK: 'quota_ack',
-  ENABLE_RELAY: 'enable_relay',
-  DISABLE_RELAY: 'disable_relay',
-  HEARTBEAT: 'heartbeat',
-  HEARTBEAT_ACK: 'heartbeat_ack'
-}
+const CONFIG_STORAGE_KEY = 'pasihai_relay_config'
+const USAGE_STORAGE_KEY = 'pasihai_relay_usage'
+// Toleo la zamani lilihifadhi private key hapa kama JWK — tunaifuta.
+const LEGACY_KEYS_STORAGE_KEY = 'pasihai_relay_keys'
 
-const ELIGIBLE_MESSAGE_TYPES = [
-  'text',
-  'delivery_ack',
-  'notification',
-  'system',
-  'emergency'
-]
+const ELIGIBLE_MESSAGE_TYPES = ['text', 'delivery_ack', 'notification', 'system', 'emergency']
 
-const MAX_RELAY_MESSAGE_BYTES = 20 * 1024 // 20 KB per message
-
-const RELAY_STATES = {
+export const RELAY_STATES = {
   DISABLED: 'disabled',
-  ENABLED: 'enabled',
   CONNECTING: 'connecting',
   CONNECTED: 'connected',
-  SYNCING: 'syncing',
+  DISCONNECTING: 'disconnecting',
+  DISCONNECTED: 'disconnected',
   ERROR: 'error',
-  QUOTA_EXCEEDED: 'quota_exceeded'
+  QUOTA_EXCEEDED: 'quota_exceeded',
 }
 
-const RELAY_EVENTS = {
+export const RELAY_EVENTS = {
   MESSAGE_RECEIVED: 'message_received',
   MESSAGE_SENT: 'message_sent',
   QUOTA_WARNING: 'quota_warning',
   QUOTA_EXCEEDED: 'quota_exceeded',
   CONNECTED: 'connected',
   DISCONNECTED: 'disconnected',
-  ERROR: 'error'
+  ERROR: 'error',
 }
 
 const DEFAULT_RELAY_CONFIG = {
-  dailyLimitMB: DEFAULT_DAILY_LIMIT_MB,
-  hardMaxMB: HARD_MAX_DAILY_LIMIT_MB,
   enabled: false,
-  autoAccept: false,
-  allowedSenders: [], // Empty = all trusted contacts
+  consentedAt: null,
+  dailyLimitMB: DEFAULT_DAILY_LIMIT_MB,
   blockedSenders: [],
-  forwardToContacts: false,
-  storeAndForward: true
+}
+
+function relayError(code, message) {
+  const err = new Error(message)
+  err.code = code
+  return err
+}
+
+function today() {
+  return new Date().toISOString().split('T')[0]
+}
+
+function byteLength(value) {
+  return new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value)).length
+}
+
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let s = ''
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
+  return btoa(s)
+}
+
+function fromBase64(b64) {
+  const s = atob(b64)
+  const bytes = new Uint8Array(s.length)
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i)
+  return bytes
+}
+
+// Muundo thabiti wa data inayosainiwa (bila `signature`).
+function signingPayload(envelope) {
+  const { signature: _sig, ...rest } = envelope
+  const keys = Object.keys(rest).sort()
+  return JSON.stringify(rest, keys)
+}
+
+function readJson(key) {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeJson(key, value) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, JSON.stringify(value))
+  } catch (e) {
+    console.warn('[InternetRelayTransport] Storage write failed:', e)
+  }
+}
+
+export function getRelayServerUrl() {
+  const url = (import.meta.env && import.meta.env.VITE_RELAY_URL) || ''
+  return String(url).trim().replace(/\/+$/, '')
 }
 
 class InternetRelayTransport {
   constructor() {
-    this.state = 'disabled'
+    this.state = RELAY_STATES.DISABLED
     this.config = { ...DEFAULT_RELAY_CONFIG }
-    this.usage = {
-      sentMB: 0,
-      receivedMB: 0,
-      lastReset: new Date().toISOString().split('T')[0],
-      sessions: 0
-    }
-    this.messageQueue = []
+    this.usage = { date: today(), sentBytes: 0, receivedBytes: 0 }
+    this.stats = { messagesSent: 0, messagesReceived: 0 }
+    this.ws = null
+    this.deviceKeys = null
+    this.deviceId = null
+    this.publicKeyJwk = null
     this.pendingAcks = new Map()
-    this.messageHandlers = new Map()
-    this.reconnectAttempts = 0
-    this.maxReconnectAttempts = 5
-    this.reconnectDelay = 5000
+    this.deliveredMessageIds = new Set()
+    this.eventHandlers = new Map()
     this.heartbeatInterval = null
     this.syncInterval = null
-    this.ws = null
-    this.relayServerUrl = RELAY_SERVER_URL
-    this.authToken = null
-    this.deviceId = null
-    this.publicKey = null
-    this.privateKey = null
-    this.messageQueue = []
-    this.pendingRelayMessages = new Map()
-    this.deliveredMessageIds = new Set()
-    this.relayStats = {
-      messagesSent: 0,
-      messagesReceived: 0,
-      bytesSent: 0,
-      bytesReceived: 0,
-      quotaUsedMB: 0,
-      lastReset: new Date().toISOString().split('T')[0]
-    }
-    this.eventHandlers = new Map()
+    this.reconnectTimer = null
+    this.reconnectAttempts = 0
     this.initialized = false
+    this.serverQuota = null
   }
 
-  /**
-   * Check if Internet Relay is supported on this platform
-   */
   static isSupported() {
-    return typeof navigator !== 'undefined' &&
-           typeof fetch !== 'undefined' &&
-           typeof WebSocket !== 'undefined'
+    return typeof WebSocket !== 'undefined' &&
+      typeof crypto !== 'undefined' && !!crypto.subtle
   }
 
   /**
-   * Initialize the Internet Relay transport
+   * Inapakia config na matumizi. HAIUNGANISHI — ridhaa lazima itolewe upya
+   * kupitia enableRelay({ consent: true }).
    */
-  async initialize(config = {}) {
+  async initialize() {
     if (this.initialized) return true
-
-    try {
-      // Load config from storage
-      await this.loadConfig()
-
-      // Merge with provided config
-      this.config = { ...this.config, ...config }
-
-      // Initialize crypto keys
-      await this.initializeCrypto()
-
-      // Load usage stats
-      await this.loadUsageStats()
-
-      // Check if already enabled
-      if (this.config.enabled) {
-        await this.enable()
-      }
-
-      this.initialized = true
-      console.log('[InternetRelayTransport] Initialized')
-      return true
-    } catch (error) {
-      console.error('[InternetRelayTransport] Initialization failed:', error)
-      throw error
+    const stored = readJson(CONFIG_STORAGE_KEY) || {}
+    this.config = {
+      ...DEFAULT_RELAY_CONFIG,
+      dailyLimitMB: clampLimit(stored.dailyLimitMB),
+      blockedSenders: Array.isArray(stored.blockedSenders) ? stored.blockedSenders : [],
+      consentedAt: stored.consentedAt || null,
+      // Hatujiwashi wenyewe: enabled inabaki false hadi enableRelay().
+      enabled: false,
     }
+    this._loadUsage()
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(LEGACY_KEYS_STORAGE_KEY)
+    } catch { /* hakuna storage */ }
+    this.initialized = true
+    return true
+  }
+
+  async _ensureIdentity() {
+    if (this.deviceKeys) return
+    const keys = await initializeDeviceIdentity()
+    const signing = keys && keys.signingKeyPair
+    if (!keys || !keys.deviceId || !signing || !signing.privateKey || !signing.publicKeyJwk) {
+      throw relayError('IDENTITY_UNAVAILABLE', 'Device signing keys are unavailable')
+    }
+    this.deviceKeys = keys
+    this.deviceId = keys.deviceId
+    this.publicKeyJwk = signing.publicKeyJwk
   }
 
   /**
-   * Load configuration from storage
+   * Washa relay kwa ridhaa ya wazi ya mtumiaji.
+   * @param {{ consent: boolean, dailyLimitMB?: number }} options
    */
-  async loadConfig() {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const stored = localStorage.getItem('pasihai_relay_config')
-        if (stored) {
-          this.config = { ...DEFAULT_RELAY_CONFIG, ...JSON.parse(stored) }
-        }
-      }
-    } catch (e) {
-      console.warn('[InternetRelayTransport] Failed to load config:', e)
+  async enableRelay(options = {}) {
+    await this.initialize()
+    if (options.consent !== true) {
+      throw relayError('CONSENT_REQUIRED', 'Explicit user consent is required to enable Internet Relay')
     }
-  }
-
-  /**
-   * Save configuration to storage
-   */
-  async saveConfig() {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('pasihai_relay_config', JSON.stringify(this.config))
-      }
-    } catch (e) {
-      console.error('[InternetRelayTransport] Failed to save config:', e)
-    }
-  }
-
-  /**
-   * Initialize cryptographic keys
-   */
-  async initializeCrypto() {
-    try {
-      // Load or generate key pair
-      const storedKeys = localStorage.getItem('pasihai_relay_keys')
-      if (storedKeys) {
-        const keys = JSON.parse(storedKeys)
-        this.privateKey = await crypto.subtle.importKey(
-          'jwk', keys.privateKey, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' },
-          true, ['sign']
-        )
-        this.publicKey = await crypto.subtle.importKey(
-          'jwk', keys.publicKey, { name: 'ECDSA', namedCurve: 'P-256' },
-          true, ['verify']
-        )
-      } else {
-        // Generate new key pair
-        const keyPair = await crypto.subtle.generateKey(
-          { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' },
-          true, ['sign', 'verify']
-        )
-
-        const privateKeyJwk = await crypto.subtle.exportKey('jwk', privateKey)
-        const publicKeyJwk = await crypto.subtle.exportKey('jwk', publicKey)
-
-        localStorage.setItem('pasihai_relay_keys', JSON.stringify({
-          privateKey: privateKeyJwk,
-          publicKey: publicKeyJwk
-        }))
-
-        this.privateKey = privateKey
-        this.publicKey = publicKey
-      }
-    } catch (e) {
-      console.error('[InternetRelayTransport] Crypto initialization failed:', e)
-      throw error
-    }
-  }
-
-  /**
-   * Enable Internet Relay
-   */
-  async enable() {
     if (!InternetRelayTransport.isSupported()) {
-      throw new Error('Internet Relay not supported on this platform')
+      throw relayError('UNSUPPORTED', 'Internet Relay is not supported on this platform')
+    }
+    const url = getRelayServerUrl()
+    if (!url) {
+      throw relayError('NOT_CONFIGURED', 'Relay server URL (VITE_RELAY_URL) is not configured')
     }
 
-    if (this.state === 'enabled') return true
+    const dailyLimitMB = clampLimit(options.dailyLimitMB ?? this.config.dailyLimitMB)
+    await this._recordServerConsent(true, dailyLimitMB)
 
-    this.state = 'connecting'
-
+    this.config = { ...this.config, enabled: true, consentedAt: new Date().toISOString(), dailyLimitMB }
+    this._saveConfig()
     try {
-      // Connect to relay server
       await this.connectToRelayServer()
-
-      // Register device
-      await this.registerDevice()
-
-      // Start heartbeat
-      this.startHeartbeat()
-
-      // Start sync interval
-      this.startSyncInterval()
-
-      this.state = 'enabled'
-      this.config.enabled = true
-      await this.saveConfig()
-
-      this.emit(RELAY_EVENTS.CONNECTED)
-      console.log('[InternetRelayTransport] Enabled successfully')
-      return true
-    } catch (error) {
-      this.state = 'error'
-      throw error
+    } catch (err) {
+      this.state = RELAY_STATES.ERROR
+      throw err
     }
+    return this.getStatus()
   }
 
-  /**
-   * Disable Internet Relay
-   */
+  /** Jina la zamani; bado linahitaji { consent: true }. */
+  async enable(options = {}) {
+    return this.enableRelay(options)
+  }
+
+  /** Futa hesabu ya matumizi ya kifaa hiki (haibadilishi quota ya server). */
+  resetDailyUsage() {
+    this.usage = { date: today(), sentBytes: 0, receivedBytes: 0 }
+    this._saveUsage()
+  }
+
+  /** Zima relay na ondoa ridhaa (pia upande wa server ikiwezekana). */
   async disable() {
-    if (this.state === 'disabled') return true
+    await this.initialize()
+    this.config = { ...this.config, enabled: false, consentedAt: null }
+    this._saveConfig()
+    this.state = RELAY_STATES.DISCONNECTING
+    this._teardownSocket()
+    this._rejectAllPending(relayError('DISABLED', 'Internet Relay was disabled'))
+    this.state = RELAY_STATES.DISABLED
+    this.emit(RELAY_EVENTS.DISCONNECTED)
+    // Kosa la server linarudishwa kwa anayeita, lakini relay tayari imezimwa hapa.
+    await this._recordServerConsent(false, this.config.dailyLimitMB)
+    return true
+  }
 
-    this.state = 'disconnecting'
-
-    try {
-      // Notify relay server
-      await this.notifyServerDisconnect()
-
-      // Close WebSocket
-      if (this.ws) {
-        this.ws.close()
-        this.ws = null
-      }
-
-      // Stop intervals
-      this.stopHeartbeat()
-      this.stopSyncInterval()
-
-      this.state = 'disabled'
-      this.config.enabled = false
-      await this.saveConfig()
-
-      this.emit(RELAY_EVENTS.DISCONNECTED)
-      console.log('[InternetRelayTransport] Disabled')
-      return true
-    } catch (error) {
-      console.error('[InternetRelayTransport] Disable failed:', error)
-      throw error
+  async _recordServerConsent(enabled, dailyLimitMB) {
+    const client = getSupabaseClient()
+    if (!client) {
+      throw relayError('BACKEND_UNAVAILABLE', 'Supabase is not configured; relay consent cannot be recorded')
     }
+    const { data, error } = await client.rpc('set_relay_consent', {
+      p_enabled: enabled,
+      p_daily_limit_mb: dailyLimitMB,
+    })
+    if (error) {
+      throw relayError('CONSENT_NOT_RECORDED', `Relay consent could not be recorded: ${error.message}`)
+    }
+    this.serverQuota = data || null
+    return data
   }
 
   /**
-   * Connect to relay server via WebSocket
+   * Fungua WebSocket na thibitisha utambulisho. Ina-resolve baada ya server
+   * kujibu `authenticated`; ina-reject kwa timeout, kufungwa au kukataliwa.
    */
   async connectToRelayServer() {
+    if (!this.config.enabled || !this.config.consentedAt) {
+      throw relayError('CONSENT_REQUIRED', 'Internet Relay is not enabled')
+    }
+    const base = getRelayServerUrl()
+    if (!base) throw relayError('NOT_CONFIGURED', 'Relay server URL (VITE_RELAY_URL) is not configured')
+    await this._ensureIdentity()
+
+    const client = getSupabaseClient()
+    const session = client ? (await client.auth.getSession()).data?.session : null
+    if (!session?.access_token) {
+      throw relayError('AUTH_REQUIRED', 'Sign in is required to use Internet Relay')
+    }
+
+    this._teardownSocket()
+    this.state = RELAY_STATES.CONNECTING
+    const wsUrl = `${base.replace(/^http/, 'ws')}/ws?version=${RELAY_API_VERSION}`
+
     return new Promise((resolve, reject) => {
-      try {
-        this.ws = new WebSocket(`${RELAY_SERVER_URL}/ws?deviceId=${this.deviceId}&version=${RELAY_API_VERSION}`)
+      let settled = false
+      const ws = new WebSocket(wsUrl)
+      this.ws = ws
 
-        this.ws.onopen = () => {
-          console.log('[InternetRelayTransport] Connected to relay server')
-          this.authenticate()
+      const finish = (err) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (err) {
+          this.state = RELAY_STATES.ERROR
+          this._teardownSocket()
+          reject(err)
+        } else {
+          resolve(true)
         }
+      }
+      const timer = setTimeout(() => finish(relayError('TIMEOUT', 'Relay connection timeout')), CONNECT_TIMEOUT_MS)
 
-        this.ws.onmessage = (event) => {
-          this.handleServerMessage(event.data)
+      ws.onopen = async () => {
+        try {
+          const nonce = toBase64(crypto.getRandomValues(new Uint8Array(32)))
+          const timestamp = new Date().toISOString()
+          const proof = await this._sign(`${this.deviceId}.${nonce}.${timestamp}`)
+          this._wsSend({
+            type: 'authenticate',
+            accessToken: session.access_token,
+            deviceId: this.deviceId,
+            publicKey: this.publicKeyJwk,
+            nonce,
+            timestamp,
+            proof,
+          })
+        } catch (err) {
+          finish(err)
         }
-
-        this.ws.onclose = () => {
-          console.log('[InternetRelayTransport] Disconnected from relay server')
-          this.handleDisconnect()
+      }
+      ws.onmessage = (event) => {
+        let message
+        try {
+          message = JSON.parse(event.data)
+        } catch {
+          return
         }
-
-        this.ws.onerror = (error) => {
-          console.error('[InternetRelayTransport] WebSocket error:', error)
-          this.handleError(error)
-        }
-
-        // Timeout
-        setTimeout(() => {
-          if (this.ws.readyState !== WebSocket.OPEN) {
-            reject(new Error('Connection timeout'))
+        if (message && message.type === 'authenticated') {
+          if (message.success) {
+            this.state = RELAY_STATES.CONNECTED
+            this.reconnectAttempts = 0
+            if (message.quota) this.serverQuota = message.quota
+            this._startTimers()
+            this.emit(RELAY_EVENTS.CONNECTED)
+            finish(null)
+          } else {
+            finish(relayError('AUTH_REJECTED', `Relay authentication failed: ${message.error || 'unknown'}`))
           }
-        }, 10000)
-      } catch (error) {
-        reject(error)
+          return
+        }
+        this.handleServerMessage(message)
+      }
+      ws.onerror = () => {
+        if (!settled) finish(relayError('CONNECTION_FAILED', 'Relay connection failed'))
+        else this.emit(RELAY_EVENTS.ERROR, relayError('CONNECTION_FAILED', 'Relay connection error'))
+      }
+      ws.onclose = () => {
+        if (!settled) {
+          finish(relayError('CONNECTION_CLOSED', 'Relay connection closed before authentication'))
+          return
+        }
+        this._handleDisconnect()
       }
     })
   }
 
-  /**
-   * Authenticate with relay server
-   */
-  async authenticate() {
-    const challenge = crypto.getRandomValues(new Uint8Array(32))
-    const challengeB64 = btoa(String.fromCharCode(...challenge))
-
-    const authMessage = {
-      type: 'authenticate',
-      deviceId: this.deviceId,
-      publicKey: this.getPublicKeyJwk(),
-      challenge: btoa(String.fromCharCode(...challenge)),
-      timestamp: new Date().toISOString()
-    }
-
-    this.sendMessage({ type: 'authenticate', ...authMessage })
-
-    // Wait for auth response (handled in handleServerMessage)
-  }
-
-  /**
-   * Register device with relay server
-   */
-  async registerDevice() {
-    const message = {
-      type: 'register_device',
-      deviceId: this.deviceId,
-      publicKey: this.getPublicKeyJwk(),
-      capabilities: {
-        maxMessageSize: MAX_RELAY_MESSAGE_BYTES,
-        supportedTypes: ELIGIBLE_MESSAGE_TYPES,
-        maxHops: MAX_HOPS
-      },
-      timestamp: new Date().toISOString()
-    }
-
-    this.sendMessage({ type: 'register_device', ...registerMessage })
-  }
-
-  /**
-   * Handle incoming server message
-   */
-  handleServerMessage(data) {
-    try {
-      const message = JSON.parse(data)
-
-      switch (message.type) {
-        case 'authenticated':
-          this.handleAuthenticated(message)
-          break
-        case 'relay_message':
-          this.handleRelayMessage(message)
-          break
-        case 'relay_ack':
-          this.handleRelayAck(message)
-          break
-        case 'fetch_messages':
-          this.handleFetchMessages(message)
-          break
-        case 'quota_info':
-          this.handleQuotaInfo(message)
-          break
-        case 'quota_warning':
-          this.emit(RELAY_EVENTS.QUOTA_WARNING, message)
-          break
-        case 'quota_exceeded':
-          this.state = 'quota_exceeded'
-          this.emit(RELAY_EVENTS.QUOTA_EXCEEDED, message)
-          break
-        case 'error':
-          this.handleError(message)
-          break
-        case 'pong':
-          // Heartbeat response
-          break
-        default:
-          console.warn('[InternetRelayTransport] Unknown message type:', message.type)
-      }
-    } catch (error) {
-      console.error('[InternetRelayTransport] Error handling server message:', error)
+  handleServerMessage(message) {
+    switch (message.type) {
+      case 'relay_message':
+        this.handleRelayMessage(message).catch((err) =>
+          console.error('[InternetRelayTransport] Incoming message failed:', err))
+        break
+      case 'relay_ack':
+        this.handleRelayAck(message)
+        break
+      case 'fetch_messages':
+        for (const envelope of message.messages || []) {
+          this.handleRelayMessage({ envelope }).catch((err) =>
+            console.error('[InternetRelayTransport] Fetched message failed:', err))
+        }
+        break
+      case 'quota_info':
+        this.serverQuota = message.quota || null
+        break
+      case 'quota_warning':
+        this.emit(RELAY_EVENTS.QUOTA_WARNING, message)
+        break
+      case 'quota_exceeded':
+        this.state = RELAY_STATES.QUOTA_EXCEEDED
+        this.emit(RELAY_EVENTS.QUOTA_EXCEEDED, message)
+        break
+      case 'error':
+        this.emit(RELAY_EVENTS.ERROR, relayError('SERVER_ERROR', message.error || 'Relay server error'))
+        break
+      case 'pong':
+        break
+      default:
+        console.warn('[InternetRelayTransport] Unknown message type:', message.type)
     }
   }
 
-  /**
-   * Handle authentication response
-   */
-  handleAuthenticated(message) {
-    if (message.success) {
-      this.authToken = message.token
-      this.relayQuota = message.quota || { usedMB: 0, limitMB: this.config.dailyLimitMB }
-      this.state = 'connected'
-      this.reconnectAttempts = 0
-      this.emit(RELAY_EVENTS.CONNECTED)
-      console.log('[InternetRelayTransport] Authenticated successfully')
-    } else {
-      this.state = 'error'
-      throw new Error('Authentication failed: ' + message.error)
-    }
-  }
-
-  /**
-   * Handle incoming relay message
-   */
+  /** Ujumbe unaoingia: thibitisha saini, hakikisha ni wetu, kisha wasilisha. */
   async handleRelayMessage(message) {
-    const envelope = message.envelope
+    const envelope = message && message.envelope
+    if (!envelope || !envelope.messageId) return
 
-    // Verify message integrity
-    if (!this.verifyMessageIntegrity(envelope)) {
-      this.sendAck(envelope.messageId, false, 'integrity_check_failed')
+    if (envelope.recipientId !== this.deviceId) {
+      // Routing ni kazi ya server; kifaa hiki hakifanyi forwarding.
+      this.sendAck(envelope.messageId, false, 'not_recipient')
       return
     }
-
-    // Check if we're the destination
-    if (envelope.recipientId === this.deviceId) {
-      this.deliverLocally(envelope)
-      return
-    }
-
-    // Check TTL and hops
-    if (envelope.metadata.hopCount >= MAX_HOPS) {
-      this.sendAck(envelope.messageId, false, 'max_hops_exceeded')
-      return
-    }
-
-    if (envelope.metadata.expiresAt && new Date(envelope.metadata.expiresAt) < new Date()) {
-      this.sendAck(envelope.messageId, false, 'expired')
-      return
-    }
-
-    // Check if we've already seen this message
     if (this.deliveredMessageIds.has(envelope.messageId)) {
       this.sendAck(envelope.messageId, true, 'duplicate')
       return
     }
-
-    // Check if we're blocked by sender or recipient
-    if (this.config.blockedSenders.includes(envelope.senderId) ||
-        this.config.blockedSenders.includes(envelope.recipientId)) {
+    if (this.config.blockedSenders.includes(envelope.senderId)) {
       this.sendAck(envelope.messageId, false, 'blocked')
       return
     }
-
-    // Check quota
-    if (this.usage.quotaUsedMB >= this.config.hardMaxMB) {
-      this.sendAck(envelope.messageId, false, 'quota_exceeded')
-      return
-    }
-
-    // Check if message type is eligible for relay
     if (!ELIGIBLE_MESSAGE_TYPES.includes(envelope.contentType)) {
       this.sendAck(envelope.messageId, false, 'ineligible_content')
       return
     }
-
-    // Check message size
-    const messageSize = JSON.stringify(message.envelope).length
-    if (messageSize > MAX_RELAY_MESSAGE_BYTES) {
-      this.sendAck(envelope.messageId, false, 'message_too_large')
+    if (envelope.expiresAt && new Date(envelope.expiresAt) < new Date()) {
+      this.sendAck(envelope.messageId, false, 'expired')
       return
     }
-
-    // Check quota
-    const messageSizeMB = messageSize / (1024 * 1024)
-    if (this.usage.quotaUsedMB + messageSizeMB > this.config.dailyLimitMB) {
-      this.sendAck(envelope.messageId, false, 'quota_exceeded')
+    if (!(await this.verifyMessageIntegrity(envelope))) {
+      this.sendAck(envelope.messageId, false, 'integrity_check_failed')
       return
     }
-
-    // Determine next hop
-    const nextHop = this.determineNextHop(message)
-    if (!nextHop) {
-      // Store for later forwarding
-      this.storeForLater(message)
-      this.sendAck(message.messageId, true, 'stored_for_later')
-      return
-    }
-
-    // Forward to next hop
-    this.forwardToNextHop(message, nextHop)
+    this.deliverLocally(envelope)
   }
 
-  /**
-   * Determine next hop for message
-   */
-  determineNextHop(message) {
-    // In a real implementation, this would use a routing table
-    // For now, return null to indicate store-and-forward
-    return null
-  }
-
-  /**
-   * Forward message to next hop
-   */
-  async forwardToNextHop(message, nextHop) {
-    // In a real implementation, this would connect to the next hop device
-    // For now, we'll store for later delivery
-    this.storeForLater(message)
-  }
-
-  /**
-   * Deliver message locally
-   */
-  async deliverLocally(message) {
-    const envelope = message.envelope
-
-    // Check if we're the recipient
-    if (envelope.recipientId !== this.deviceId) {
-      return
+  deliverLocally(envelope) {
+    this.deliveredMessageIds.add(envelope.messageId)
+    if (this.deliveredMessageIds.size > DELIVERED_IDS_LIMIT) {
+      const oldest = this.deliveredMessageIds.values().next().value
+      this.deliveredMessageIds.delete(oldest)
     }
+    this.stats.messagesReceived++
+    this.usage.receivedBytes += byteLength(envelope)
+    this._saveUsage()
 
-    // Verify message integrity
-    if (!this.verifyMessageIntegrity(message)) {
-      this.sendAck(message.messageId, false, 'integrity_check_failed')
-      return
-    }
-
-    // Check for duplicates
-    if (this.deliveredMessageIds.has(message.messageId)) {
-      this.sendAck(message.messageId, true, 'duplicate')
-      return
-    }
-
-    // Mark as delivered
-    this.deliveredMessageIds.add(message.messageId)
-    this.relayStats.messagesReceived++
-    this.usage.receivedMB += message.payloadSize / (1024 * 1024)
-    this.saveUsageStats()
-
-    // Emit event for UI
     this.emit(RELAY_EVENTS.MESSAGE_RECEIVED, {
-      messageId: message.messageId,
-      senderId: message.envelope.senderId,
-      content: message.payload,
-      timestamp: new Date().toISOString()
+      messageId: envelope.messageId,
+      senderId: envelope.senderId,
+      contentType: envelope.contentType,
+      content: envelope.payload,
+      receivedAt: new Date().toISOString(),
     })
-
-    // Send delivery acknowledgement
-    this.sendDeliveryAck(message)
-
-    // Notify UI
-    this.emit(RELAY_EVENTS.MESSAGE_RECEIVED, message.envelope)
+    this.sendAck(envelope.messageId, true, null)
   }
 
-  /**
-   * Send message via relay
-   */
-  async sendMessage(envelope) {
-    if (this.state !== 'connected') {
-      throw new Error('Relay not connected')
-    }
-
-    // Check if message type is eligible
-    if (!ELIGIBLE_MESSAGE_TYPES.includes(envelope.contentType)) {
-      throw new Error('Message type not eligible for relay')
-    }
-
-    // Check message size
-    const messageSize = JSON.stringify(envelope).length
-    if (messageSize > MAX_RELAY_MESSAGE_BYTES) {
-      throw new Error('Message too large for relay')
-    }
-
-    // Check quota
-    const messageSizeMB = JSON.stringify(envelope).length / (1024 * 1024)
-    if (this.usage.quotaUsedMB + messageSizeMB > this.config.dailyLimitMB) {
-      throw new Error('Daily quota exceeded')
-    }
-
-    // Create relay message
-    const relayMessage = {
-      type: 'relay_message',
-      envelope: envelope,
-      timestamp: new Date().toISOString()
-    }
-
-    // Send via WebSocket
-    this.sendMessage(relayMessage)
-
-    // Track usage
-    this.usage.quotaUsedMB += messageSizeMB
-    this.relayStats.messagesSent++
-    this.saveUsageStats()
-
-    return true
-  }
-
-  /**
-   * Send a message via the relay
-   */
-  async sendMessage(envelope) {
-    if (!this.initialized) await this.initialize()
-
-    if (!this.config.enabled) {
-      throw new Error('Internet Relay is not enabled')
-    }
-
-    if (this.state !== 'connected') {
-      throw new Error('Relay not connected')
-    }
-
-    // Check eligibility
-    if (!ELIGIBLE_MESSAGE_TYPES.includes(envelope.contentType)) {
-      throw new Error('Message type not eligible for relay')
-    }
-
-    // Check quota
-    const messageSize = JSON.stringify(envelope).length / (1024 * 1024)
-    if (this.usage.quotaUsedMB + messageSize > this.config.dailyLimitMB) {
-      throw new Error('Daily quota exceeded')
-    }
-
-    // Create relay message
-    const relayMessage = {
-      type: 'relay_message',
-      envelope,
-      timestamp: new Date().toISOString()
-    }
-
-    // Send via WebSocket
-    this.sendMessage(relayMessage)
-
-    // Track usage
-    this.usage.quotaUsedMB += JSON.stringify(envelope).length / (1024 * 1024)
-    this.relayStats.messagesSent++
-    this.saveUsageStats()
-
-    // Return a promise that resolves when ACK received
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.pendingRelayMessages.delete(envelope.messageId)
-        reject(new Error('Relay ACK timeout'))
-      }, 10000)
-
-      this.pendingRelayMessages.set(envelope.messageId, { resolve, reject, timeout })
-    })
-  }
-
-  /**
-   * Get quota information
-   */
-  async getQuotaInfo() {
-    if (!this.initialized) await this.initialize()
-
-    return {
-      dailyLimitMB: this.config.dailyLimitMB,
-      hardMaxMB: this.config.hardMaxMB,
-      usedMB: this.usage.quotaUsedMB,
-      remainingMB: Math.max(0, this.config.dailyLimitMB - this.usage.quotaUsedMB),
-      hardRemainingMB: Math.max(0, this.config.hardMaxMB - this.usage.quotaUsedMB),
-      lastReset: this.usage.lastReset,
-      enabled: this.config.enabled
-    }
-  }
-
-  /**
-   * Enable relay with config
-   */
-  async enableRelay(config = {}) {
-    this.config = { ...this.config, ...config, enabled: true }
-    await this.saveConfig()
-    await this.enable()
-  }
-
-  /**
-   * Disable relay
-   */
-  async disable() {
-    if (this.state === 'disabled') return true
-
-    this.state = 'disconnecting'
-
+  /** Thibitisha saini ya ECDSA P-256 ya mtumaji (public JWK iko ndani ya envelope). */
+  async verifyMessageIntegrity(envelope) {
     try {
-      if (this.ws) {
-        this.ws.close()
-        this.ws = null
-      }
-
-      this.stopHeartbeat()
-      this.stopSyncInterval()
-
-      this.state = 'disabled'
-      this.config.enabled = false
-      await this.saveConfig()
-
-      this.emit(RELAY_EVENTS.DISCONNECTED)
-      console.log('[InternetRelayTransport] Disabled')
-      return true
-    } catch (error) {
-      console.error('[InternetRelayTransport] Disable failed:', error)
-      throw error
+      if (!envelope.signature || !envelope.senderPublicKey) return false
+      const key = await crypto.subtle.importKey(
+        'jwk', envelope.senderPublicKey, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
+      )
+      return await crypto.subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        key,
+        fromBase64(envelope.signature),
+        new TextEncoder().encode(signingPayload(envelope)),
+      )
+    } catch {
+      return false
     }
+  }
+
+  async _sign(text) {
+    const sig = await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      this.deviceKeys.signingKeyPair.privateKey,
+      new TextEncoder().encode(text),
+    )
+    return toBase64(sig)
   }
 
   /**
-   * Get relay status
+   * Tuma ujumbe mmoja kupitia relay. Ina-resolve tu baada ya server kutoa
+   * relay_ack ya mafanikio; vinginevyo inatupa kosa (hakuna mafanikio bandia).
+   * @param {{ messageId: string, recipientId: string, contentType: string, payload: any, expiresAt?: string, recipientUserId?: string }} envelope
    */
-  getStatus() {
-    return {
-      state: this.state,
-      config: { ...this.config },
-      usage: { ...this.usage },
-      stats: { ...this.relayStats },
-      quotaUsedPercent: (this.usage.quotaUsedMB / this.config.dailyLimitMB) * 100
+  async sendMessage(envelope) {
+    await this.initialize()
+    if (!this.config.enabled || !this.config.consentedAt) {
+      throw relayError('CONSENT_REQUIRED', 'Internet Relay is not enabled')
     }
+    if (this.state !== RELAY_STATES.CONNECTED || !this.ws) {
+      throw relayError('NOT_CONNECTED', 'Relay not connected')
+    }
+    if (!envelope || !envelope.messageId || !envelope.recipientId) {
+      throw relayError('INVALID_ENVELOPE', 'Envelope requires messageId and recipientId')
+    }
+    if (!ELIGIBLE_MESSAGE_TYPES.includes(envelope.contentType)) {
+      throw relayError('INELIGIBLE', 'Message type not eligible for relay')
+    }
+
+    const unsigned = {
+      messageId: String(envelope.messageId),
+      senderId: this.deviceId,
+      senderPublicKey: this.publicKeyJwk,
+      recipientId: String(envelope.recipientId),
+      contentType: envelope.contentType,
+      payload: envelope.payload ?? null,
+      createdAt: new Date().toISOString(),
+      expiresAt: envelope.expiresAt || new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    }
+    const signed = { ...unsigned, signature: await this._sign(signingPayload(unsigned)) }
+    const size = byteLength(signed)
+    if (size > MAX_RELAY_MESSAGE_BYTES) {
+      throw relayError('TOO_LARGE', `Message too large for relay (max ${MAX_RELAY_MESSAGE_BYTES} bytes)`)
+    }
+
+    // Quota inayoamua ni ya server.
+    await this._authorizeWithServer(signed, size, envelope.recipientUserId)
+
+    const ack = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.pendingAcks.delete(signed.messageId)
+        reject(relayError('ACK_TIMEOUT', 'Relay ACK timeout'))
+      }, ACK_TIMEOUT_MS)
+      this.pendingAcks.set(signed.messageId, { resolve, reject, timeout })
+    })
+    if (!this._wsSend({ type: 'relay_message', envelope: signed })) {
+      const pending = this.pendingAcks.get(signed.messageId)
+      if (pending) clearTimeout(pending.timeout)
+      this.pendingAcks.delete(signed.messageId)
+      throw relayError('NOT_CONNECTED', 'Relay socket is not open')
+    }
+    const result = await ack
+    this.stats.messagesSent++
+    this.usage.sentBytes += size
+    this._saveUsage()
+    this.emit(RELAY_EVENTS.MESSAGE_SENT, { messageId: signed.messageId, bytes: size })
+    return result
   }
 
-  /**
-   * Event handling
-   */
-  on(event, handler) {
-    if (!this.eventHandlers.has(event)) {
-      this.eventHandlers.set(event, [])
+  async _authorizeWithServer(envelope, size, recipientUserId) {
+    const client = getSupabaseClient()
+    if (!client) throw relayError('BACKEND_UNAVAILABLE', 'Supabase is not configured')
+    const { data, error } = await client.functions.invoke('relay-quota', {
+      body: {
+        device_id: this.deviceId,
+        message_id: envelope.messageId,
+        message_type: envelope.contentType,
+        message_size: size,
+        recipient_id: recipientUserId || null,
+        encrypted: false,
+      },
+    })
+    if (error) {
+      throw relayError('QUOTA_CHECK_FAILED', `Relay quota check failed: ${error.message}`)
     }
-    this.eventHandlers.get(event).push(handler)
-  }
-
-  off(event, handler) {
-    if (this.eventHandlers.has(event)) {
-      const handlers = this.eventHandlers.get(event)
-      const index = handlers.indexOf(handler)
-      if (index >= 0) handlers.splice(index, 1)
+    if (!data || data.allowed !== true) {
+      throw relayError('QUOTA_DENIED', (data && data.message) || 'Relay not allowed')
     }
-  }
-
-  emit(event, data) {
-    const handlers = this.eventHandlers.get(event) || []
-    for (const handler of handlers) {
-      try {
-        handler(data)
-      } catch (error) {
-        console.error('[InternetRelayTransport] Event handler error:', error)
-      }
-    }
-  }
-
-  /**
-   * WebSocket message handling
-   */
-  sendMessage(message) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(message))
-    }
-  }
-
-  handleAuthenticated(message) {
-    this.authToken = message.token
-    this.relayQuota = message.quota
-    this.state = 'connected'
-    this.reconnectAttempts = 0
-    this.emit('connected')
-    console.log('[InternetRelayTransport] Authenticated successfully')
+    return data
   }
 
   handleRelayAck(message) {
-    const pending = this.pendingRelayMessages.get(message.messageId)
-    if (pending) {
-      clearTimeout(pending.timeout)
-      this.pendingRelayMessages.delete(message.messageId)
-      if (message.success) {
-        pending.resolve({ success: true })
-      } else {
-        pending.reject(new Error(message.error || 'Relay rejected'))
-      }
-    }
+    const pending = this.pendingAcks.get(message.messageId)
+    if (!pending) return
+    clearTimeout(pending.timeout)
+    this.pendingAcks.delete(message.messageId)
+    if (message.success) pending.resolve({ success: true, messageId: message.messageId })
+    else pending.reject(relayError('RELAY_REJECTED', message.error || 'Relay rejected'))
   }
 
-  handleFetchMessages(message) {
-    // Handle fetch messages response
-    if (message.messages) {
-      for (const msg of message.messages) {
-        this.deliverLocally({ envelope: msg, messageId: msg.id })
-      }
-    }
+  sendAck(messageId, success, error = null) {
+    this._wsSend({ type: 'relay_ack', messageId, success, error, timestamp: new Date().toISOString() })
   }
 
-  handleQuotaInfo(message) {
-    this.usage.quotaUsedMB = message.usedMB
-    this.usage.quotaLimitMB = message.limitMB
-    this.usage.lastReset = message.resetAt
-    this.saveUsageStats()
-  }
-
-  handleError(message) {
-    console.error('[InternetRelayTransport] Server error:', message.error)
-    this.emit('error', new Error(message.error))
-  }
-
-  handleDisconnect() {
-    this.state = 'disconnected'
-    this.ws = null
-
-    if (this.config.enabled) {
-      // Attempt reconnection
-      this.reconnectAttempts++
-      if (this.reconnectAttempts <= this.maxReconnectAttempts) {
-        setTimeout(() => {
-          this.connectToRelayServer()
-        }, this.reconnectDelay * this.reconnectAttempts)
-      }
-    }
-
-    this.emit('disconnected')
-  }
-
-  handleError(error) {
-    this.emit('error', error)
-  }
-
-  /**
-   * Heartbeat
-   */
-  startHeartbeat() {
-    if (this.heartbeatInterval) return
-    this.heartbeatInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.sendMessage({ type: 'ping', timestamp: new Date().toISOString() })
-      }
-    }, 30000) // Every 30 seconds
-  }
-
-  stopHeartbeat() {
-    if (this.heartbeatInterval) {
-      clearInterval(this.heartbeatInterval)
-      this.heartbeatInterval = null
-    }
-  }
-
-  /**
-   * Periodic sync
-   */
-  startSyncInterval() {
-    this.syncInterval = setInterval(() => {
-      if (this.state === 'connected') {
-        this.syncWithServer()
-      }
-    }, 60000) // Every minute
-  }
-
-  stopSyncInterval() {
-    if (this.syncInterval) {
-      clearInterval(this.syncInterval)
-      this.syncInterval = null
-    }
-  }
-
-  async syncWithServer() {
-    if (this.state !== 'connected') return
-
-    try {
-      // Fetch pending messages
-      this.sendMessage({ type: 'fetch_messages', limit: 50 })
-
-      // Update quota info
-      this.sendMessage({ type: 'quota_info' })
-    } catch (error) {
-      console.error('[InternetRelayTransport] Sync failed:', error)
-    }
-  }
-
-  /**
-   * Notify server of disconnect
-   */
-  async notifyServerDisconnect() {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.sendMessage({ type: 'disconnect', timestamp: new Date().toISOString() })
-    }
-  }
-
-  /**
-   * Send message via WebSocket
-   */
-  sendMessage(message) {
+  /** @returns {boolean} kama ujumbe ulikabidhiwa kwa socket iliyo wazi */
+  _wsSend(message) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(message))
+      return true
+    }
+    return false
+  }
+
+  _startTimers() {
+    this._stopTimers()
+    this.heartbeatInterval = setInterval(() => {
+      this._wsSend({ type: 'ping', timestamp: new Date().toISOString() })
+    }, HEARTBEAT_MS)
+    this.syncInterval = setInterval(() => {
+      if (this.state === RELAY_STATES.CONNECTED) {
+        this._wsSend({ type: 'fetch_messages', limit: 50 })
+        this._wsSend({ type: 'quota_info' })
+      }
+    }, SYNC_MS)
+  }
+
+  _stopTimers() {
+    if (this.heartbeatInterval) clearInterval(this.heartbeatInterval)
+    if (this.syncInterval) clearInterval(this.syncInterval)
+    this.heartbeatInterval = null
+    this.syncInterval = null
+  }
+
+  _teardownSocket() {
+    this._stopTimers()
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.ws) {
+      const ws = this.ws
+      this.ws = null
+      ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'disconnect' }))
+        ws.close()
+      } catch { /* tayari imefungwa */ }
     }
   }
 
-  /**
-   * Send ACK for received message
-   */
-  sendAck(messageId, success, error = null) {
-    const ack = {
-      type: 'relay_ack',
-      messageId,
-      success,
-      error,
-      timestamp: new Date().toISOString()
+  _rejectAllPending(err) {
+    for (const [, pending] of this.pendingAcks) {
+      clearTimeout(pending.timeout)
+      pending.reject(err)
     }
-    this.sendMessage({ type: 'relay_ack', ...ack })
+    this.pendingAcks.clear()
   }
 
-  /**
-   * Send delivery acknowledgement
-   */
-  sendDeliveryAck(message) {
-    const ack = {
-      type: 'delivery_ack',
-      messageId: message.messageId,
-      deliveredAt: new Date().toISOString(),
-      deliveredBy: this.deviceId
+  _handleDisconnect() {
+    this.ws = null
+    this._stopTimers()
+    this._rejectAllPending(relayError('DISCONNECTED', 'Relay disconnected'))
+    this.state = RELAY_STATES.DISCONNECTED
+    this.emit(RELAY_EVENTS.DISCONNECTED)
+
+    if (!this.config.enabled || this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return
+    this.reconnectAttempts++
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      this.connectToRelayServer().catch((err) => {
+        this.emit(RELAY_EVENTS.ERROR, err)
+        if (this.config.enabled) this._handleDisconnect()
+      })
+    }, RECONNECT_BASE_DELAY_MS * this.reconnectAttempts)
+  }
+
+  async getQuotaInfo() {
+    await this.initialize()
+    this._loadUsage()
+    const usedMB = this.usage.sentBytes / (1024 * 1024)
+    return {
+      dailyLimitMB: this.config.dailyLimitMB,
+      hardMaxMB: HARD_MAX_DAILY_LIMIT_MB,
+      // Hesabu ya kifaa hiki tu; server ndiyo chanzo cha kweli (serverQuota).
+      localUsedMB: usedMB,
+      localRemainingMB: Math.max(0, this.config.dailyLimitMB - usedMB),
+      serverQuota: this.serverQuota,
+      date: this.usage.date,
+      enabled: this.config.enabled,
+      consentedAt: this.config.consentedAt,
     }
-    this.sendMessage({ type: 'delivery_ack', ...ack })
   }
 
-  /**
-   * Store message for later delivery
-   */
-  storeForLater(message) {
-    // Store in IndexedDB or localStorage for later delivery
-    // Implementation would use IndexedDB
-    console.log('[InternetRelayTransport] Storing message for later:', message.messageId)
+  getStatus() {
+    return {
+      state: this.state,
+      configured: !!getRelayServerUrl(),
+      enabled: this.config.enabled,
+      consentedAt: this.config.consentedAt,
+      dailyLimitMB: this.config.dailyLimitMB,
+      usage: { ...this.usage },
+      stats: { ...this.stats },
+      serverQuota: this.serverQuota,
+    }
   }
 
-  /**
-   * Get public key as JWK
-   */
   getPublicKeyJwk() {
-    // Return public key as JWK
-    return this.publicKeyJwk || null
+    return this.publicKeyJwk
   }
 
-  /**
-   * Get device ID
-   */
+  async getPublicKey() {
+    await this._ensureIdentity()
+    return this.publicKeyJwk
+  }
+
   getDeviceId() {
-    return this.deviceId || 'unknown'
+    return this.deviceId
   }
 
-  /**
-   * Event handling
-   */
-  on(event, handler) {
-    if (!this.eventHandlers.has(event)) {
-      this.eventHandlers.set(event, [])
+  getDeviceInfo() {
+    return {
+      deviceId: this.deviceId,
+      publicKey: this.publicKeyJwk,
+      capabilities: { maxMessageSize: MAX_RELAY_MESSAGE_BYTES, supportedTypes: [...ELIGIBLE_MESSAGE_TYPES] },
     }
+  }
+
+  on(event, handler) {
+    if (!this.eventHandlers.has(event)) this.eventHandlers.set(event, [])
     this.eventHandlers.get(event).push(handler)
   }
 
   off(event, handler) {
-    if (this.eventHandlers.has(event)) {
-      const handlers = this.eventHandlers.get(event)
-      const index = handlers.indexOf(handler)
-      if (index >= 0) handlers.splice(index, 1)
-    }
+    const handlers = this.eventHandlers.get(event)
+    if (!handlers) return
+    const index = handlers.indexOf(handler)
+    if (index >= 0) handlers.splice(index, 1)
   }
 
   emit(event, data) {
-    const handlers = this.eventHandlers.get(event) || []
-    for (const handler of handlers) {
+    for (const handler of this.eventHandlers.get(event) || []) {
       try {
         handler(data)
       } catch (error) {
@@ -1000,130 +724,49 @@ class InternetRelayTransport {
     }
   }
 
-  /**
-   * Get relay status
-   */
-  getStatus() {
-    return {
-      state: this.state,
-      config: { ...this.config },
-      usage: { ...this.usage },
-      stats: { ...this.relayStats },
-      quotaUsedPercent: (this.usage.quotaUsedMB / this.config.dailyLimitMB) * 100
-    }
-  }
-
-  /**
-   * Save usage stats to localStorage
-   */
-  async saveUsageStats() {
-    try {
-      localStorage.setItem('pasihai_relay_usage', JSON.stringify(this.usage))
-      localStorage.setItem('pasihai_relay_stats', JSON.stringify(this.relayStats))
-    } catch (e) {
-      console.warn('[InternetRelayTransport] Failed to save usage stats:', e)
-    }
-  }
-
-  /**
-   * Load usage stats from localStorage
-   */
-  async loadUsageStats() {
-    try {
-      const usage = localStorage.getItem('pasihai_relay_usage')
-      const stats = localStorage.getItem('pasihai_relay_stats')
-
-      if (usage) this.usage = JSON.parse(usage)
-      if (stats) this.relayStats = JSON.parse(stats)
-
-      // Check if we need to reset daily usage
-      const today = new Date().toISOString().split('T')[0]
-      if (this.usage.lastReset !== today) {
-        this.usage.quotaUsedMB = 0
-        this.usage.lastReset = today
-        this.usage.sessions = 0
-      }
-    } catch (e) {
-      console.warn('[InternetRelayTransport] Failed to load usage stats:', e)
-    }
-  }
-
-  /**
-   * Save configuration
-   */
-  async saveConfig() {
-    try {
-      localStorage.setItem('pasihai_relay_config', JSON.stringify(this.config))
-    } catch (e) {
-      console.error('[InternetRelayTransport] Failed to save config:', e)
-    }
-  }
-
-  /**
-   * Reset daily usage (called at midnight)
-   */
-  resetDailyUsage() {
-    this.usage.quotaUsedMB = 0
-    this.usage.lastReset = new Date().toISOString().split('T')[0]
-    this.usage.sessions = 0
-    this.saveUsageStats()
-  }
-
-  /**
-   * Get public key as JWK
-   */
-  getPublicKeyJwk() {
-    return this.publicKeyJwk || null
-  }
-
-  /**
-   * Get device ID
-   */
-  getDeviceId() {
-    return this.deviceId || 'unknown'
-  }
-
-  /**
-   * Shutdown
-   */
+  /** Funga muunganisho bila kubadilisha ridhaa iliyohifadhiwa. */
   async shutdown() {
-    this.stopHeartbeat()
-    this.stopSyncInterval()
-
-    if (this.ws) {
-      this.ws.close()
-      this.ws = null
-    }
-
-    this.state = 'disabled'
-    this.config.enabled = false
-    this.saveConfig()
+    const wasEnabled = this.config.enabled
+    this.config.enabled = false // zuia reconnect
+    this._teardownSocket()
+    this._rejectAllPending(relayError('SHUTDOWN', 'Relay shut down'))
+    this.config.enabled = wasEnabled
+    this.state = RELAY_STATES.DISABLED
   }
 
-  /**
-   * Get public key for device
-   */
-  async getPublicKey() {
-    return this.getPublicKeyJwk()
+  _saveConfig() {
+    writeJson(CONFIG_STORAGE_KEY, {
+      dailyLimitMB: this.config.dailyLimitMB,
+      blockedSenders: this.config.blockedSenders,
+      consentedAt: this.config.consentedAt,
+    })
   }
 
-  /**
-   * Get device info
-   */
-  getDeviceInfo() {
-    return {
-      deviceId: this.deviceId,
-      publicKey: this.getPublicKeyJwk(),
-      capabilities: {
-        maxMessageSize: MAX_RELAY_MESSAGE_BYTES,
-        supportedTypes: ELIGIBLE_MESSAGE_TYPES,
-        maxHops: MAX_HOPS
+  _loadUsage() {
+    const stored = readJson(USAGE_STORAGE_KEY)
+    if (stored && stored.date === today()) {
+      this.usage = {
+        date: stored.date,
+        sentBytes: Number(stored.sentBytes) || 0,
+        receivedBytes: Number(stored.receivedBytes) || 0,
       }
+    } else if (this.usage.date !== today()) {
+      this.usage = { date: today(), sentBytes: 0, receivedBytes: 0 }
     }
+  }
+
+  _saveUsage() {
+    if (this.usage.date !== today()) this.usage = { date: today(), sentBytes: 0, receivedBytes: 0 }
+    writeJson(USAGE_STORAGE_KEY, this.usage)
   }
 }
 
-// Singleton instance
+function clampLimit(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return DEFAULT_DAILY_LIMIT_MB
+  return Math.min(HARD_MAX_DAILY_LIMIT_MB, Math.max(1, Math.round(n)))
+}
+
 let internetRelayTransportInstance = null
 
 export function getInternetRelayTransport() {
