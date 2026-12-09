@@ -303,18 +303,13 @@ export const contactsService = {
   },
 
   /** Ripoti: hupita safu ileile ya ripoti ya mfumo (chatRepository/reports). */
-  async reportAccount(accountId, reason = '') {
-    try {
-      if (typeof chatRepository.reportAccount === 'function') {
-        return await chatRepository.reportAccount(accountId, reason)
-      }
-    } catch {
-      /* hupita chini */
+  async reportAccount(accountId, reason = 'other', details = '') {
+    if (!accountId) throw new Error('Mtu huyu hana akaunti ya PASIHAI — hakuna cha kuripoti.')
+    if (typeof chatRepository.reportAccount !== 'function') {
+      throw new Error('Kuripoti hakupatikani kwenye hali hii ya mfumo.')
     }
-    return {
-      queued: true,
-      note: 'Ripoti imepokelewa kwenye kifaa chako. Uthibitisho wa mfumo halisi utaonekana ukiwa mtandaoni.',
-    }
+    // Kosa halisi linapanda juu — hakuna "queued" ya uongo.
+    return chatRepository.reportAccount(accountId, reason, details)
   },
 
   /* ── Namba yangu ────────────────────────────────────────── */

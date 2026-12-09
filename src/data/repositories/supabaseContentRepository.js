@@ -1583,37 +1583,33 @@ export const supabaseContentRepository = {
     }
   },
 
+  /* Repost kwenye live = rekodi halisi kwenye jedwali la `shares`
+     (trigger huongeza posts.shares_count). Kosa lolote linarushwa —
+     hakuna { ok:false } inayoonekana kama mafanikio kwenye UI. */
   async repost(itemId, options = {}) {
-    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { ok: false, error: 'unauthenticated' }
+    if (!isSupabaseLive || !supabase) throw new NetworkError('Huduma ya mtandao haipatikani (repost).')
+    if (!itemId) throw new ValidationError('Chapisho halijulikani.')
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) throw new AuthError('Ingia kwanza ili kushirikisha upya.')
 
-      // Get the original post
-      const { data: post, error: postErr } = await supabase
-        .from('posts')
-        .select('*')
-        .eq('id', itemId)
-        .single()
-      if (postErr) throw postErr
-      if (!post) return { ok: false, error: 'not_found' }
+    const { data: post, error: postErr } = await supabase
+      .from('posts')
+      .select('id')
+      .eq('id', itemId)
+      .maybeSingle()
+    if (postErr) throw handleError(postErr, 'repost')
+    if (!post) throw new ValidationError('Chapisho halikupatikana au huna ruhusa ya kukiona.')
 
-      // Create a share record
-      const { error } = await supabase
-        .from('shares')
-        .insert({
-          post_id: itemId,
-          user_id: user.id,
-          platform: 'pasihai',
-          message: options.message || null,
-        })
-
-      if (error) throw error
-      return { ok: true, shared: true }
-    } catch (err) {
-      handleError(err, 'repost')
-      return { ok: false, error: err?.message || 'failed' }
-    }
+    const { error } = await supabase
+      .from('shares')
+      .insert({
+        post_id: itemId,
+        user_id: user.id,
+        platform: 'pasihai',
+        message: options.message || null,
+      })
+    if (error) throw handleError(error, 'repost')
+    return { ok: true, shared: true, kind: 'share_record' }
   },
 
   async requestMediaDistribution(spaceId, payload = {}) {

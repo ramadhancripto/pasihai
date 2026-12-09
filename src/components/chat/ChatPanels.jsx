@@ -13,6 +13,7 @@ import { useState } from 'react'
 import useAsyncData from '../../hooks/useAsyncData.js'
 import { formatMb } from '../../utils/format.js'
 import { chatService } from '../../services/chatService.js'
+import { errorText } from '../../utils/errors.js'
 import { systemService } from '../../services/systemService.js'
 import { Switch } from '../panels.jsx'
 import { Chip } from '../ui.jsx'
@@ -81,19 +82,33 @@ export function NewChatBody({ view, onStart, onInvite, onLookup, onNewGroup, onR
   /* Hifadhi Rafiki = hali (Saved Friend), si urafiki wa pili. */
   const saveFriend = async (caseItem) => {
     setBusy(caseItem.id)
-    const res = await chatService.saveFriend(caseItem.accountId, true)
-    setSaved((list) => [...list, res.accountId])
-    setBusy(null)
-    onToast?.('Amehifadhiwa kama Rafiki Binafsi (Saved Friend) — yuko juu ya orodha')
+    try {
+      const res = await chatService.saveFriend(caseItem.accountId, true)
+      setSaved((list) => [...list, res.accountId])
+      onToast?.('Amehifadhiwa kama Rafiki Binafsi (Saved Friend) — yuko juu ya orodha')
+    } catch (e) {
+      onToast?.(errorText(e, 'Imeshindikana kuhifadhi rafiki.'))
+    } finally {
+      setBusy(null)
+    }
   }
 
   /* Tuma Ombi = ombi halisi linaloonekana kwenye Maombi › Yaliyotumwa. */
   const sendRequest = async (accountId, name) => {
     setBusy(accountId)
-    const req = await chatService.sendRequest(accountId)
-    setRequested((list) => [...list, accountId])
-    setBusy(null)
-    onToast?.(`Ombi la mazungumzo limetumwa${name ? ` kwa ${name}` : ''} — linaonekana kwenye Maombi (${req.state})`)
+    try {
+      const req = await chatService.sendRequest(accountId)
+      setRequested((list) => [...list, accountId])
+      onToast?.(
+        req.state === 'friend'
+          ? `Tayari ni marafiki${name ? ` na ${name}` : ''} — unaweza kuanza mazungumzo`
+          : `Ombi la mazungumzo limetumwa${name ? ` kwa ${name}` : ''} — linaonekana kwenye Maombi (${req.state})`,
+      )
+    } catch (e) {
+      onToast?.(errorText(e, 'Ombi halikutumwa.'))
+    } finally {
+      setBusy(null)
+    }
   }
 
   /* Mwaliko: maandishi halisi yanakiliwa — mtumiaji anayatuma kwa SMS. */
@@ -458,15 +473,19 @@ export function RequestsPanel({ onToast }) {
     <RequestsBody
       view={view}
       onRespond={async (id, action) => {
-        const res = await chatService.respondRequest(id, action)
-        setState({ received: res.requests.filter((r) => r.type === 'received'), sent: res.requests.filter((r) => r.type === 'sent') })
-        onToast?.(
-          action === 'accept'
-            ? 'Ombi limekubaliwa — mazungumzo yameanza'
-            : action === 'block'
-              ? 'Mtumiaji amezuiwa'
-              : 'Ombi limekataliwa kimya kimya',
-        )
+        try {
+          const res = await chatService.respondRequest(id, action)
+          setState({ received: res.requests.filter((r) => r.type === 'received'), sent: res.requests.filter((r) => r.type === 'sent') })
+          onToast?.(
+            action === 'accept'
+              ? 'Ombi limekubaliwa — mazungumzo yameanza'
+              : action === 'block'
+                ? 'Mtumiaji amezuiwa'
+                : 'Ombi limekataliwa kimya kimya',
+          )
+        } catch (e) {
+          onToast?.(errorText(e, 'Ombi halikujibiwa.'))
+        }
       }}
       onToast={onToast}
     />
@@ -637,9 +656,15 @@ function ToggleList({ items, onToast, overrides = {} }) {
   const value = (s) => local[s.id] ?? overrides[s.id] ?? s.on
 
   const flip = async (s, v) => {
-    setLocal((prev) => ({ ...prev, [s.id]: v }))
-    await chatService.updateSettings({ [s.id]: v })
-    onToast?.(`${s.label}: ${v ? 'imewashwa' : 'imezimwa'} — imehifadhiwa`)
+    const prev = value(s)
+    setLocal((p) => ({ ...p, [s.id]: v }))
+    try {
+      await chatService.updateSettings({ [s.id]: v })
+      onToast?.(`${s.label}: ${v ? 'imewashwa' : 'imezimwa'} — imehifadhiwa kwenye kifaa hiki`)
+    } catch (e) {
+      setLocal((p) => ({ ...p, [s.id]: prev }))
+      onToast?.(errorText(e, 'Mpangilio haukuhifadhiwa.'))
+    }
   }
 
   return (
@@ -696,10 +721,16 @@ export function PrivacyBody({ view, onToast }) {
           type="button"
           className="psh-btn psh-btn--sm"
           onClick={async () => {
+            const prev = who
             const next = REQUEST_WITH[(REQUEST_WITH.indexOf(who) + 1) % REQUEST_WITH.length]
             setWho(next)
-            await chatService.updateSettings({ requestPolicy: next })
-            onToast?.(`Nani anaweza kutuma maombi: ${next}`)
+            try {
+              await chatService.updateSettings({ requestPolicy: next })
+              onToast?.(`Nani anaweza kutuma maombi: ${next}`)
+            } catch (e) {
+              setWho(prev)
+              onToast?.(errorText(e, 'Mpangilio haukuhifadhiwa.'))
+            }
           }}
         >
           Badilisha nani anayeweza kutuma maombi ya mazungumzo
@@ -730,11 +761,16 @@ export function ArchivedBody({ onToast, onRefresh }) {
 
   const restore = async (c) => {
     setBusy(c.id)
-    await chatService.archiveConversation(c.id, false)
-    setBusy(null)
-    setVersion((v) => v + 1)
-    onToast?.(`“${c.title}” imerudishwa kwenye orodha kuu`)
-    onRefresh?.()
+    try {
+      await chatService.archiveConversation(c.id, false)
+      setVersion((v) => v + 1)
+      onToast?.(`“${c.title}” imerudishwa kwenye orodha kuu`)
+      onRefresh?.()
+    } catch (e) {
+      onToast?.(errorText(e, 'Mazungumzo hayakurudishwa.'))
+    } finally {
+      setBusy(null)
+    }
   }
 
   if (!list) return null
@@ -789,10 +825,15 @@ export function BlockedBody({ onToast }) {
 
   const unblock = async (b) => {
     setBusy(b.accountId)
-    await chatService.unblockContact(b.accountId)
-    setBusy(null)
-    setVersion((v) => v + 1)
-    onToast?.(`${b.name} amefunguliwa — anaweza kutuma tena`)
+    try {
+      await chatService.unblockContact(b.accountId)
+      setVersion((v) => v + 1)
+      onToast?.(`${b.name} amefunguliwa — anaweza kutuma tena`)
+    } catch (e) {
+      onToast?.(errorText(e, 'Kufungua kumeshindikana.'))
+    } finally {
+      setBusy(null)
+    }
   }
 
   if (!list) return null

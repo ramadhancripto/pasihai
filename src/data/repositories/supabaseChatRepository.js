@@ -18,9 +18,58 @@
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
 import { getLiveUpdates } from '../../lib/liveUpdates.js'
 import { parseSupabaseError, ValidationError } from '../../utils/errors.js'
-import { chatFilters } from '../mock.js'
+import { chatFilters, chatSettings } from '../mock.js'
 import { groupMemberLimit } from '../../config/groupLimits.js'
 import { normalizeDraftSettings, rowToSettings, settingsToRow } from './groupSettingsShape.js'
+import { supabaseFriendshipRepository } from './supabaseFriendshipRepository.js'
+import { messages as localMessages, metadata as localMeta } from '../../utils/localDatabase.js'
+
+/* ── Hakuna implementation ya live bado → kosa la wazi (si success ya uongo) ── */
+function notImplemented(name, message) {
+  const err = new Error(message || `${name}: bado haijaunganishwa na server (live).`)
+  err.code = 'LIVE_NOT_IMPLEMENTED'
+  err.operation = name
+  return err
+}
+
+/* ── Mapendeleo ya KIFAA (IndexedDB metadata) ──────────────────
+   Hali isiyo na jedwali la server (archive, saved friends, kuficha ujumbe,
+   mipangilio ya chat) inahifadhiwa kwenye kifaa hiki pekee, kwa kila akaunti.
+   Inarudishwa na scope:'device' ili UI isidai kuwa imesawazishwa kwenye wingu. */
+const devKey = (uid, name) => `chat:${uid}:${name}`
+
+async function devicePref(uid, name, fallback) {
+  try {
+    const row = await localMeta.get(devKey(uid, name))
+    return row?.value ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+async function setDevicePref(uid, name, value) {
+  try {
+    await localMeta.put({ key: devKey(uid, name), value, updatedAt: new Date().toISOString() })
+  } catch (cause) {
+    const err = new Error('Hifadhi ya kifaa (IndexedDB) haipatikani — mabadiliko hayakuhifadhiwa.')
+    err.code = 'DEVICE_STORAGE_UNAVAILABLE'
+    err.cause = cause
+    throw err
+  }
+  return value
+}
+
+/* Ujumbe uliofichwa (futa kwangu) huondolewa; uliohifadhiwa kifaani unaonyeshwa. */
+async function applyDeviceMessageState(uid, msgs) {
+  const hidden = new Set(await devicePref(uid, 'hiddenMessages', []))
+  const visible = msgs.filter((m) => !hidden.has(m.id))
+  let saved = new Set()
+  try {
+    const all = await Promise.all(visible.map((m) => localMessages.get(m.id)))
+    saved = new Set(all.filter((r) => r?.savedOffline).map((r) => r.id))
+  } catch { /* IndexedDB haipo (mf. node) — hakuna alama ya offline */ }
+  return visible.map((m) => (saved.has(m.id) ? { ...m, savedOffline: true } : m))
+}
 
 /* ── Error handling helper ────────────────────────────────── */
 function handleError(error, context) {
@@ -400,7 +449,8 @@ export const supabaseChatRepository = {
       .eq('user_id', user.id)
 
     const conversation = mapConversation(conv, participants || [], null, user.id)
-    conversation.messages = await this.withResolvedMedia((messages || []).reverse().map(m => toUiMessage(m, user.id)))
+    conversation.messages = await applyDeviceMessageState(user.id,
+      await this.withResolvedMedia((messages || []).reverse().map(m => toUiMessage(m, user.id))))
     // 070: risiti za kusoma kutoka server (NULL ikiwa upande wowote umezizima).
     if (conv.type === 'direct') {
       const receipts = await this.readReceipts(conversationId)
@@ -431,7 +481,8 @@ export const supabaseChatRepository = {
       .order('created_at', { ascending: false })
       .limit(50)
     if (error) throw parseSupabaseError(error, 'listMessages')
-    return this.withResolvedMedia((data || []).reverse().map((m) => toUiMessage(m, user.id)))
+    return applyDeviceMessageState(user.id,
+      await this.withResolvedMedia((data || []).reverse().map((m) => toUiMessage(m, user.id))))
   },
 
   /* Inakubali (convId, { text }) au (convId, text). Inatupa kosa kama ujumbe haujahifadhiwa.
@@ -539,26 +590,17 @@ export const supabaseChatRepository = {
     }
   },
 
-  /* ── WRITE: Delete message (soft delete) ────────────────── */
-  async deleteMessage(messageId) {
-    if (!messageId || !isSupabaseLive || !supabase) return false
-
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
-      const { error } = await supabase
-        .from('chat_messages')
-        .update({ deleted_at: new Date().toISOString() })
-        .eq('id', messageId)
-        .eq('sender_id', user.id)
-
-      if (error) throw error
-      return true
-    } catch (err) {
-      handleError(err, 'deleteMessage')
-      return false
-    }
+  /* ── WRITE: Futa kwangu (contract: deleteMessage(convId, msgId)) ──
+     "Futa kwangu" HAIFUTI ujumbe kwa washiriki wengine — inaficha kwenye
+     kifaa hiki pekee (scope:'device'), kama ilivyo kwenye mock. */
+  async deleteMessage(convId, msgId) {
+    if (!msgId) throw new ValidationError('Ujumbe haujachaguliwa.')
+    const { user } = await requireUser('Kufuta ujumbe')
+    const hidden = new Set(await devicePref(user.id, 'hiddenMessages', []))
+    hidden.add(msgId)
+    await setDevicePref(user.id, 'hiddenMessages', [...hidden])
+    try { await localMessages.delete(msgId) } catch { /* hakuna nakala ya kifaa */ }
+    return { convId, msgId, deleted: true, scope: 'device' }
   },
 
   /* ── READ: Unread count ─────────────────────────────────── */
@@ -644,21 +686,61 @@ export const supabaseChatRepository = {
     ]
   },
 
-  /* ── READ: Archived conversations ─────────────────────────── */
+  /* ── READ: Archived conversations (hali ya KIFAA — hakuna safu ya server) ── */
   async listArchived() {
-    // Phase: archived conversations not yet tracked in DB
-    return []
+    const { user } = await requireUser('Kusoma zilizohifadhiwa')
+    const ids = new Set(await devicePref(user.id, 'archived', []))
+    if (!ids.size) return []
+    const conversations = await this.listConversations()
+    return conversations.filter((c) => ids.has(c.id)).map((c) => ({ ...c, archived: true, scope: 'device' }))
   },
 
-  /* ── READ: Chat requests (incoming) ───────────────────────── */
+  /* ── READ: Maombi = maombi ya urafiki ya PASIHAI (friendships, chanzo kimoja) ──
+     Umbo linalingana na mock: { id, accountId, from, handle, tone, state, type, text, via, at } */
   async getRequests() {
-    // Phase: chat-specific requests not yet separate from friend requests
-    return []
+    await requireUser('Kusoma maombi')
+    const [received, friends] = await Promise.all([
+      supabaseFriendshipRepository.getFriendRequests(),
+      supabaseFriendshipRepository.getFriends(),
+    ])
+    const toRequest = (person, type, at) => ({
+      id: person.id,
+      accountId: person.id,
+      from: person.name,
+      handle: person.handle,
+      tone: person.avatarTone || person.tone || 'green',
+      state: 'pending',
+      type,
+      text: '',
+      via: 'Ombi la urafiki wa PASIHAI',
+      at,
+    })
+    return [
+      ...(received || []).map((r) => toRequest(r.person, 'received', r.at)),
+      ...((friends?.sent) || []).map((p) => toRequest(p, 'sent', p.at || null)),
+    ]
   },
 
-  /* ── WRITE: Respond to chat request ───────────────────────── */
+  /* ── WRITE: Jibu ombi — accept/decline kupitia friendships, block kupitia blocks ── */
   async respondRequest(id, action) {
-    return { requests: [], conversation: null }
+    if (!id) throw new ValidationError('Ombi halijachaguliwa.')
+    let conversation = null
+    if (action === 'accept' || action === 'decline') {
+      const res = await supabaseFriendshipRepository.respondFriend(id, action)
+      if (action === 'accept' && res?.state !== 'friend') {
+        throw new Error('Ombi halikukubaliwa — huenda limeondolewa au tayari limejibiwa.')
+      }
+      if (action === 'accept') {
+        const res = await this.startDirect(id)
+        if (!res?.conversationId) throw new Error(res?.error || 'Ombi limekubaliwa, lakini mazungumzo hayakufunguliwa.')
+        conversation = res.conversation
+      }
+    } else if (action === 'block') {
+      await this.blockContact(id)
+    } else {
+      throw new ValidationError(`Kitendo kisichojulikana: ${action}`)
+    }
+    return { requests: await this.getRequests(), conversation }
   },
 
   /* ── READ: Search conversations/messages/people ───────────── */
@@ -703,185 +785,152 @@ export const supabaseChatRepository = {
 
   /* ── WRITE: Mark all conversations as read ────────────────── */
   async markAllRead() {
-    if (!isSupabaseLive || !supabase) return []
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      await supabase
-        .from('chat_participants')
-        .update({ last_read_at: new Date().toISOString() })
-        .eq('user_id', user.id)
-
-      return this.listConversations()
-    } catch (err) {
-      handleError(err, 'markAllRead')
-      return []
-    }
+    const { user } = await requireUser('Kusoma zote')
+    const { error } = await supabase
+      .from('chat_participants')
+      .update({ last_read_at: new Date().toISOString() })
+      .eq('user_id', user.id)
+    if (error) throw parseSupabaseError(error, 'markAllRead')
+    return this.listConversations()
   },
 
-  /* ── READ: Chat settings ──────────────────────────────────── */
+  /* ── READ: Chat settings ──────────────────────────────────────
+     Hakuna jedwali la mipangilio ya chat kwenye server bado → mipangilio
+     inahifadhiwa kwenye KIFAA hiki (scope:'device'). Maandishi ya usalama
+     yanaeleza ukweli: hakuna E2E bado. */
   async getSettings() {
+    const { user } = await requireUser('Kusoma mipangilio')
+    const overrides = await devicePref(user.id, 'settings', {})
     return {
-      notifications: true,
-      sounds: true,
-      readReceipts: true,
-      mediaAutoDownload: true,
+      ...chatSettings,
+      legacy: chatSettings.legacy.map((l) => ({ ...l, hint: '' })),
+      e2e: 'Bado hakuna usimbaji wa mwanzo-hadi-mwisho (E2E). Ujumbe unalindwa njiani kwa TLS na kwenye server kwa sheria za RLS.',
+      localFirst:
+        'Ujumbe hutumwa moja kwa moja kwa server. Ujumbe unaouhifadhi "bila mtandao" huwekwa kwenye kifaa hiki pekee.',
+      overrides,
+      scope: 'device',
     }
   },
 
-  /* ── WRITE: Save/unsave friend in chat ────────────────────── */
+  /* ── WRITE: Chat settings (kifaa hiki) ────────────────────── */
+  async setSettings(patch = {}) {
+    const { user } = await requireUser('Kuhifadhi mipangilio')
+    const current = await devicePref(user.id, 'settings', {})
+    return setDevicePref(user.id, 'settings', { ...current, ...patch })
+  },
+
+  /* ── WRITE: Save/unsave friend (alama ya kifaa) ───────────── */
   async saveFriend(accountId, on = true) {
-    return { accountId, saved: !!on }
+    if (!accountId) throw new ValidationError('Akaunti haijulikani.', { accountId })
+    const { user } = await requireUser('Kuhifadhi rafiki')
+    const current = await devicePref(user.id, 'savedFriends', {})
+    await setDevicePref(user.id, 'savedFriends', { ...current, [accountId]: !!on })
+    return { accountId, saved: !!on, scope: 'device' }
   },
 
   /* ── READ: Saved friends list ─────────────────────────────── */
   async listSavedFriends() {
-    return []
+    const { user } = await requireUser('Kusoma marafiki waliohifadhiwa')
+    const map = await devicePref(user.id, 'savedFriends', {})
+    return Object.entries(map).filter(([, on]) => on).map(([id]) => id)
   },
 
-  /* ── WRITE: Send chat request ─────────────────────────────── */
+  /* ── WRITE: Send chat request = ombi halisi la urafiki ───── */
   async sendRequest(accountId) {
-    return { id: `sr-${Date.now()}`, accountId, state: 'sent', at: new Date().toISOString() }
+    if (!accountId) throw new ValidationError('Akaunti haijulikani.', { accountId })
+    await requireUser('Kutuma ombi')
+    const res = await supabaseFriendshipRepository.addFriend(accountId)
+    if (res?.state === 'self') throw new ValidationError('Huwezi kujitumia ombi.', { accountId })
+    if (res?.state === 'blocked') throw new Error('Ombi haliwezi kutumwa — kuna kizuizi kati yenu.')
+    return { id: accountId, accountId, name: '', at: new Date().toISOString(), state: res?.state || 'sent' }
   },
 
-  /* ── READ: Sent requests ──────────────────────────────────── */
+  /* ── READ: Sent requests (kutoka friendships) ─────────────── */
   async listSentRequests() {
-    return []
+    await requireUser('Kusoma maombi yaliyotumwa')
+    const { sent = [] } = await supabaseFriendshipRepository.getFriends()
+    return sent.map((p) => ({ id: p.id, accountId: p.id, name: p.name, handle: p.handle, tone: p.tone, at: null, state: 'sent' }))
   },
 
   /* ── WRITE: Block contact ─────────────────────────────────── */
   async blockContact(accountId) {
-    if (!isSupabaseLive || !supabase) return { blocked: [] }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { blocked: [] }
-
-      await supabase
-        .from('blocks')
-        .insert({ blocker_id: user.id, blocked_id: accountId })
-        .select()
-
-      return { blocked: [accountId] }
-    } catch (err) {
-      handleError(err, 'blockContact')
-      return { blocked: [] }
-    }
+    if (!accountId) throw new ValidationError('Akaunti haijulikani.', { accountId })
+    const { user } = await requireUser('Kuzuia')
+    const { error } = await supabase
+      .from('blocks')
+      .insert({ blocker_id: user.id, blocked_id: accountId })
+    // 23505 = tayari amezuiwa → si kosa
+    if (error && error.code !== '23505') throw parseSupabaseError(error, 'blockContact')
+    return { blocked: (await this.listBlocked()).map((b) => b.accountId) }
   },
 
   /* ── WRITE: Unblock contact ───────────────────────────────── */
   async unblockContact(accountId) {
-    if (!isSupabaseLive || !supabase) return { blocked: [] }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { blocked: [] }
-
-      await supabase
-        .from('blocks')
-        .delete()
-        .eq('blocker_id', user.id)
-        .eq('blocked_id', accountId)
-
-      return { blocked: [] }
-    } catch (err) {
-      handleError(err, 'unblockContact')
-      return { blocked: [] }
-    }
+    if (!accountId) throw new ValidationError('Akaunti haijulikani.', { accountId })
+    const { user } = await requireUser('Kufungua')
+    const { error } = await supabase
+      .from('blocks')
+      .delete()
+      .eq('blocker_id', user.id)
+      .eq('blocked_id', accountId)
+    if (error) throw parseSupabaseError(error, 'unblockContact')
+    return { blocked: (await this.listBlocked()).map((b) => b.accountId) }
   },
 
   /* ── READ: Blocked contacts ───────────────────────────────── */
   async listBlocked() {
-    if (!isSupabaseLive || !supabase) return []
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      const { data } = await supabase
-        .from('blocks')
-        .select('blocked_id, profiles!blocks_blocked_id_fkey(username, display_name, avatar_tone)')
-        .eq('blocker_id', user.id)
-
-      return (data || []).map(b => ({
-        id: b.blocked_id,
-        accountId: b.blocked_id,
-        name: b.profiles?.display_name || b.profiles?.username || 'Mtumiaji',
-        tone: b.profiles?.avatar_tone || 'slate',
-      }))
-    } catch (err) {
-      handleError(err, 'listBlocked')
-      return []
-    }
+    const { user } = await requireUser('Kusoma waliozuiwa')
+    const { data, error } = await supabase
+      .from('blocks')
+      .select('blocked_id, profiles!blocks_blocked_id_fkey(username, display_name, avatar_tone)')
+      .eq('blocker_id', user.id)
+    if (error) throw parseSupabaseError(error, 'listBlocked')
+    return (data || []).map((b) => ({
+      id: b.blocked_id,
+      accountId: b.blocked_id,
+      name: b.profiles?.display_name || b.profiles?.username || 'Mtumiaji',
+      tone: b.profiles?.avatar_tone || 'slate',
+    }))
   },
 
-  /* ── WRITE: Chat settings ─────────────────────────────────── */
-  async setSettings(patch = {}) {
-    return { ...patch }
-  },
-
-  /* ── WRITE: Set conversation tone ─────────────────────────── */
+  /* ── WRITE: Set conversation tone (mapendeleo ya kifaa) ───── */
   async setConversationTone(convId, tone) {
-    if (!isSupabaseLive || !supabase) {
-      // Return a result indicating not implemented in mock mode
-      return { convId, tone, saved: false }
-    }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        const err = new Error('Ingia kwanza.')
-        err.code = 'unauthenticated'
-        throw err
-      }
-
-      // Verify user is participant
-      const { data: participation } = await supabase
-        .from('chat_participants')
-        .select('user_id')
-        .eq('conversation_id', convId)
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (!participation) {
-        const err = new Error('Huna ruhusa ya kubadilisha mazungumzo haya.')
-        err.code = 'permission_denied'
-        throw err
-      }
-
-      // Tone is stored per user per conversation in a local preference
-      // This is a client-side preference, not a server-side setting
-      // Store in localStorage or similar
-      return { convId, tone, saved: true }
-    } catch (err) {
-      handleError(err, 'setConversationTone')
+    if (!convId || !tone) throw new ValidationError('Mazungumzo au rangi haijulikani.', { convId, tone })
+    const { user } = await requireUser('Kubadilisha rangi')
+    const { data: participation, error } = await supabase
+      .from('chat_participants')
+      .select('user_id')
+      .eq('conversation_id', convId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (error) throw parseSupabaseError(error, 'setConversationTone')
+    if (!participation) {
+      const err = new Error('Huna ruhusa ya kubadilisha mazungumzo haya.')
+      err.code = 'permission_denied'
       throw err
     }
+    const tones = await devicePref(user.id, 'tones', {})
+    await setDevicePref(user.id, 'tones', { ...tones, [convId]: tone })
+    return { id: convId, tone, scope: 'device' }
   },
 
-  /* ── WRITE: Clear media ───────────────────────────────────── */
+  /* ── WRITE: Clear media — hakuna cache ya media ya kusafisha bado ── */
   async clearMedia() {
-    if (!isSupabaseLive || !supabase) {
-      // Return appropriate response in mock mode
-      return { cleared: false }
-    }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        const err = new Error('Ingia kwanza.')
-        err.code = 'unauthenticated'
-        throw err
-      }
-
-      // Clear media would require a media tracking table
-      // For now, return success as this is a client-side operation
-      return { cleared: true, message: 'Media clearing is a client-side operation' }
-    } catch (err) {
-      handleError(err, 'clearMedia')
-      throw err
-    }
+    throw notImplemented(
+      'clearMedia',
+      'Kusafisha media bado hakupatikana: media inasomwa moja kwa moja kutoka server, hakuna cache ya kifaa ya kufuta.',
+    )
   },
 
-  /* ── WRITE: Archive conversation ──────────────────────────── */
+  /* ── WRITE: Archive conversation (kifaa hiki) ─────────────── */
   async archiveConversation(convId, on = true) {
-    return { convId, archived: !!on }
+    if (!convId) throw new ValidationError('Mazungumzo hayajachaguliwa.', { convId })
+    const { user } = await requireUser('Kuhifadhi mazungumzo')
+    const ids = new Set(await devicePref(user.id, 'archived', []))
+    if (on) ids.add(convId)
+    else ids.delete(convId)
+    await setDevicePref(user.id, 'archived', [...ids])
+    return { convId, archived: !!on, scope: 'device' }
   },
 
   /* ── WRITE: Create group conversation (ChatHai Groups — M1) ──
@@ -1252,42 +1301,15 @@ export const supabaseChatRepository = {
     return byMessage
   },
 
-  /* ── WRITE: Resolve media ─────────────────────────────────── */
+  /* ── WRITE: Resolve media ───────────────────────────────────
+     Uchaguzi wa njia ya media (data sasa / subiri Wi-Fi / mesh) unahitaji
+     foleni ya upakiaji ya kifaa — bado haijaunganishwa kwenye live. Kosa
+     la wazi badala ya "resolved:true" ya uongo. */
   async resolveMedia(convId, msgId, choice) {
-    if (!isSupabaseLive || !supabase) {
-      const err = new Error('Supabase live haijaunganishwa.')
-      err.code = 'LIVE_NOT_IMPLEMENTED'
-      throw err
-    }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        const err = new Error('Ingia kwanza.')
-        err.code = 'unauthenticated'
-        throw err
-      }
-
-      // Verify user is participant
-      const { data: participation } = await supabase
-        .from('chat_participants')
-        .select('user_id')
-        .eq('conversation_id', convId)
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (!participation) {
-        const err = new Error('Huna ruhusa ya kubadilisha mazungumzo haya.')
-        err.code = 'permission_denied'
-        throw err
-      }
-
-      // Media resolution is a client-side decision (relay vs internet vs local)
-      // The message is already sent; this just updates the delivery path preference
-      return { msgId, choice, resolved: true }
-    } catch (err) {
-      handleError(err, 'resolveMedia')
-      throw err
-    }
+    throw notImplemented(
+      'resolveMedia',
+      'Kuchagua njia ya kutuma media bado hakupatikana kwenye live. Ujumbe wa media hutumwa moja kwa moja kupitia mtandao.',
+    )
   },
 
   /* ── Hali ya kutuma (route/state) ──────────────────────────
@@ -1426,44 +1448,55 @@ export const supabaseChatRepository = {
     }
   },
 
-  async reportAccount(accountId, reason = '') {
-    if (!isSupabaseLive || !supabase) return { ok: false, error: 'not_live' }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { ok: false, error: 'unauthenticated' }
-
-      // Create a report entry in the reports table
-      const { error } = await supabase
-        .from('reports')
-        .insert({
-          reporter_id: user.id,
-          target_type: 'profile',
-          target_id: accountId,
-          reason: reason || 'other',
-          details: `Reported account: ${reason}`,
-        })
-
-      if (error) throw error
-      return { ok: true }
-    } catch (err) {
-      handleError(err, 'reportAccount')
-      return { ok: false, error: err?.message || 'failed' }
-    }
+  /* ── WRITE: Ripoti akaunti → jedwali la reports (RLS: reporter = mimi) ── */
+  async reportAccount(accountId, reason = 'other', details = '') {
+    if (!accountId) throw new ValidationError('Akaunti haijulikani.', { accountId })
+    const { user } = await requireUser('Kuripoti')
+    const REASONS = ['spam', 'harassment', 'hate_speech', 'violence', 'misinformation', 'inappropriate', 'other']
+    const safeReason = REASONS.includes(reason) ? reason : 'other'
+    const note = String(details || (safeReason !== reason && reason ? reason : '')).slice(0, 1000) || null
+    const { error } = await supabase
+      .from('reports')
+      .insert({
+        reporter_id: user.id,
+        target_type: 'profile',
+        target_id: accountId,
+        reason: safeReason,
+        details: note,
+      })
+    if (error) throw parseSupabaseError(error, 'reportAccount')
+    return { ok: true, accountId, reason: safeReason }
   },
 
+  /* ── WRITE: Hifadhi ujumbe kwenye kifaa (IndexedDB) ─────────
+     Nakala halisi ya ujumbe inaandikwa kwenye hifadhi ya kifaa ili isomeke
+     bila mtandao. Haibadilishi chochote kwenye server. */
   async saveMessageOffline(convId, msgId) {
-    if (!isSupabaseLive || !supabase) return { ok: false }
+    if (!convId || !msgId) throw new ValidationError('Ujumbe haujulikani.', { convId, msgId })
+    const { user } = await requireUser('Kuhifadhi ujumbe')
+    const { data: row, error } = await supabase
+      .from('chat_messages')
+      .select('*')
+      .eq('id', msgId)
+      .eq('conversation_id', convId)
+      .maybeSingle()
+    if (error) throw parseSupabaseError(error, 'saveMessageOffline')
+    if (!row) throw new Error('Ujumbe haukupatikana au huna ruhusa ya kuusoma.')
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { ok: false }
-
-      // For offline saving, we could use a local_shares table or similar
-      // This is more of a client-side feature, but we can track it
-      // For now, return success as the message is already in DB
-      return { ok: true, saved: true }
-    } catch (err) {
-      handleError(err, 'saveMessageOffline')
-      return { ok: false }
+      await localMessages.put({
+        ...toUiMessage(row, user.id),
+        id: row.id,
+        conversationId: convId,
+        createdAt: row.created_at,
+        savedOffline: true,
+        savedAt: new Date().toISOString(),
+      })
+    } catch (cause) {
+      const err = new Error('Hifadhi ya kifaa (IndexedDB) haipatikani — ujumbe haukuhifadhiwa.')
+      err.code = 'DEVICE_STORAGE_UNAVAILABLE'
+      err.cause = cause
+      throw err
     }
+    return { convId, msgId, savedOffline: true, scope: 'device' }
   },
 }

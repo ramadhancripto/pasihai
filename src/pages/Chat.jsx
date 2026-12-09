@@ -248,14 +248,24 @@ export default function Chat({ onToast, onOpenContacts }) {
       onToast?.(`${m.doc?.name || 'Faili'} tayari iko kwenye kifaa`)
       return
     }
-    await chatService.saveMessageOffline(activeId, m.id)
-    onToast?.(`${m.doc?.name || 'Faili'} imehifadhiwa kwenye kifaa — inapatikana bila mtandao`)
+    try {
+      await chatService.saveMessageOffline(activeId, m.id)
+    } catch (e) {
+      onToast?.(e?.message || 'Haikuhifadhiwa kwenye kifaa.')
+      return
+    }
+    onToast?.(`${m.doc?.name || 'Ujumbe'} umehifadhiwa kwenye kifaa hiki`)
     refresh()
   }
 
   /* Kufuta ujumbe: kwangu pekee. */
   const deleteMessage = async (msgId) => {
-    await chatService.deleteMessage(activeId, msgId)
+    try {
+      await chatService.deleteMessage(activeId, msgId)
+    } catch (e) {
+      onToast?.(e?.message || 'Ujumbe haukufutwa.')
+      return
+    }
     onToast?.('Ujumbe umefutwa kwako pekee — mwenzako anaendelea kuuona')
     refresh()
   }
@@ -278,7 +288,12 @@ export default function Chat({ onToast, onOpenContacts }) {
 
   /* Archive kutoka kwenye orodha: haifuti historia wala kumtoa mtu kwenye kikundi. */
   const archiveFromList = async (c) => {
-    await chatService.archiveConversation(c.id, true)
+    try {
+      await chatService.archiveConversation(c.id, true)
+    } catch (e) {
+      onToast?.(e?.message || 'Mazungumzo hayakuhifadhiwa kwenye Archived.')
+      return
+    }
     close()
     if (activeId === c.id) setActiveId(null)
     onToast?.(`“${c.title}” imehifadhiwa kwenye Archived — haijafutwa`)
@@ -511,7 +526,12 @@ export default function Chat({ onToast, onOpenContacts }) {
                 className="psh-btn psh-btn--primary"
                 aria-label="Weka zote kama zimesomwa"
                 onClick={async () => {
-                  await chatService.markAllRead()
+                  try {
+                    await chatService.markAllRead()
+                  } catch (e) {
+                    onToast?.(e?.message || 'Haikuwezekana kuweka zote kama zimesomwa.')
+                    return
+                  }
                   back()
                   refresh()
                 }}

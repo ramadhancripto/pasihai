@@ -538,12 +538,14 @@ export function ContactProfileBody({ item, onToast, onChanged, onMessage, onOpen
             </button>
           </li>
         ) : null}
-        <li>
-          <button type="button" className="psh-cx-menu__row" disabled={busy !== ''} onClick={() => run('report', () => contactsService.reportAccount(item.accountId, 'contact-profile'), 'Ripoti imetumwa kwenye safu ya ripoti')}>
-            <span className="psh-cx-menu__ico"><IconShield size={18} /></span>
-            <span className="psh-cx-menu__label">Ripoti</span>
-          </button>
-        </li>
+        {item.accountId ? (
+          <li>
+            <button type="button" className="psh-cx-menu__row" disabled={busy !== ''} onClick={() => run('report', () => contactsService.reportAccount(item.accountId, 'other', 'Imeripotiwa kutoka wasifu wa contact'), 'Ripoti imetumwa kwa timu ya usalama')}>
+              <span className="psh-cx-menu__ico"><IconShield size={18} /></span>
+              <span className="psh-cx-menu__label">Ripoti</span>
+            </button>
+          </li>
+        ) : null}
       </ul>
 
       {!confirmDelete ? (

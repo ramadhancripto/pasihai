@@ -83,6 +83,9 @@ export default function SpacePage({
     setBusy(true)
     try {
       await fn()
+    } catch (err) {
+      // Kosa halisi linaonyeshwa — hakuna toast ya mafanikio.
+      onToast?.(err?.message || 'Kitendo hakikufanikiwa. Jaribu tena.')
     } finally {
       setBusy(false)
     }

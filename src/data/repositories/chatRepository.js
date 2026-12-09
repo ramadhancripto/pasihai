@@ -851,4 +851,13 @@ export const mockChatRepository = {
     s.messages[convId] = (s.messages[convId] || []).filter((m) => m.id !== msgId)
     return { convId, msgId, deleted: true }
   },
+
+  /* ── Ripoti akaunti (mock: inahifadhiwa kwenye kumbukumbu ya mock) ── */
+
+  async reportAccount(accountId, reason = 'other', details = '') {
+    if (!accountId) throw new Error('Akaunti haijulikani.')
+    const s = db()
+    s.reports = [...(s.reports || []), { accountId, reason, details, at: new Date().toISOString() }]
+    return { ok: true, accountId, reason }
+  },
 }

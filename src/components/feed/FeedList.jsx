@@ -114,9 +114,12 @@ export default function FeedList({
     act(async () => {
       try {
         const res = await feedService.repost(item.id)
-        onToast?.(item.visibility === 'private' || item.spaceId
-          ? 'Imeshirikiwa ndani ya channel. Hii haifanyi chapisho kuwa la umma.'
-          : 'Umeshirikisha upya kwenye ukurasa wako')
+        if (res && res.ok === false) throw new Error(res.error || 'Kushirikisha upya kumeshindikana.')
+        onToast?.(res?.kind === 'share_record'
+          ? 'Ushirikishaji umerekodiwa kwenye chapisho hili'
+          : item.visibility === 'private' || item.spaceId
+            ? 'Imeshirikiwa ndani ya channel. Hii haifanyi chapisho kuwa la umma.'
+            : 'Umeshirikisha upya kwenye ukurasa wako')
         // Rejesha { reposted: true } ili kitufe kionyeshe hali
         return { reposted: true, ...res }
       } catch (error) {

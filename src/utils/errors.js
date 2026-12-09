@@ -246,3 +246,15 @@ export function isRetryable(error) {
   // Default: network errors ni retryable
   return error.message?.includes('Failed to fetch') || false
 }
+
+/**
+ * Maandishi ya kosa kwa mtumiaji (toast). Ujumbe wa errors zetu tayari
+ * uko kwa Kiswahili; vinginevyo tumia maandishi mbadala.
+ * @param {unknown} error
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function errorText(error, fallback = 'Imeshindikana — jaribu tena.') {
+  const msg = error && typeof error === 'object' ? error.message : ''
+  return typeof msg === 'string' && msg.trim() ? msg : fallback
+}

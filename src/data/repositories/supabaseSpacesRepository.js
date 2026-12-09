@@ -268,19 +268,13 @@ export const supabaseSpacesRepository = {
     return this.getActivity(id, { kind: 'event' })
   },
 
+  /* Hakuna jedwali la mahudhurio (event_attendees) kwenye schema ya live.
+     Badala ya kurudisha "attending:true" ya uongo, tunarusha kosa wazi. */
   async attendEvent(eventId, on = true) {
-    if (!isSupabaseLive || !supabase) return { id: eventId, attending: !!on }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { id: eventId, attending: false }
-
-      // Events table would be needed for full implementation
-      // For now, return session-based state
-      return { id: eventId, attending: !!on }
-    } catch (err) {
-      handleError(err, 'attendEvent')
-      return { id: eventId, attending: false }
-    }
+    const err = new Error('Kuthibitisha mahudhurio ya tukio bado hakupatikana kwenye mfumo wa mtandao.')
+    err.code = 'NOT_IMPLEMENTED'
+    err.details = { op: 'attendEvent', eventId, on: !!on }
+    throw err
   },
 
   async getResources(id) {
