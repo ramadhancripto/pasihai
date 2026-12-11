@@ -1,7 +1,7 @@
 // PASIHAI — MAIN APPLICATION ENTRY POINT
 // Initializes the complete offline relay engine
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 
 import Header from './components/Header.jsx'
 import useChromeHide from './hooks/useChromeHide.js'
@@ -9,55 +9,47 @@ import { useOnlineStatus } from './hooks/useOnlineStatus.js'
 import BottomNav, { NAV_ITEMS } from './components/BottomNav.jsx'
 import Sheet from './components/Sheet.jsx'
 import Home from './pages/Home.jsx'
-import Chat from './pages/Chat.jsx'
-import Contacts from './pages/Contacts.jsx'
-import Gundua from './pages/Gundua.jsx'
-import Spaces from './pages/Spaces.jsx'
 import PlaceholderPage from './pages/PlaceholderPage.jsx'
-import StyleGuide from './pages/StyleGuide.jsx'
-import {
-  NotificationsPanel,
-  ProfilePanel,
-  CreatePanel,
-  ComposerPanel,
-  MorePanel,
-  ViewModePanel,
-  FeedPrefsPanel,
-  ContentPrefsPanel,
-  SavedPanel,
-} from './components/panels.jsx'
-import {
-  CommentsPanel,
-  SharePanel,
-  PostMenuPanel,
-  LivePanel,
-  StatusComposerPanel,
-  StatusAllPanel,
-  StatusViewerPanel,
-} from './components/feed/FeedPanels.jsx'
-import SpaceWizard from './components/spaces/SpaceWizard.jsx'
-import PrivateChannelWizard from './components/privateChannel/PrivateChannelWizard.jsx'
-import SelectChannelType from './components/spaces/SelectChannelType.jsx'
-import GroupWizard from './components/chat/GroupWizard.jsx'
-import DisputePanel from './components/spaces/DisputePanel.jsx'
-import { GroupInfoBody } from './components/chat/GroupScreens.jsx'
-import { chatService } from './services/chatService.js'
-import PostStudio from './components/studio/PostStudio.jsx'
-import CreatorStudio from './pages/CreatorStudio.jsx'
-import { feedService } from './services/feedService.js'
-import {
-  DataSavedPanel,
-  SystemPanel,
-  RelayPanel,
-  NearbyPanel,
-  SyncPanel,
-  SaveOfflinePanel,
-  ShareNearbyPanel,
-  SystemActivityPanel,
-} from './components/system/SystemPanels.jsx'
-import { syncEngine } from './utils/syncEngine.js'
 import { useTheme } from './hooks/useTheme.js'
-import { initializeApp } from './main.js'
+
+const Chat = lazy(() => import('./pages/Chat.jsx'))
+const Contacts = lazy(() => import('./pages/Contacts.jsx'))
+const Gundua = lazy(() => import('./pages/Gundua.jsx'))
+const Spaces = lazy(() => import('./pages/Spaces.jsx'))
+const StyleGuide = lazy(() => import('./pages/StyleGuide.jsx'))
+const CreatorStudio = lazy(() => import('./pages/CreatorStudio.jsx'))
+const lazyNamed = (loadModule, name) => lazy(() => loadModule().then((module) => ({ default: module[name] })))
+const NotificationsPanel = lazyNamed(() => import('./components/panels.jsx'), 'NotificationsPanel')
+const ProfilePanel = lazyNamed(() => import('./components/panels.jsx'), 'ProfilePanel')
+const CreatePanel = lazyNamed(() => import('./components/panels.jsx'), 'CreatePanel')
+const ComposerPanel = lazyNamed(() => import('./components/panels.jsx'), 'ComposerPanel')
+const MorePanel = lazyNamed(() => import('./components/panels.jsx'), 'MorePanel')
+const ViewModePanel = lazyNamed(() => import('./components/panels.jsx'), 'ViewModePanel')
+const FeedPrefsPanel = lazyNamed(() => import('./components/panels.jsx'), 'FeedPrefsPanel')
+const ContentPrefsPanel = lazyNamed(() => import('./components/panels.jsx'), 'ContentPrefsPanel')
+const SavedPanel = lazyNamed(() => import('./components/panels.jsx'), 'SavedPanel')
+const CommentsPanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'CommentsPanel')
+const SharePanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'SharePanel')
+const PostMenuPanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'PostMenuPanel')
+const LivePanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'LivePanel')
+const StatusComposerPanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'StatusComposerPanel')
+const StatusAllPanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'StatusAllPanel')
+const StatusViewerPanel = lazyNamed(() => import('./components/feed/FeedPanels.jsx'), 'StatusViewerPanel')
+const SpaceWizard = lazy(() => import('./components/spaces/SpaceWizard.jsx'))
+const PrivateChannelWizard = lazy(() => import('./components/privateChannel/PrivateChannelWizard.jsx'))
+const SelectChannelType = lazy(() => import('./components/spaces/SelectChannelType.jsx'))
+const GroupWizard = lazy(() => import('./components/chat/GroupWizard.jsx'))
+const DisputePanel = lazy(() => import('./components/spaces/DisputePanel.jsx'))
+const GroupInfoBody = lazyNamed(() => import('./components/chat/GroupScreens.jsx'), 'GroupInfoBody')
+const PostStudio = lazy(() => import('./components/studio/PostStudio.jsx'))
+const DataSavedPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'DataSavedPanel')
+const SystemPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'SystemPanel')
+const RelayPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'RelayPanel')
+const NearbyPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'NearbyPanel')
+const SyncPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'SyncPanel')
+const SaveOfflinePanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'SaveOfflinePanel')
+const ShareNearbyPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'ShareNearbyPanel')
+const SystemActivityPanel = lazyNamed(() => import('./components/system/SystemPanels.jsx'), 'SystemActivityPanel')
 
 // 'studio' ni Creator Studio: inafikiwa kutoka kwenye CreatePanel (kiingilio kimoja) na hash #/studio.
 // 'contacts' haina kitufe kwenye BottomNav: inafikiwa kutoka Chat (New Chat) na
@@ -67,6 +59,30 @@ const NAV_ROUTE_IDS = new Set([...NAV_ITEMS.map(({ id }) => id), 'studio', 'cont
 function routeFromHash(hash = '') {
   const segment = String(hash).replace(/^#\/?/, '').split(/[/?#]/, 1)[0]
   return NAV_ROUTE_IDS.has(segment) ? segment : 'home'
+}
+
+class ChunkLoadBoundary extends Component {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <section role="alert" className="psh-lazy-error">
+          <p>Sehemu hii haikupakiwa. Angalia muunganisho kisha ujaribu tena.</p>
+          <button type="button" onClick={() => window.location.reload()}>Jaribu tena</button>
+        </section>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function LazyLoadingState({ label = 'Inapakia sehemu…' }) {
+  return <div role="status" className="psh-lazy-loading">{label}</div>
 }
 
 function App() {
@@ -108,10 +124,17 @@ function App() {
   /* Kuanza kikao cha Live: kinaundwa kwenye hali ya kikao, kisha kinaonekana. */
   const startLive = useCallback(
     async (mode = 'Video') => {
-      const item = await feedService.startLive(mode)
-      toastIt(`Kikao cha moja kwa moja kimeanza (${mode}) — kinaonekana kwenye tab ya Live`)
-      refreshFeed()
-      return item
+      try {
+        const { feedService } = await import('./services/feedService.js')
+        const item = await feedService.startLive(mode)
+        if (!item?.id) throw new Error('Server haikuthibitisha kuanza kwa kikao.')
+        toastIt(`Kikao cha moja kwa moja kimeanza (${mode}) — kinaonekana kwenye tab ya Live`)
+        refreshFeed()
+        return item
+      } catch (error) {
+        toastIt(error?.message || 'Kikao cha Live hakikuanza.')
+        return null
+      }
     },
     [refreshFeed, toastIt],
   )
@@ -181,8 +204,19 @@ function App() {
   }, [route])
 
   useEffect(() => {
-    syncEngine.start()
-    return () => syncEngine.stop()
+    let active = true
+    let engine = null
+    import('./utils/syncEngine.js')
+      .then((module) => {
+        if (!active) return undefined
+        engine = module.syncEngine
+        return engine.start()
+      })
+      .catch((error) => console.warn('[PasiHai] Sync engine haikuanza:', error))
+    return () => {
+      active = false
+      engine?.stop()
+    }
   }, [])
 
   const goGuide = (on) => {
@@ -267,7 +301,7 @@ function App() {
               onStatus={() => push({ type: 'status' })}
               onLive={async () => {
                 const item = await startLive('Video')
-                push({ type: 'live', payload: item })
+                if (item) push({ type: 'live', payload: item })
               }}
             />
           ),
@@ -625,6 +659,7 @@ function App() {
               initialParent={top.payload?.parent || null}
               onCreate={async (payload) => {
                 /* files ndani ya payload (si opts) — dp/cover hupakiwa */
+                const { chatService } = await import('./services/chatService.js')
                 const created = await chatService.createGroup(payload || {})
                 toastIt(`Kikundi “${created?.title || payload?.name}” kimeundwa`)
                 return created
@@ -669,7 +704,13 @@ function App() {
   useChromeHide(route !== 'chat' && !guide)
 
   if (guide) {
-    return <StyleGuide onHome={() => goGuide(false)} />
+    return (
+      <ChunkLoadBoundary>
+        <Suspense fallback={<LazyLoadingState label="Inapakia mwongozo…" />}>
+          <StyleGuide onHome={() => goGuide(false)} />
+        </Suspense>
+      </ChunkLoadBoundary>
+    )
   }
 
   const activeNav = NAV_ITEMS.find((n) => n.id === route) ?? (route === 'studio' ? { label: 'Creator Studio' } : null)
@@ -708,6 +749,8 @@ function App() {
       ) : null}
 
       <main className={`psh-main ${route === 'chat' ? 'psh-main--wide' : ''} ${route !== 'home' && route !== 'spaces' ? 'psh-main--nohead' : ''}`} id="main">
+        <ChunkLoadBoundary>
+          <Suspense fallback={<LazyLoadingState label="Inapakia ukurasa…" />}>
         {visitedRoutes.has('home') ? (
           <div className="psh-route" data-route="home" hidden={route !== 'home'}>
             <Home
@@ -722,7 +765,8 @@ function App() {
                 if (what === 'studio') return openTop({ type: 'studio', payload: payload || {} })
                 if (what === 'live') {
                   const item = await startLive('Video')
-                  return openTop({ type: 'live', payload: item })
+                  if (item) return openTop({ type: 'live', payload: item })
+                  return
                 }
                 return openTop({ type: 'compose', payload: { kind: what } })
               }}
@@ -796,7 +840,7 @@ function App() {
               onOpenLive={async () => {
                 try {
                   const item = await startLive('Video')
-                  openTop({ type: 'live', payload: item })
+                  if (item) openTop({ type: 'live', payload: item })
                 } catch (err) {
                   toastIt(err?.message || 'Live haijaanza. Jaribu tena.')
                 }
@@ -813,6 +857,8 @@ function App() {
             <PlaceholderPage pageKey="business" />
           </div>
         ) : null}
+          </Suspense>
+        </ChunkLoadBoundary>
       </main>
 
       <BottomNav active={route} onChange={navigateTo} />
@@ -825,7 +871,11 @@ function App() {
         subtitle={panelDef?.subtitle}
         size={top?.type === 'statusviewer' || top?.type === 'statuspreview' ? 'full' : 'md'}
       >
-        {panelDef?.body}
+        <ChunkLoadBoundary>
+          <Suspense fallback={<LazyLoadingState label="Inapakia paneli…" />}>
+            {panelDef?.body}
+          </Suspense>
+        </ChunkLoadBoundary>
       </Sheet>
 
       {toast ? (

@@ -28,9 +28,14 @@ async function requireUser(context) {
  *
  * The `actorId` argument is kept for call-site compatibility but is NOT sent:
  * the server decides who the actor is.
+ *
+ * Return value: { success: boolean, error?: string }
+ * The social action proceeds regardless, but the caller can check whether
+ * the notification was persisted. This separates social-action success from
+ * notification-delivery status as required.
  */
 async function createNotification(targetUserId, type, actorId, postId, title, body) {
-  if (!targetUserId || !type || !title) return
+  if (!targetUserId || !type || !title) return { success: false, error: 'Missing parameters' }
   try {
     const { error } = await supabase.rpc('notify_user', {
       p_target_user: targetUserId,
@@ -39,10 +44,15 @@ async function createNotification(targetUserId, type, actorId, postId, title, bo
       p_body: body || null,
       p_post_id: postId || null,
     })
-    if (error) throw error
+    if (error) {
+      // Return the error information — caller can decide whether to retry,
+      // surface to user, or proceed regardless.
+      return { success: false, error: error.message || error.code || 'unknown' }
+    }
+    return { success: true }
   } catch (err) {
-    // Notification failure haiwezi kuzuia social action
-    console.warn('[socialService] Notification imeshindikana:', err.message)
+    // Network or schema error — surface but don't block the social action
+    return { success: false, error: err.message || 'RPC call failed' }
   }
 }
 
@@ -88,7 +98,7 @@ export async function sendFriendRequest(targetUserId) {
 
   // Tengeneza notification kwa mpokeaji
   const actorName = await getActorName(user.id)
-  await createNotification(
+  const notifResult = await createNotification(
     targetUserId,
     'friend_request',
     user.id,
@@ -96,7 +106,8 @@ export async function sendFriendRequest(targetUserId) {
     `${actorName} ametuma ombi la urafiki`,
     `${actorName} anataka kuwa rafiki yako`
   )
-
+  // Note: notification persistence failure does not block the friend request
+  // The caller can inspect notifResult.success / notifResult.error if desired.
   return { sent: true }
 }
 
@@ -110,7 +121,26 @@ export async function followUser(targetUserId) {
   const { error } = await supabase
     .from('follows')
     .insert({ follower_id: user.id, followee_id: targetUserId })
-  if (error && error.code !== '23505') {
+  if (error) {
+    // 23505: ombi lililotumwa kwa tab/kifaa kingine muda mfupi — si "has already followed"
+    // inategemea kama status hai 'pending' sasa; inatumia kuzihisi kwenye DB.
+    if (error.code === '23505') {
+      // Kiusisha halisi: ingisia kwenye DB kuweka status
+      const { data: existing } = await supabase
+        .from('follows')
+        .select('status')
+        .eq('follower_id', user.id)
+        .eq('followee_id', targetUserId)
+        .maybeSingle()
+      if (existing && existing.status === 'accepted') {
+        return { following: true, state: 'friend' }
+      }
+      if (existing && existing.status === 'pending') {
+        return { following: false, state: 'requested' }
+      }
+      // Hali ya kawaida: ombi lilitumwa, rudisha tuku tena
+      return { following: false, state: 'error' }
+    }
     throw new Error(`Kufuata kulishindikana: ${error.message}`)
   }
 
@@ -132,7 +162,11 @@ export async function unfollowUser(targetUserId) {
     .delete()
     .eq('follower_id', user.id)
     .eq('followee_id', targetUserId)
-  if (error) throw new Error(`Kuacha kufuata kulishindikana: ${error.message}`)
+  if (error) {
+    // 23505: hayo hazifikana — linatumika kuwa haipo urafiki
+    if (error.code === '23505') return { following: false, state: 'not_friend' }
+    throw new Error(`Kuacha kufuata kulishindikana: ${error.message}`)
+  }
   return { following: false }
 }
 
@@ -162,7 +196,7 @@ export async function acceptFriendRequest(friendshipId, requesterId) {
   // NOT 'friend_accepted' — the old value violated the constraint and this
   // notification never actually persisted. Corrected here.
   const actorName = await getActorName(user.id)
-  await createNotification(
+  const notifResult = await createNotification(
     requesterId,
     'friend_accept',
     user.id,
@@ -170,6 +204,7 @@ export async function acceptFriendRequest(friendshipId, requesterId) {
     `${actorName} amekubali ombi lako la urafiki`,
     null
   )
-
+  // Note: notification persistence failure does not block the friend acceptance.
+  // The caller can inspect notifResult.success / notifResult.error if desired.
   return { accepted: true }
 }

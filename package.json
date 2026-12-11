@@ -12,7 +12,16 @@
     "shots": "node scripts/shots.mjs",
     "db:verify": "node supabase/verify/run-migrations.mjs . pasihai_verify && node supabase/verify/behavior-test.mjs pasihai_verify",
     "test:config": "node scripts/test-supabase-config.mjs",
-    "test:cloudinary": "node scripts/test-cloudinary.mjs"
+    "test:cloudinary": "node scripts/test-cloudinary.mjs",
+    "test:profile-ui": "node scripts/test-profile-ui.mjs",
+    "test:ui-navigation": "node scripts/test-ui-navigation.mjs",
+    "test:notification-contract": "node scripts/test-notification-contract.mjs",
+    "test:live-read-error-contract": "node scripts/test-live-read-error-contract.mjs",
+    "test:live-updates": "node scripts/test-live-updates.mjs",
+    "test:offline-resource-persistence": "node scripts/test-offline-resource-persistence.mjs",
+    "test:offline-resource-browser": "node scripts/test-offline-resource-browser.mjs",
+    "test:offline-browser-target": "node scripts/test-offline-browser-target.mjs",
+    "test:two-account-live": "node --experimental-websocket scripts/test-two-account-live.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

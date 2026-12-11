@@ -909,6 +909,14 @@
   border-radius: var(--r-lg);
 }
 
+.psh-sprs__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .psh-sprs__body,
 .psh-spg__body,
 .psh-spmini__body {

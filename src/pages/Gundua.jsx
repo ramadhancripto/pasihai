@@ -71,6 +71,8 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
   const [q, setQ] = useState('')
   const [filters, setFilters] = useState(gunduaService.EMPTY)
   const [page, setPage] = useState(null)
+  const [pageLoading, setPageLoading] = useState(true)
+  const [pageError, setPageError] = useState(null)
   const [local, setLocal] = useState(null)
   const [tick, setTick] = useState(0)
   const [stack, setStack] = useState([])
@@ -85,10 +87,13 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
   /* ── Data: safu ya huduma (hakuna import ya mock kwenye UI) ── */
   useEffect(() => {
     let live = true
-    ;(async () => {
-      const p = await gunduaService.getPage({ mode, filters, query })
-      if (live) setPage(p)
-    })()
+    setPageLoading(true)
+    setPageError(null)
+    Promise.resolve()
+      .then(() => gunduaService.getPage({ mode, filters, query }))
+      .then((result) => { if (live) setPage(result) })
+      .catch((error) => { if (live) setPageError(error); if (live) setPage(null) })
+      .finally(() => { if (live) setPageLoading(false) })
     return () => { live = false }
   }, [mode, filters, query, tick])
 
@@ -352,7 +357,18 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
 
   const results = page?.results || []
 
-  return (
+  return pageLoading || !page ? (
+    <div className="psh-gu">
+      <p className="psh-gu-empty" role="status" aria-busy="true">Inapakia Gundua…</p>
+    </div>
+  ) : pageError ? (
+    <div className="psh-gu">
+      <p className="psh-gu-empty" role="alert">
+        {pageError.message || 'Gundua haikuweza kupakiwa.'}
+        <button type="button" className="psh-gu-linkbtn" onClick={reload}>Jaribu tena</button>
+      </p>
+    </div>
+  ) : (
     <div className="psh-gu">
       {/* ── Kichwa cha ukurasa ─────────────────────────────── */}
       <header className="psh-gu-head">
@@ -474,6 +490,11 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
                 <SectionHead title="Ofa za wazi" icon={IconTag} hint="Kutoka biashara zilizo karibu" />
                 <div className="psh-gu-grid">{page.offers.map((o) => cardFor({ ...o, kind: 'offer' }))}</div>
               </section>
+            ) : null}
+            {mode === 'businesses' && page?.offersState === 'unavailable' ? (
+              <p className="psh-gu-empty" role="status">
+                Ofa hazipatikani: schema ya server haina hifadhi ya offers kwa sasa.
+              </p>
             ) : null}
           </section>
         )}

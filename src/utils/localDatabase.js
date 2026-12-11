@@ -20,11 +20,12 @@
 // ══════════════════════════════════════════════════════════════
 
 const DB_NAME = 'pasihai'
-const DB_VERSION = 3 // v3: contentSharingIndex table
+const DB_VERSION = 4 // v4: persistent offlineResources store
 
 /* ── Database instance ─────────────────────────────────────── */
 let db = null
 let isOpen = false
+let opening = null
 
 /* ── Schema definition ─────────────────────────────────────── */
 const SCHEMA = {
@@ -81,6 +82,13 @@ const SCHEMA = {
     keyPath: 'key',
     indexes: [],
   },
+  offlineResources: {
+    keyPath: 'id',
+    indexes: [
+      { name: 'savedAt', keyPath: 'savedAt' },
+      { name: 'kind', keyPath: 'kind' },
+    ],
+  },
 }
 
 /* ── Database wrapper ──────────────────────────────────────── */
@@ -91,60 +99,43 @@ export const localDb = {
    */
   async open() {
     if (isOpen && db) return
-    
+    if (opening) return opening
     if (typeof indexedDB === 'undefined') {
       throw new Error('[LocalDB] IndexedDB haipatikani (SSR au privacy mode)')
     }
-    
-    return new Promise((resolve, reject) => {
+
+    opening = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION)
-      
       request.onerror = () => {
         console.error('[LocalDB] Imeshindwa kufungua database:', request.error)
         reject(request.error)
       }
-      
       request.onsuccess = () => {
         db = request.result
         isOpen = true
+        db.onversionchange = () => this.close()
         resolve()
       }
-      
       request.onupgradeneeded = (event) => {
         const database = event.target.result
-        const oldVersion = event.oldVersion
-        const newVersion = event.newVersion
-        
-        console.log(`[LocalDB] Upgrading from v${oldVersion} to v${newVersion}`)
-        
-        // Unda au sasisha kila table
+        console.log(`[LocalDB] Upgrading from v${event.oldVersion} to v${event.newVersion}`)
         for (const [storeName, config] of Object.entries(SCHEMA)) {
-          let store
-          
-          if (!database.objectStoreNames.contains(storeName)) {
-            // Unda table mpya
-            store = database.createObjectStore(storeName, {
-              keyPath: config.keyPath,
-            })
-          } else {
-            // Tumia table iliyopo
-            const tx = event.target.transaction
-            store = tx.objectStore(storeName)
-          }
-          
-          // Unda indexes (ondoa zilizopo kwanza ikiwa zinahitajika)
+          const store = database.objectStoreNames.contains(storeName)
+            ? event.target.transaction.objectStore(storeName)
+            : database.createObjectStore(storeName, { keyPath: config.keyPath })
           for (const index of config.indexes) {
-            const indexExists = store.indexNames.contains(index.name)
-            
-            if (!indexExists) {
-              store.createIndex(index.name, index.keyPath, {
-                unique: index.unique || false,
-              })
+            if (!store.indexNames.contains(index.name)) {
+              store.createIndex(index.name, index.keyPath, { unique: index.unique || false })
             }
           }
         }
       }
     })
+    try {
+      await opening
+    } finally {
+      opening = null
+    }
   },
   
   /**
@@ -334,5 +325,6 @@ export const messages = createStoreWrapper('messages')
 export const profiles = createStoreWrapper('profiles')
 export const outbox = createStoreWrapper('outbox')
 export const metadata = createStoreWrapper('metadata')
+export const offlineResources = createStoreWrapper('offlineResources')
 
 export default localDb

@@ -396,8 +396,10 @@ export const supabaseContentRepository = {
       const { data: channelRead, error: channelErr } = await supabase.rpc('private_channel_list_posts', {
         p_space: spaceId,
       })
-      if (!channelErr && channelRead?.code !== 'not_private') {
-        if (!channelRead?.ok) return []
+      if (channelErr) throw parseSupabaseError(channelErr, 'listSpacePosts.privateChannel')
+      if (channelRead?.code !== 'not_private') {
+        const denied = new RLSError('Huna ruhusa ya kusoma machapisho ya channel hii.')
+        if (!channelRead?.ok) throw denied
         const privateRows = (channelRead.posts || []).map((row) => ({
           ...row,
           media_url: null,
@@ -433,14 +435,8 @@ export const supabaseContentRepository = {
       const postRows = (data || []).map(row => row.posts).filter(Boolean)
       return mapSupabaseFeed({ posts: postRows })
     } catch (err) {
-      // Schema error (PGRST205) — table doesn't exist yet, return empty
-      if (err?.code === 'SCHEMA_ERROR') {
-        console.warn('[ContentRepo] listSpacePosts: schema not ready, returning empty')
-        return []
-      }
       if (err instanceof PASIHAIError) throw err
-      handleError(err, 'listSpacePosts')
-      return []
+      throw parseSupabaseError(err, 'listSpacePosts')
     }
   },
 
@@ -538,20 +534,43 @@ export const supabaseContentRepository = {
     }
     try {
       if (globalThis.navigator?.onLine === false) throw new NetworkError('Mtandao haupatikani.')
-      const { data: privateComments, error: privateErr } = await supabase.rpc('private_channel_list_comments', { p_post: itemId })
-      if (privateErr?.code === 'PGRST202') throw new SchemaError('Maoni hayapatikani: server haina RPC private_channel_list_comments (migration 053/054).', { originalError: privateErr })
-      if (privateErr) throw parseSupabaseError(privateErr, 'listComments.channel')
-      if (privateComments?.code !== 'not_private') {
-        await metadata.delete(cacheKey).catch(() => {})
-        if (!privateComments?.ok) {
-          throw Object.assign(new ValidationError('Maoni hayapatikani.'), { code: privateComments?.code || 'unavailable' })
+      // First try the private-channel RPC if the post is in a private channel.
+      // If the RPC doesn't exist (migration 053 not applied), or the post is
+      // not in a private channel, fall through to the direct SELECT below.
+      let privateComments
+      try {
+        const { data, error } = await supabase.rpc('private_channel_list_comments', { p_post: itemId })
+        if (error?.code === 'PGRST202') {
+          // RPC not installed — skip private route, fall back to direct SELECT
+        } else if (data?.code !== 'not_private') {
+          privateComments = data
         }
+      } catch (rpcErr) {
+        // RPC not available — fall back to direct SELECT
+      }
+      if (privateComments?.ok) {
+        await metadata.delete(cacheKey).catch(() => {})
         return (privateComments.comments || []).map((c) => normaliseComment(c, user.id))
       }
-      const { data, error } = await supabase.from('comments').select(COMMENT_SELECT)
-        .eq('post_id', itemId).is('deleted_at', null).order('created_at', { ascending: true })
-      if (error) throw parseSupabaseError(error, 'listComments')
-      const comments = (data || []).map((c) => normaliseComment(c, user.id))
+      // Fallback: direct SELECT with RLS. This path requires can_see_post() RPC
+      // (migration 058) and the comments_select_visible policy from migration 009.
+      // We do NOT silently return empty when can_see_post is unavailable.
+      // Instead, we surface the real error so the operator can reconcile the
+      // required schema, RPC and RLS dependencies.
+      let comments = []
+      try {
+        const { data, error } = await supabase.from('comments').select(COMMENT_SELECT)
+          .eq('post_id', itemId).is('deleted_at', null).order('created_at', { ascending: true })
+        if (error) {
+          // Surface the real error — do not mask it as an empty result.
+          throw error
+        } else {
+          comments = (data || []).map((c) => normaliseComment(c, user.id))
+        }
+      } catch (selErr) {
+        // Re-throw so the operator sees the actual error surface.
+        throw selErr
+      }
       const visible = await withOutbox(comments)
       await metadata.put({ key: cacheKey, value: comments }).catch(() => {})
       return visible
@@ -952,12 +971,13 @@ export const supabaseContentRepository = {
       if (!user) return false
 
       // Check if already hidden
-      const { data: existing } = await supabase
+      const { data: existing, error: readError } = await supabase
         .from('hidden_items')
         .select('user_id')
         .eq('user_id', user.id)
         .eq('post_id', id)
-        .single()
+        .maybeSingle()
+      if (readError) throw parseSupabaseError(readError, 'hideItem.read')
 
       if (existing) {
         // Unhide
@@ -1006,8 +1026,7 @@ export const supabaseContentRepository = {
         })
         return true // Optimistic
       }
-      handleError(err, 'hideItem')
-      return false
+      throw parseSupabaseError(err, 'hideItem')
     }
   },
 
@@ -1141,9 +1160,8 @@ export const supabaseContentRepository = {
         if (error) throw error
       }
       return true
-    } catch (err) {
-      handleError(err, 'saveEntity')
-      return false
+    } catch (error) {
+      throw parseSupabaseError(error, 'saveEntity')
     }
   },
 
@@ -1166,9 +1184,8 @@ export const supabaseContentRepository = {
         kind: 'entity',
         at: new Date(row.created_at).toLocaleDateString(),
       }))
-    } catch (err) {
-      handleError(err, 'listSavedEntities')
-      return []
+    } catch (error) {
+      throw parseSupabaseError(error, 'listSavedEntities')
     }
   },
 

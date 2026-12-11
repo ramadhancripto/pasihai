@@ -367,17 +367,19 @@ export const supabaseGunduaRepository = {
       return { mchanganyiko: 0, friends: 0, channels: 0, live: 0, businesses: 0, people: 0, groups: 0, communities: 0 }
     }
     try {
-      const { count: total } = await supabase
+      const { count: total, error: totalError } = await supabase
         .from('profiles')
         .select('*', { count: 'exact', head: true })
         .is('deleted_at', null)
+      if (totalError) throw totalError
 
       const getCount = async (types) => {
-        const { count } = await supabase
+        const { count, error } = await supabase
           .from('profiles')
           .select('*', { count: 'exact', head: true })
           .is('deleted_at', null)
           .in('entity_type', types)
+        if (error) throw error
         return count || 0
       }
 
@@ -408,30 +410,49 @@ export const supabaseGunduaRepository = {
   async getEntity(type, id) {
     if (!isSupabaseLive || !supabase) return null
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError) throw authError
       const currentUserId = user?.id
+
+      if (type === 'group') {
+        const { data: groups, error: groupsError } = await supabase.rpc('chat_group_public_listings', { p_query: '' })
+        if (groupsError) throw groupsError
+        const group = (groups || []).find((item) => item.conversation_id === id)
+        if (!group) return null
+        return {
+          id: group.conversation_id,
+          kind: 'group',
+          type: 'group',
+          name: group.title,
+          title: group.title,
+          visibility: group.privacy === 'public' ? 'public' : 'private',
+          purpose: group.purpose || '',
+          members: group.member_count,
+          ownerId: null,
+        }
+      }
 
       const { data: profile, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('user_id', id)
         .is('deleted_at', null)
-        .single()
-
-      if (error || !profile) return null
+        .maybeSingle()
+      if (error) throw error
+      if (!profile) return null
 
       const followedIds = await this._getFollowedIds(currentUserId)
       const friendStates = await this._getFriendStates(currentUserId)
 
       return profileToEntity(profile, { currentUserId, followedIds, friendStates })
     } catch (err) {
-      handleError(err, 'getEntity')
-      return null
+      throw handleError(err, 'getEntity')
     }
   },
 
   async getOffers() {
-    return [] // Offers not yet in schema
+    if (!isSupabaseLive || !supabase) return []
+    return { state: 'unavailable', reason: 'schema_missing', items: [] }
   },
 
   async search(query = '', filters = {}) {
@@ -486,22 +507,24 @@ export const supabaseGunduaRepository = {
   async getFriendState(id) {
     if (!isSupabaseLive || !supabase) return 'not_friend'
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError) throw authError
       if (!user) return 'not_friend'
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('friendships')
         .select('status, requester_id')
         .or(`and(requester_id.eq.${user.id},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${user.id})`)
         .maybeSingle()
+      if (error) throw error
 
       if (!data) return 'not_friend'
       if (data.status === 'accepted') return 'friend'
       if (data.status === 'blocked') return 'blocked'
       if (data.status === 'pending') return data.requester_id === user.id ? 'sent' : 'received'
       return 'not_friend'
-    } catch {
-      return 'not_friend'
+    } catch (error) {
+      throw handleError(error, 'getFriendState')
     }
   },
 
@@ -606,18 +629,18 @@ export const supabaseGunduaRepository = {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return { id, state: 'error', changed: false }
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('friendships')
         .delete()
         .eq('requester_id', user.id)
         .eq('addressee_id', id)
         .eq('status', 'pending')
+        .select('id').maybeSingle()
 
       if (error) throw error
-      return { id, state: 'not_friend', changed: true }
+      return { id, state: data ? 'not_friend' : 'pending', changed: Boolean(data) }
     } catch (err) {
-      handleError(err, 'cancelFriend')
-      return { id, state: 'error', changed: false }
+      throw handleError(err, 'cancelFriend')
     }
   },
 
@@ -872,23 +895,25 @@ export const supabaseGunduaRepository = {
   async _getFollowedIds(userId) {
     if (!userId || !supabase) return new Set()
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('follows')
         .select('followee_id')
         .eq('follower_id', userId)
+      if (error) throw error
       return new Set((data || []).map(r => r.followee_id))
-    } catch {
-      return new Set()
+    } catch (error) {
+      throw handleError(error, '_getFollowedIds')
     }
   },
 
   async _getFriendStates(userId) {
     if (!userId || !supabase) return {}
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('friendships')
         .select('requester_id, addressee_id, status')
         .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`)
+      if (error) throw error
 
       const states = {}
       for (const row of data || []) {
@@ -900,8 +925,8 @@ export const supabaseGunduaRepository = {
         }
       }
       return states
-    } catch {
-      return {}
+    } catch (error) {
+      throw handleError(error, '_getFriendStates')
     }
   },
 
@@ -953,6 +978,25 @@ export const supabaseGunduaRepository = {
       const parsed = handleError(err, 'getHeroes')
       if (parsed?.code === 'SCHEMA_ERROR') return []
       throw parsed
+    }
+  },
+
+  async getGroupMembership(conversationId) {
+    if (!isSupabaseLive || !supabase) return null
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError) throw authError
+      if (!user) return null
+      const { data, error } = await supabase
+        .from('chat_participants')
+        .select('status, role')
+        .eq('conversation_id', conversationId)
+        .eq('user_id', user.id)
+        .maybeSingle()
+      if (error) throw error
+      return data?.status || null
+    } catch (error) {
+      throw parseSupabaseError(error, 'getGroupMembership')
     }
   },
 
@@ -1021,17 +1065,16 @@ export const supabaseGunduaRepository = {
       }
 
       if (type === 'group') {
-        // Join group via chat_participants
-        const { error } = await supabase
-          .from('chat_participants')
-          .upsert({
-            conversation_id: id,
-            user_id: user.id,
-            role: 'member',
-            status: 'active',
-          }, { onConflict: 'conversation_id,user_id' })
-        if (error) throw error
-        return { type, id, joined: true }
+        const { data, error } = await supabase.rpc('chat_group_join', { p_conversation_id: id })
+        if (error && (error.code === '23505' || String(error.message || '').includes('chat_group_already_member'))) {
+          const status = await this.getGroupMembership(id)
+          if (status === 'active') return { type, id, joined: true, state: status, outcome: 'already_member' }
+          if (status === 'pending') return { type, id, joined: false, state: status, requestSent: true, alreadyRequested: true }
+        }
+        if (error) throw parseSupabaseError(error, 'join.group')
+        const status = data?.status
+        if (!['active', 'pending'].includes(status)) throw new Error('Server haikurudisha hali halali ya kujiunga na kikundi.')
+        return { type, id, joined: status === 'active', state: status, requestSent: status === 'pending' }
       }
 
       if (type === 'channel') {
@@ -1067,13 +1110,10 @@ export const supabaseGunduaRepository = {
       }
 
       if (type === 'group') {
-        const { error } = await supabase
-          .from('chat_participants')
-          .delete()
-          .eq('conversation_id', id)
-          .eq('user_id', user.id)
-        if (error) throw error
-        return { type, id, joined: false }
+        const { data, error } = await supabase.rpc('chat_group_leave', { p_conversation_id: id })
+        if (error) throw parseSupabaseError(error, 'leave.group')
+        if (data?.status !== 'left') throw new Error('Server haikuthibitisha kuondoka kwenye kikundi.')
+        return { type, id, joined: false, state: 'left' }
       }
 
       if (type === 'channel') {
@@ -1174,28 +1214,6 @@ export const supabaseGunduaRepository = {
 
   async listHidden() {
     return Object.keys(this._hidden)
-  },
-
-  async getFriendState(id) {
-    if (!isSupabaseLive || !supabase) return 'not_friend'
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return 'not_friend'
-
-      const { data } = await supabase
-        .from('friendships')
-        .select('status, requester_id')
-        .or(`and(requester_id.eq.${user.id},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${user.id})`)
-        .maybeSingle()
-
-      if (!data) return 'not_friend'
-      if (data.status === 'accepted') return 'friend'
-      if (data.status === 'blocked') return 'blocked'
-      if (data.status === 'pending') return data.requester_id === user.id ? 'sent' : 'received'
-      return 'not_friend'
-    } catch {
-      return 'not_friend'
-    }
   },
 
   async getPrivateRegistry() {

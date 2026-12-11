@@ -177,6 +177,9 @@ export const gunduaService = {
       dashboard ? getMedia() : null,
     ])
     /* Sehemu ya mwisho ya dashboard: Video na Makala (feed iliyopo) */
+    const offerItems = Array.isArray(offers) ? offers : Array.isArray(offers?.items) ? offers.items : []
+    const offersState = Array.isArray(offers) ? 'ok' : offers?.state || 'unavailable'
+
     const mediaSection = media && (media.videos.length || media.articles.length)
       ? {
           id: 'media',
@@ -239,7 +242,8 @@ export const gunduaService = {
       friendsView,
       searchView,
       ideas,
-      offers: mode === 'businesses' ? offers : [],
+      offers: mode === 'businesses' ? offerItems : [],
+      offersState: mode === 'businesses' ? offersState : 'available',
       scope: { place: 'Dar es Salaam', label: 'Wazi · Umma' },
       me: { name: me?.name, handle: me?.handle },
       privacy: gunduaService.privacyNote(),
@@ -361,30 +365,46 @@ export const gunduaService = {
 
   async join(type, id) {
     if (type === 'group') {
-      const group = await gunduaRepository.getEntity('group', id)
-      if (!group) return null
-      /* Amejiunga tayari? Tumia mazungumzo yale yale (hakuna vikundi viwili). */
-      const already = await gunduaRepository.getJoinedConversation(id)
-      if (already) {
+      if (isSupabaseLive) {
+        const membership = await gunduaRepository.getGroupMembership(id)
+      if (membership === 'active') {
         return {
           type,
           id,
           joined: true,
           alreadyJoined: true,
-          conversationId: already,
+          conversationId: id,
           chatNote: 'Kikundi hiki kipo tayari kwenye Chat',
         }
       }
-      /* Mazungumzo yanatengenezwa kwenye CHAT iliyopo — hakuna engine ya pili. */
-      /* Njia ya 'system': kujiunga na kikundi cha Gundua ni tendo la ndani —
-         mmiliki wa kikundi (kutoka orodha ya hadharani) si lazima awe kwenye
-         contacts zako; ndiyo maana halindwi kwa sera ya picker. */
+      if (membership === 'pending') {
+        return { type, id, joined: false, requestSent: true, chatNote: 'Ombi lako la kujiunga linasubiri.' }
+      }
+      const result = await gunduaRepository.join('group', id)
+      if (result?.outcome === 'already_member') {
+        return { type, ...result, conversationId: id, chatNote: 'Tayari ni mwanachama; Chat haijafunguliwa upya.' }
+      }
+      if (result?.requestSent) {
+        return { type, ...result, chatNote: 'Ombi lako la kujiunga limetumwa.' }
+      }
+      if (!result?.joined) throw new Error('Haikuwezekana kujiunga na kikundi. Jaribu tena.')
+      return {
+        type,
+        ...result,
+        conversation: { id, type: 'group' },
+        conversationId: id,
+        chatNote: 'Kikundi kimefunguliwa kwenye Chat',
+      }
+    }
+    if (type === 'group' && !isSupabaseLive) {
+      const group = await gunduaRepository.getEntity('group', id)
+      if (!group) return null
+      const already = await gunduaRepository.getJoinedConversation(id)
+      if (already) {
+        return { type, id, joined: true, alreadyJoined: true, conversationId: already, chatNote: 'Kikundi hiki kipo tayari kwenye Chat' }
+      }
       const created = await chatService.createGroup(
-        {
-          name: group.name,
-          members: [group.ownerId].filter(Boolean),
-          parentContext: null,
-        },
+        { name: group.name, members: [group.ownerId].filter(Boolean), parentContext: null },
         { memberPolicy: 'system' },
       )
       await gunduaRepository.join('group', id, created?.id)
@@ -395,6 +415,7 @@ export const gunduaService = {
         conversation: created,
         conversationId: created?.id || null,
         chatNote: 'Kikundi kimeongezwa kwenye Chat (mazungumzo yako)',
+      }
       }
     }
     // Ukaguzi 2026-11-28: kwenye live, gunduaRepository.join haina utekelezaji — "Jiunge"

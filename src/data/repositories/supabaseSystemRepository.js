@@ -19,11 +19,12 @@
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
 import { parseSupabaseError } from '../../utils/errors.js'
 import { storage } from '../../utils/storage.js'
+import { offlineResourceRepository } from './offlineResourceRepository.js'
 
 function handleError(error, context) {
   const parsed = parseSupabaseError(error, context)
   console.error(`[SupabaseSystemRepo:${context}]`, parsed.message)
-  return parsed
+  throw parsed
 }
 
 /* ── Relay Policy (constant — defined by Pasihai design) ──── */
@@ -146,8 +147,9 @@ function round2(n) {
 }
 
 async function getUserId() {
-  if (!supabase) return null
-  const { data } = await supabase.auth.getUser()
+  if (!supabase) throw Object.assign(new Error('Supabase haijaandaliwa.'), { code: 'LIVE_NOT_IMPLEMENTED' })
+  const { data, error } = await supabase.auth.getUser()
+  if (error) throw parseSupabaseError(error, 'getUserId')
   return data?.user?.id || null
 }
 
@@ -608,27 +610,15 @@ export const supabaseSystemRepository = {
   /* ── Nearby (real detection where possible) ──────────────── */
 
   async getNearby() {
-    // Web Bluetooth can discover BLE devices but with major limitations
-    const hasBLE = typeof navigator !== 'undefined' && !!navigator.bluetooth
-    let bleDevices = []
-
-    if (hasBLE) {
-      try {
-        // Note: requestDevice() requires user gesture, so we can only check availability
-        bleDevices = [{ id: 'ble-available', name: 'Bluetooth LE', type: 'bluetooth', available: true }]
-      } catch {
-        // BLE not available or permission denied
-      }
-    }
-
+    const hasBLEApi = typeof navigator !== 'undefined' && !!navigator.bluetooth
     return {
-      people: bleDevices.filter((d) => d.type === 'person').map((d) => ({ userId: d.id, user: null })),
-      content: [],
-      hubs: [],
-      notes: bleDevices.length > 0
-        ? ['Bluetooth LE imegunduliwa. Unganisha na mtu karibu.']
-        : ['Hakuna kifaa cha karibu kilichogunduliwa. Wi-Fi Direct na mesh zinahitaji native module.'],
-      available: bleDevices.length > 0,
+      // API availability is not evidence of nearby peers. A real scan needs a
+      // user gesture and an implemented discovery/identity transport.
+      people: [], content: [], hubs: [],
+      notes: [hasBLEApi
+        ? 'Web Bluetooth API ipo, lakini hakuna scan ya vifaa iliyoanzishwa.'
+        : 'Web Bluetooth haipatikani kwenye kivinjari hiki. Hakuna kifaa kilichogunduliwa.'],
+      available: false,
     }
   },
 
@@ -653,6 +643,8 @@ export const supabaseSystemRepository = {
           .eq('user_id', userId),
       ])
 
+      if (queueResult.error) throw queueResult.error
+      if (shareResult.error) throw shareResult.error
       const queue = queueResult.data || []
       const waiting = queue.filter((q) => q.state === 'queued').length
       const sharing = shareResult.data?.length || 0
@@ -681,12 +673,13 @@ export const supabaseSystemRepository = {
   /* ── Offlineables ───────────────────────────────────────── */
 
   async getOfflineables() {
-    // In a real implementation, this would check saved content
+    // No server resource catalog is wired yet. Device downloads are provided
+    // separately by offlineResourceRepository and never inferred from a server save.
     return []
   },
 
-  async saveOffline(id) {
-    return []
+  async saveOffline(resource) {
+    return offlineResourceRepository.download(resource)
   },
 
   async getLocalContent() {

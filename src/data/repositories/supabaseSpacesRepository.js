@@ -14,11 +14,12 @@
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
 import { AuthError, PASIHAIError, parseSupabaseError } from '../../utils/errors.js'
 import { authorizePrivateAction, bindActor } from '../../config/privateChannelPolicy.js'
+import { offlineResourceRepository } from './offlineResourceRepository.js'
 
 function handleError(error, context) {
   const parsed = parseSupabaseError(error, context)
   console.error(`[SupabaseSpacesRepo:${context}]`, parsed.message)
-  return parsed
+  throw parsed
 }
 
 const SPACE_TYPES = ['community', 'channel']
@@ -89,11 +90,10 @@ export const supabaseSpacesRepository = {
       let memberSpaceIds = new Set()
       let ownedSpaceIds = new Set()
       if (currentUserId) {
-        const { data: memberships } = await supabase
-          .from('space_members')
-          .select('space_id, role')
-          .eq('user_id', currentUserId)
-          .eq('status', 'active')
+        const { data: memberships, error: membershipsError } = await supabase
+          .from('space_members').select('space_id, role')
+          .eq('user_id', currentUserId).eq('status', 'active')
+        if (membershipsError) throw membershipsError
 
         for (const m of memberships || []) {
           memberSpaceIds.add(m.space_id)
@@ -104,10 +104,9 @@ export const supabaseSpacesRepository = {
       // Get followed channels
       let followedChannelIds = new Set()
       if (currentUserId) {
-        const { data: follows } = await supabase
-          .from('follows')
-          .select('followee_id')
-          .eq('follower_id', currentUserId)
+        const { data: follows, error: followsError } = await supabase
+          .from('follows').select('followee_id').eq('follower_id', currentUserId)
+        if (followsError) throw followsError
         followedChannelIds = new Set((follows || []).map(f => f.followee_id))
       }
 
@@ -149,23 +148,22 @@ export const supabaseSpacesRepository = {
         .select('*')
         .eq('id', id)
         .is('deleted_at', null)
-        .single()
+        .maybeSingle()
 
-      if (error || !space) return null
+      if (error) throw error
+      if (!space) return null
 
-      const { data: { user } } = await supabase.auth.getUser()
-      const currentUserId = user?.id
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError && authError.name !== 'AuthSessionMissingError') throw authError
+      const currentUserId = authData?.user?.id
 
       let isMember = false
       let isOwner = space.creator_id === currentUserId
       if (currentUserId) {
-        const { data: membership } = await supabase
-          .from('space_members')
-          .select('role')
-          .eq('space_id', id)
-          .eq('user_id', currentUserId)
-          .eq('status', 'active')
-          .maybeSingle()
+        const { data: membership, error: membershipError } = await supabase
+          .from('space_members').select('role')
+          .eq('space_id', id).eq('user_id', currentUserId).eq('status', 'active').maybeSingle()
+        if (membershipError) throw membershipError
         isMember = !!membership
         if (membership?.role === 'owner') isOwner = true
       }
@@ -277,32 +275,19 @@ export const supabaseSpacesRepository = {
     throw err
   },
 
-  async getResources(id) {
-    if (!isSupabaseLive || !supabase) return { items: [], available: false }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { items: [], available: false }
-
-      // Resources not yet in schema - would need community_resources table
-      return { items: [], available: false }
-    } catch (err) {
-      handleError(err, 'getResources')
-      return { items: [], available: false }
-    }
+  async getResources() {
+    // No live resource schema exists yet. Distinguish that from an actual
+    // empty resource list so the UI does not report "none" as confirmed data.
+    return { items: [], available: false, state: 'unavailable' }
   },
 
-  async saveResource(id) {
-    if (!isSupabaseLive || !supabase) return []
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
+  async saveResource(resource) {
+    // Device download only: this does not create a server-side bookmark.
+    return offlineResourceRepository.download(resource)
+  },
 
-      // Would use systemRepository for saving content offline
-      return []
-    } catch (err) {
-      handleError(err, 'saveResource')
-      return []
-    }
+  async removeOfflineResource(id) {
+    return offlineResourceRepository.removeDownloaded(id)
   },
 
   async getRelatedGroups(id) {
@@ -331,11 +316,10 @@ export const supabaseSpacesRepository = {
   async getStats(id) {
     if (!isSupabaseLive || !supabase) return null
     try {
-      const { data: space } = await supabase
-        .from('spaces')
-        .select('members_count')
-        .eq('id', id)
-        .single()
+      const { data: space, error } = await supabase.from('spaces')
+        .select('members_count').eq('id', id).maybeSingle()
+      if (error) throw error
+      if (!space) return null
 
       const activity = await this.getActivity(id)
       const reactions = activity.reduce((n, i) => n + (i.stats?.reactions || 0), 0)
@@ -435,10 +419,10 @@ export const supabaseSpacesRepository = {
         .select('id')
         .ilike('slug', bare)
         .limit(1)
-      if (error) return false
+      if (error) throw parseSupabaseError(error, 'spaceSlugExists')
       return Boolean(data && data.length)
-    } catch {
-      return false
+    } catch (error) {
+      throw parseSupabaseError(error, 'spaceSlugExists')
     }
   },
 
@@ -525,21 +509,14 @@ export const supabaseSpacesRepository = {
   },
 
   async listCreated() {
-    if (!isSupabaseLive || !supabase) return []
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
-
-      const { data } = await supabase
-        .from('spaces')
-        .select('*')
-        .eq('creator_id', user.id)
-        .is('deleted_at', null)
-
-      return (data || []).map(s => mapSpace(s, { isOwner: true, isMember: true }))
-    } catch {
-      return []
-    }
+    if (!isSupabaseLive || !supabase) throw Object.assign(new Error('Spaces server haipatikani.'), { code: 'LIVE_NOT_IMPLEMENTED' })
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError) throw parseSupabaseError(authError, 'listCreated.auth')
+    if (!authData?.user) throw new AuthError('Ingia ili kuona jumuiya ulizounda.')
+    const { data, error } = await supabase.from('spaces').select('*')
+      .eq('creator_id', authData.user.id).is('deleted_at', null)
+    if (error) throw parseSupabaseError(error, 'listCreated')
+    return (data || []).map((space) => mapSpace(space, { isOwner: true, isMember: true }))
   },
 
   async getVisibilityModel() {
@@ -925,14 +902,14 @@ export const supabaseSpacesRepository = {
   },
 
   async getCommunityConfig(spaceId) {
-    if (!isSupabaseLive || !supabase) return null
+    if (!isSupabaseLive || !supabase) throw Object.assign(new Error('Mipangilio ya jumuiya haipatikani.'), { code: 'LIVE_NOT_IMPLEMENTED' })
     try {
       const { data, error } = await supabase.rpc('community_get_config', { p_space: spaceId })
       if (error) throw error
-      return data
+      if (!data?.ok) throw Object.assign(new Error(`Mipangilio haipatikani (${data?.code || 'server_response'}).`), { code: data?.code || 'CONFIG_UNAVAILABLE' })
+      return data.config || {}
     } catch (err) {
-      handleError(err, 'getCommunityConfig')
-      return null
+      return handleError(err, 'getCommunityConfig')
     }
   },
 
@@ -1192,17 +1169,16 @@ export const supabaseSpacesRepository = {
   },
 
   async setCommunityConfig(spaceId, config) {
-    if (!isSupabaseLive || !supabase) return { ok: false }
+    if (!isSupabaseLive || !supabase) throw Object.assign(new Error('Kubadilisha mipangilio ya jumuiya hakupatikani.'), { code: 'LIVE_NOT_IMPLEMENTED' })
     try {
       const { data, error } = await supabase.rpc('community_set_config', {
-        p_space: spaceId,
-        p_config: config || {},
+        p_space: spaceId, p_config: config || {},
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) throw Object.assign(new Error(`Mabadiliko yamekataliwa (${data?.code || 'server_response'}).`), { code: data?.code || 'CONFIG_WRITE_DENIED' })
+      return { changed: true, config: data.config }
     } catch (err) {
-      handleError(err, 'setCommunityConfig')
-      return { ok: false }
+      return handleError(err, 'setCommunityConfig')
     }
   },
 

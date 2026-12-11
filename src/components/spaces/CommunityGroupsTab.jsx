@@ -11,7 +11,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { useMemo, useState } from 'react'
-import useAsyncData from '../../hooks/useAsyncData.js'
+import useAsyncResult from '../../hooks/useAsyncResult.js'
 import { spacesService } from '../../services/spacesService.js'
 import { gunduaService } from '../../services/gunduaService.js'
 import { SpaceEmpty } from './SpacesBits.jsx'
@@ -84,10 +84,11 @@ export default function CommunityGroupsTab({ space, onToast, onOpenChat, onRefre
   const [filter, setFilter] = useState('all')
   const [busy, setBusy] = useState(false)
   const spaceId = space?.id
-  const data = useAsyncData(
+  const groupsResult = useAsyncResult(
     () => (spaceId ? spacesService.getCommunityGroups(spaceId) : Promise.resolve(null)),
     [spaceId],
   )
+  const data = groupsResult.data
   const owned = !!space?.membership?.owned
   const teamRole = (space?.team || []).find((t) => t.userId === 'me')?.role
   const canManage = owned || teamRole === 'Owner' || teamRole === 'Admin'
@@ -115,8 +116,9 @@ export default function CommunityGroupsTab({ space, onToast, onOpenChat, onRefre
     act(async () => {
       if (!g.joined) {
         const res = await gunduaService.join('group', g.id)
-        onToast?.(res?.chatNote || res?.note || `Umejiunga na “${g.name}”`)
         onRefresh?.()
+        if (!res?.joined) return onToast?.(res?.chatNote || res?.note || `Ombi la “${g.name}” halikukubaliwa bado.`)
+        onToast?.(res?.chatNote || res?.note || `Umejiunga na “${g.name}”`)
       }
       onOpenChat?.()
     })
@@ -168,8 +170,12 @@ export default function CommunityGroupsTab({ space, onToast, onOpenChat, onRefre
         ))}
       </div>
 
-      {data === null ? (
-        <p className="psh-sp__loading" aria-busy="true">Inapakia vikundi…</p>
+      {groupsResult.loading && !data ? (
+        <p className="psh-sp__loading" role="status" aria-busy="true">Inapakia vikundi…</p>
+      ) : groupsResult.error && !data ? (
+        <p className="psh-sp__error" role="alert">{groupsResult.error.message} <button type="button" onClick={groupsResult.reload}>Jaribu tena</button></p>
+      ) : data && data.state === 'unavailable' ? (
+        <p className="psh-sp__error" role="alert">{data.reason || 'Orodha ya vikundi haipatikani kwenye seva.'}</p>
       ) : visible.length ? (
         <div className="psh-gcards">
           {visible.map((g) => (

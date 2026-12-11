@@ -29,6 +29,7 @@ import {
 } from '../mock.js'
 // Repositories hizi zinasajiliwa na index.js baada ya kuundwa (bila mzunguko wa imports).
 import { lazyRepo } from './lazyRepo.js'
+import { offlineResourceRepository } from './offlineResourceRepository.js'
 import { storage } from '../../utils/storage.js'
 import {
   assertInteract,
@@ -56,7 +57,6 @@ import { normalizePrivateConfig } from '../../config/privateChannelPolicy.js'
 
 const identityRepository = lazyRepo('identityRepository')
 const contentRepository = lazyRepo('contentRepository')
-const systemRepository = lazyRepo('systemRepository')
 const gunduaRepository = lazyRepo('gunduaRepository')
 
 /* ── Hali ya kikao (haipotei hadi app ifungwe — prototype) ───
@@ -433,25 +433,24 @@ const repository = {
     return { id: eventId, attending: !!on }
   },
 
-  /* Rasilimali: vitu vinavyoweza kuhifadhiwa bila mtandao (§11/§25).
-     Chanzo ni systemRepository (Save Offline) — hakuna vault ya pili. */
+  /* Resource rows are server/mocked metadata; device downloads live only in IndexedDB. */
   async getResources(id) {
     const item = await compose(id)
-    if (!item || !item.resources?.length) return { items: [], available: false }
-    const offlineables = await systemRepository.getOfflineables()
-    const byId = new Map(offlineables.map((o) => [o.id, o]))
-    const items = item.resources
-      .map((r) => {
-        const live = byId.get(r.id)
-        return live ? { ...live, label: r.label || live.label, meta: r.meta || live.meta } : { ...r, saved: false }
-      })
-      .filter(Boolean)
-    return { items, available: items.length > 0 }
+    if (!item || !item.resources?.length) return { items: [], available: true, state: 'empty' }
+    const items = item.resources.map((resource) => ({
+      ...resource,
+      serverSaved: resource.serverSaved === true,
+      downloaded: false,
+    }))
+    return { items, available: true, state: 'available' }
   },
 
-  /** Hifadhi rasilimali bila mtandao — njia ileile ya Save Offline */
-  async saveResource(id) {
-    return systemRepository.saveOffline(id)
+  async saveResource(resource) {
+    return offlineResourceRepository.download(resource)
+  },
+
+  async removeOfflineResource(id) {
+    return offlineResourceRepository.removeDownloaded(id)
   },
 
   /* Vikundi vinavyohusiana: Chat ni mfumo mmoja (§12/§22/§43) */

@@ -1,8 +1,7 @@
 // Group Governance workspace — sehemu 18 + Sensitive Content.
 // Sehemu zisizoruhusiwa HAZIONEKANI. Engine ni groupGovernanceService.
 
-import { useState } from 'react'
-import useAsyncData from '../../hooks/useAsyncData.js'
+import { useCallback, useEffect, useState } from 'react'
 import { chatService } from '../../services/chatService.js'
 import {
   ACTION_CATALOGUE,
@@ -30,10 +29,28 @@ export default function GroupGovernance({ convId, onToast }) {
   const [pick, setPick] = useState('')
   const [template, setTemplate] = useState('recommended')
   const [reason, setReason] = useState('')
-  const { data, error, loading, reload } = useAsyncData(
-    () => chatService.governance.get(convId),
-    [convId],
-  )
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [revision, setRevision] = useState(0)
+  const reload = useCallback(() => setRevision((value) => value + 1), [])
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError(null)
+    Promise.resolve()
+      .then(() => chatService.governance.get(convId))
+      .then((result) => { if (active) setData(result) })
+      .catch((cause) => {
+        if (active) {
+          setData(null)
+          setError(cause)
+        }
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [convId, revision])
 
   const run = async (fn, done) => {
     if (busy) return
@@ -49,8 +66,13 @@ export default function GroupGovernance({ convId, onToast }) {
     }
   }
 
-  if (loading) return <Note>Inapakia utawala…</Note>
-  if (error) return <Note>{error.message || 'Utawala haujapatikana.'}</Note>
+  if (loading) return <p className="psh-note" role="status">Inapakia utawala…</p>
+  if (error) return (
+    <div className="psh-note" role="alert">
+      {error.message || 'Utawala haujapatikana.'}
+      <button type="button" onClick={reload}>Jaribu tena</button>
+    </div>
+  )
   if (!data) return null
 
   const { governance: gov, me, members, sections } = data

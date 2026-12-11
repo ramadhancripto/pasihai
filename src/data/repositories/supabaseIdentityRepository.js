@@ -299,8 +299,7 @@ export const supabaseIdentityRepository = {
         type: r.user_type || 'person',
       }))
     } catch (err) {
-      handleError(err, 'searchUsers')
-      return []
+      throw parseSupabaseError(err, 'searchUsers')
     }
   },
 
@@ -310,16 +309,17 @@ export const supabaseIdentityRepository = {
 
     try {
       // Channels ambazo mtumiaji hafuati
-      const { data: { user: currentUser } } = await supabase.auth.getUser()
-      let followedIds = new Set()
+      const { user: currentUser } = await requireCurrentSession('listChannelSuggestions')
+      const followedIds = new Set()
 
       if (currentUser) {
-        const { data: follows } = await supabase
+        const { data: follows, error: followsError } = await supabase
           .from('follows')
           .select('followee_id')
           .eq('follower_id', currentUser.id)
+        if (followsError) throw parseSupabaseError(followsError, 'listChannelSuggestions.follows')
 
-        followedIds = new Set((follows || []).map((f) => f.followee_id))
+        for (const follow of follows || []) followedIds.add(follow.followee_id)
       }
 
       const { data: channels, error } = await supabase
@@ -336,8 +336,7 @@ export const supabaseIdentityRepository = {
         .filter((ch) => !followedIds.has(ch.user_id))
         .map((ch) => mapProfileToEntity(ch))
     } catch (err) {
-      handleError(err, 'listChannelSuggestions')
-      return []
+      throw parseSupabaseError(err, 'listChannelSuggestions')
     }
   },
 
@@ -417,8 +416,7 @@ export const supabaseIdentityRepository = {
     const fail = { id, following: !on, state: 'error' }
     if (!isSupabaseLive || !supabase) return fail
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return fail
+      const { user } = await requireCurrentSession('toggleFollow')
       if (on) {
         const insertData = { follower_id: user.id, followee_id: id }
         if (options.idempotencyKey) insertData.idempotency_key = options.idempotencyKey
@@ -429,14 +427,13 @@ export const supabaseIdentityRepository = {
         if (readErr) throw readErr
         if (row?.status === 'accepted') return { id, following: true, state: 'following' }
         if (row?.status === 'pending') return { id, following: false, state: 'requested' }
-        return fail
+        throw new Error('Follow state could not be confirmed.')
       }
       const { error } = await supabase.from('follows').delete().eq('follower_id', user.id).eq('followee_id', id)
       if (error) throw error
       return { id, following: false, state: 'unfollowed' }
     } catch (err) {
-      handleError(err, 'toggleFollow')
-      return fail
+      throw parseSupabaseError(err, 'toggleFollow')
     }
   },
 

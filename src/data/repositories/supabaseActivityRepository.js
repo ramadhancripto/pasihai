@@ -92,9 +92,7 @@ export const supabaseActivityRepository = {
     if (!notificationId || !isSupabaseLive || !supabase) return false
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
+      const { user } = await requireCurrentSession('markAsRead')
       const { data, error } = await supabase
         .from('notifications')
         .update({ read_at: new Date().toISOString() })
@@ -103,11 +101,11 @@ export const supabaseActivityRepository = {
         .select('id')
         .maybeSingle()
 
-      if (error) throw error
-      return Boolean(data)
+      if (error) throw parseSupabaseError(error, 'markAsRead')
+      if (!data) throw new Error('Taarifa haikupatikana au haikuwekwa kama imesomwa.')
+      return true
     } catch (err) {
-      handleError(err, 'markAsRead')
-      return false
+      throw parseSupabaseError(err, 'markAsRead')
     }
   },
 
@@ -116,20 +114,17 @@ export const supabaseActivityRepository = {
     if (!isSupabaseLive || !supabase) return false
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
+      const { user } = await requireCurrentSession('markAllAsRead')
       const { error } = await supabase
         .from('notifications')
         .update({ read_at: new Date().toISOString() })
         .eq('user_id', user.id)
         .is('read_at', null)
 
-      if (error) throw error
+      if (error) throw parseSupabaseError(error, 'markAllAsRead')
       return true
     } catch (err) {
-      handleError(err, 'markAllAsRead')
-      return false
+      throw parseSupabaseError(err, 'markAllAsRead')
     }
   },
 
@@ -138,20 +133,20 @@ export const supabaseActivityRepository = {
     if (!notificationId || !isSupabaseLive || !supabase) return false
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
-      const { error } = await supabase
+      const { user } = await requireCurrentSession('deleteNotification')
+      const { data, error } = await supabase
         .from('notifications')
         .delete()
         .eq('id', notificationId)
         .eq('user_id', user.id)
+        .select('id')
+        .maybeSingle()
 
-      if (error) throw error
+      if (error) throw parseSupabaseError(error, 'deleteNotification')
+      if (!data) throw new Error('Taarifa haikupatikana kwa ajili ya kufuta.')
       return true
     } catch (err) {
-      handleError(err, 'deleteNotification')
-      return false
+      throw parseSupabaseError(err, 'deleteNotification')
     }
   },
 
@@ -173,8 +168,7 @@ export const supabaseActivityRepository = {
       if (error) throw error
       return { id: data }
     } catch (err) {
-      handleError(err, 'createNotification')
-      return null
+      throw parseSupabaseError(err, 'createNotification')
     }
   },
 

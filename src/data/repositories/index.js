@@ -28,6 +28,7 @@ import { mockChatRepository } from './chatRepository.js'
 import { mockContactsRepository } from './contactsRepository.js'
 import { mockGunduaRepository } from './gunduaRepository.js'
 import { mockSpacesRepository } from './spacesRepository.js'
+import { offlineResourceRepository } from './offlineResourceRepository.js'
 
 /* ── Mode detection (SSR-safe) ─────────────────────────────── */
 function checkIsLive() {
@@ -201,6 +202,7 @@ const LIVE_GUNDUA_DISCOVERY_METHODS = new Set([
   // Added 2026-12-03: missing live methods
   'getHeroes',
   'getJoinedConversation',
+  'getGroupMembership',
   'join',
   'leave',
   'isJoined',
@@ -266,6 +268,9 @@ export const systemRepository = createRepositoryProxy(mockSystemRepository, 'sys
 
 /* ── Spaces: Supabase live implementation ─────────────────── */
 export const spacesRepository = createRepositoryProxy(mockSpacesRepository, 'spaces')
+
+/* Offline-resource persistence is device-local in both modes, not a server bookmark. */
+export { offlineResourceRepository }
 
 /* ── Sajili repos kwa lazyRepo ────────────────────────────── */
 registerRepo('identityRepository', identityRepository)

@@ -17,7 +17,9 @@ import { useCallback, useState } from 'react'
 
 import FeedList from '../feed/FeedList.jsx'
 import useAsyncData from '../../hooks/useAsyncData.js'
+import useAsyncResult from '../../hooks/useAsyncResult.js'
 import { spacesService } from '../../services/spacesService.js'
+import { downloadStoredResource } from '../../utils/downloadStoredResource.js'
 import { gunduaService } from '../../services/gunduaService.js'
 import {
   EventRow,
@@ -52,7 +54,8 @@ export default function SpacePage({
   const [postFilter, setPostFilter] = useState('all')
   const [memberQuery, setMemberQuery] = useState('')
   const [memberChip, setMemberChip] = useState('all')
-  const space = useAsyncData(() => spacesService.getSpace(type, id), [type, id, version])
+  const spaceResult = useAsyncResult(() => spacesService.getSpace(type, id), [type, id, version])
+  const space = spaceResult.data
   /* Community platform: config (Stages 2–9 defaults) + haki za
      kuchapisha — zote kutoka service zilizopo (hakuna request mpya). */
   const cfg = useAsyncData(
@@ -115,9 +118,22 @@ export default function SpacePage({
 
   const saveResource = (r) =>
     act(async () => {
-      await spacesService.saveResource(r.id)
-      onToast?.(`${r.label} — imehifadhiwa kwa matumizi bila mtandao`)
+      await spacesService.saveResource(r)
+      onToast?.(`${r.label} — faili limepakuliwa na kuhifadhiwa kwenye kifaa hiki.`)
       reload()
+    })
+  const removeOfflineResource = (r) =>
+    act(async () => {
+      await spacesService.removeOfflineResource(r.id)
+      onToast?.(`${r.label} limeondolewa kwenye kifaa hiki.`)
+      reload()
+    })
+  const retrieveOfflineResource = (r) =>
+    act(async () => {
+      const stored = await spacesService.getOfflineResource(r.id)
+      if (!stored) throw new Error('Faili halipo tena kwenye kifaa hiki.')
+      downloadStoredResource(stored)
+      onToast?.(`${r.label} limetolewa kutoka hifadhi ya kifaa.`)
     })
 
   /* Kikundi → Chat iliyopo: kujiunga kinaunda conversation ileile (§43) */
@@ -129,15 +145,24 @@ export default function SpacePage({
       }
       /* Kikundi = conversation ya Chat iliyopo (hakuna engine ya pili) */
       const res = await gunduaService.join('group', g.id)
-      onToast?.(res?.chatNote || res?.note || `Kikundi “${g.name}” kimeongezwa kwenye Chat`)
+      onToast?.(res?.chatNote || res?.note || (res?.joined ? `Kikundi “${g.name}” kimeongezwa kwenye Chat` : 'Ombi la kujiunga halikukamilika.'))
       reload()
-      onOpenChat?.()
+      if (res?.joined) onOpenChat?.()
     })
 
+  if (!space && spaceResult.error) {
+    return (
+      <div className="psh-sp" role="alert">
+        <p className="psh-sp__loading">{spaceResult.error.message || 'Nafasi haikuweza kupakiwa.'}</p>
+        <button type="button" className="psh-btn psh-btn--sm" onClick={spaceResult.reload}>Jaribu tena</button>
+        <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={onBack}>Rudi</button>
+      </div>
+    )
+  }
   if (!space) {
     return (
       <div className="psh-sp">
-        <p className="psh-sp__loading" aria-busy="true">
+        <p className="psh-sp__loading" role="status" aria-busy="true">
           Inapakia nafasi…
         </p>
       </div>
@@ -445,7 +470,9 @@ export default function SpacePage({
             </button>
           </div>
           {space.resources.length ? (
-            space.resources.map((r) => <ResourceRow key={r.id} r={r} onSave={saveResource} busy={busy} />)
+            space.resources.map((r) => <ResourceRow key={r.id} r={r} onSave={saveResource} onRemove={removeOfflineResource} onRetrieve={retrieveOfflineResource} busy={busy} />)
+          ) : space.resourcesState === 'unavailable' ? (
+            <p className="psh-sp__text" role="status">Orodha ya rasilimali haipatikani kwenye seva kwa sasa.</p>
           ) : (
             <SpaceEmpty
               title="Hakuna rasilimali bado"

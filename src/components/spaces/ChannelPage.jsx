@@ -18,8 +18,9 @@ import FeedList from '../feed/FeedList.jsx'
 import ChannelWorkspace from './ChannelWorkspace.jsx'
 import SpaceListing from './SpaceListing.jsx'
 import ChannelLearning from './ChannelLearning.jsx'
-import useAsyncData from '../../hooks/useAsyncData.js'
+import useAsyncResult from '../../hooks/useAsyncResult.js'
 import { spacesService } from '../../services/spacesService.js'
+import { downloadStoredResource } from '../../utils/downloadStoredResource.js'
 import {
   MembersBlock,
   MiniRow,
@@ -57,7 +58,8 @@ export default function ChannelPage({
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const [manage, setManage] = useState(false)
-  const channel = useAsyncData(() => spacesService.getChannel(id), [id, version])
+  const channelResult = useAsyncResult(() => spacesService.getChannel(id), [id, version])
+  const channel = channelResult.data
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
   const act = async (fn) => {
@@ -65,6 +67,8 @@ export default function ChannelPage({
     setBusy(true)
     try {
       await fn()
+    } catch (error) {
+      onToast?.(error?.message || 'Kitendo hakikufanikiwa. Jaribu tena.')
     } finally {
       setBusy(false)
     }
@@ -86,9 +90,22 @@ export default function ChannelPage({
 
   const saveResource = (r) =>
     act(async () => {
-      await spacesService.saveResource(r.id)
-      onToast?.(`${r.label} — imehifadhiwa kwa matumizi bila mtandao`)
+      await spacesService.saveResource(r)
+      onToast?.(`${r.label} — faili limepakuliwa na kuhifadhiwa kwenye kifaa hiki.`)
       reload()
+    })
+  const removeOfflineResource = (r) =>
+    act(async () => {
+      await spacesService.removeOfflineResource(r.id)
+      onToast?.(`${r.label} limeondolewa kwenye kifaa hiki.`)
+      reload()
+    })
+  const retrieveOfflineResource = (r) =>
+    act(async () => {
+      const stored = await spacesService.getOfflineResource(r.id)
+      if (!stored) throw new Error('Faili halipo tena kwenye kifaa hiki.')
+      downloadStoredResource(stored)
+      onToast?.(`${r.label} limetolewa kutoka hifadhi ya kifaa.`)
     })
 
   /* Hatua 3: member nav (private) vs tabs zilizopo (public) */
@@ -96,6 +113,16 @@ export default function ChannelPage({
   const cur = tab && nav.some((t) => t.id === tab) ? tab : nav[0]?.id
   const goPosts = () => setTab(channel.privateChannel ? 'posts' : 'mapya')
   const goAbout = () => setTab(channel.privateChannel ? 'about' : 'kuhusu')
+
+  if (!channel && channelResult.error) {
+    return (
+      <div className="psh-sp" role="alert">
+        <p className="psh-sp__loading">{channelResult.error.message || 'Channel haikuweza kupakiwa.'}</p>
+        <button type="button" className="psh-btn psh-btn--sm" onClick={channelResult.reload}>Jaribu tena</button>
+        <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={onBack}>Rudi</button>
+      </div>
+    )
+  }
 
   if (channel?.missing) {
     return (
@@ -227,8 +254,10 @@ export default function ChannelPage({
           </div>
           {channel.sections.about.resources.length ? (
             channel.sections.about.resources.map((r) => (
-              <ResourceRow key={r.id} r={r} onSave={saveResource} busy={busy} />
+              <ResourceRow key={r.id} r={r} onSave={saveResource} onRemove={removeOfflineResource} onRetrieve={retrieveOfflineResource} busy={busy} />
             ))
+          ) : channel.sections.about.resourcesState === 'unavailable' ? (
+            <p className="psh-sp__text" role="status">Orodha ya rasilimali haipatikani kwenye seva kwa sasa.</p>
           ) : (
             <SpaceEmpty
               title="Hakuna rasilimali bado"
@@ -380,7 +409,7 @@ export default function ChannelPage({
             <>
               <h3 className="psh-sp__h">Rasilimali</h3>
               {channel.sections.about.resources.map((r) => (
-                <ResourceRow key={r.id} r={r} onSave={saveResource} busy={busy} />
+                <ResourceRow key={r.id} r={r} onSave={saveResource} onRemove={removeOfflineResource} onRetrieve={retrieveOfflineResource} busy={busy} />
               ))}
             </>
           ) : null}

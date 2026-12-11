@@ -12,7 +12,7 @@
 //   ONLINE · LIMITED · LOCAL · OFFLINE · WAITING_SYNC · SYNCING
 // ══════════════════════════════════════════════════════════════
 
-import { identityRepository, systemRepository } from '../data/repositories/index.js'
+import { identityRepository, offlineResourceRepository, systemRepository } from '../data/repositories/index.js'
 
 /* ── Kanuni za upatikanaji (contextual rules) ──────────────── */
 
@@ -245,25 +245,52 @@ export const systemService = {
 
   /* ── Save Offline ────────────────────────────────────────── */
   async getSaveOffline() {
-    const [items, connection, transports, nearby] = await Promise.all([
+    const [catalog, connection, downloads, availability] = await Promise.all([
       systemRepository.getOfflineables(),
       systemRepository.getConnection(),
-      systemRepository.getTransports(),
-      systemRepository.getNearby(),
+      offlineResourceRepository.listDownloaded().catch(() => []),
+      offlineResourceRepository.getAvailability(),
     ])
-    const canFetch = hasInternet(connection.state) || nearby.people.length > 0
+    const downloadedIds = new Set(downloads.map((resource) => resource.id))
+    const items = (Array.isArray(catalog) ? catalog : catalog?.items || []).map((item) => ({
+      ...item,
+      downloadable: !!(item.url || item.downloadUrl || item.mediaUrl),
+      downloaded: downloadedIds.has(item.id),
+      sourceState: item.url || item.downloadUrl || item.mediaUrl ? 'available' : 'source_missing',
+    }))
+    const networkAndStorageAvailable = hasInternet(connection.state) && availability.state === 'available'
+    const canFetch = networkAndStorageAvailable && items.some((item) => item.downloadable)
+    const reason = availability.state !== 'available'
+      ? availability.reason || 'Hifadhi ya kifaa haipatikani.'
+      : !hasInternet(connection.state)
+        ? 'Pakua faili ukiwa na mtandao; zilizopakuliwa zitabaki kwenye kifaa hiki.'
+        : !items.some((item) => item.downloadable)
+          ? 'Hakuna kiungo cha faili halisi kwenye katalogi hii; metadata pekee haiwezi kupakuliwa.'
+          : ''
     return {
       items,
+      downloads,
       connection,
+      storageAvailability: availability,
+      catalogState: items.length ? 'available' : 'unavailable',
       canFetch,
-      reason: canFetch ? '' : 'Hakuna internet wala kifaa cha karibu — hakuna cha kuvuta sasa.',
-      note: 'Vinavyohifadhiwa kwa matumizi bila mtandao haviongezi Data Saved hadi vitumike bila internet.',
+      reason,
+      note: `Faili halisi huhifadhiwa kwenye IndexedDB ya kifaa; server bookmark ni hali tofauti. ${availability.state !== 'available' ? 'Hifadhi ya kifaa haipatikani.' : availability.persistent ? 'Browser imeruhusu persistent storage.' : 'Hifadhi inasimamiwa na browser; hubaki baada ya app kufungwa/kufunguliwa kawaida lakini browser inaweza kuifuta wakati wa kusafisha storage.'}`,
     }
   },
 
-  async saveOffline(id) {
-    const items = await systemRepository.saveOffline(id)
-    return { items }
+  async saveOffline(resource) {
+    await systemRepository.saveOffline(resource)
+    return this.getSaveOffline()
+  },
+
+  async removeOffline(id) {
+    const result = await offlineResourceRepository.removeDownloaded(id)
+    return { ...result, ...(await this.getSaveOffline()) }
+  },
+
+  async getOfflineResource(id) {
+    return offlineResourceRepository.getDownloaded(id)
   },
 
   /* ── Share Nearby (uwasilishaji, si mtandao wa kijamii) ──── */

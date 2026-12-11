@@ -119,7 +119,8 @@ export function createLiveUpdates({
     channelSpec: () => [
       { filter: { event: 'INSERT', schema: 'public', table: 'chat_messages' }, map: (p) => p?.new?.conversation_id || null },
       { filter: { event: 'UPDATE', schema: 'public', table: 'chat_messages' }, map: (p) => p?.new?.conversation_id || null },
-      { filter: { event: '*', schema: 'public', table: 'message_reactions' }, map: () => null },
+      // message_reactions is not present on the hosted schema yet (migration 062 absent).
+      // Keep it out of this channel so a missing binding cannot block chat message Realtime.
     ],
     // RLS limits chat_messages to conversations the user takes part in.
     async poll(client, uid, cursor, baseline) {

@@ -40,7 +40,7 @@ function fakeTimers() {
   check('Realtime SUBSCRIBED → polling stopped', lu.status('chat') === 'SUBSCRIBED' && !lu.isPolling('chat'))
   c.state.handlers.find((h) => h.filter.table === 'chat_messages' && h.filter.event === 'INSERT').h({ new: { conversation_id: 'conv-9' } })
   check('Realtime INSERT payload → listener gets conversation id', got[0] === 'conv-9', JSON.stringify(got))
-  check('subscribes to chat_messages INSERT+UPDATE and message_reactions', c.state.handlers.length === 3)
+  check('subscribes only to the two hosted chat_messages bindings', c.state.handlers.length === 2 && c.state.handlers.every((h) => h.filter.table === 'chat_messages'))
   off()
   check('last listener gone → channel removed, timers cleared', c.state.removed === 1 && tm.t.fns.size === 0)
 }

@@ -33,6 +33,7 @@
 //   · haitumii data ya mtu mwingine kimya kimya
 // ══════════════════════════════════════════════════════════════
 
+import { offlineResourceRepository } from './offlineResourceRepository.js'
 import {
   systemScenarios,
   systemScenarioDefault,
@@ -79,7 +80,6 @@ function db() {
     relayMessages: systemRelayMessages.map((m) => ({ ...m })),
     queue: systemQueueItems.map((item) => ({ ...item, state: sc.queue[item.id] || 'waiting' })),
     enqueued: 0,
-    offline: systemOfflineables.map((item) => ({ ...item, saved: false })),
     local: systemLocalContent.map((item) => ({ ...item, shared: false })),
   }
   return store
@@ -370,13 +370,13 @@ export const mockSystemRepository = {
   },
 
   async getOfflineables() {
-    return db().offline.map((i) => ({ ...i }))
+    // These are discovery records only. They are not downloaded until a real
+    // URL is supplied to offlineResourceRepository.download().
+    return systemOfflineables.map((item) => ({ ...item, downloadable: !!item.url }))
   },
 
-  async saveOffline(id) {
-    const s = db()
-    s.offline = s.offline.map((i) => (i.id === id ? { ...i, saved: true } : i))
-    return this.getOfflineables()
+  async saveOffline(resource) {
+    return offlineResourceRepository.download(resource)
   },
 
   async getLocalContent() {

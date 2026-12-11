@@ -559,9 +559,7 @@ export const supabaseChatRepository = {
     if (!otherUserId || !isSupabaseLive || !supabase) return null
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
-
+      await requireUser('startDirect')
       const { data, error } = await supabase.rpc('create_direct_conversation', {
         p_other_user: otherUserId,
       })
@@ -578,16 +576,16 @@ export const supabaseChatRepository = {
         },
       }
     } catch (err) {
-      // Surface the real reason so the UI can be honest instead of silently
-      // pretending a conversation was opened.
       const message = String(err?.message || '')
-      let friendly = 'Mazungumzo hayakuweza kufunguliwa'
+      let friendly = 'Mazungumzo hayakuweza kuanzishwa. Jaribu tena.'
       if (err?.code === 'PGRST202') friendly = 'Mazungumzo hayapatikani: server haina RPC create_direct_conversation (migration 059).'
-      else if (message.includes('blocked')) friendly = 'Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia'
-      else if (message.includes('self_not_allowed')) friendly = 'Huwezi kuanza mazungumzo na wewe mwenyewe'
-      else if (message.includes('not_found')) friendly = 'Mtumiaji huyu hakupatikana'
-      handleError(err, 'startDirect')
-      return { conversationId: null, error: friendly, errorCode: err?.code, operation: 'create_direct_conversation' }
+      else if (message.includes('blocked')) friendly = 'Huwezi kuanza mazungumzo na mtumiaji aliyekuzuia.'
+      else if (message.includes('self_not_allowed')) friendly = 'Huwezi kuanza mazungumzo na wewe mwenyewe.'
+      else if (message.includes('not_found')) friendly = 'Mtumiaji huyu hakupatikana.'
+      const failure = new Error(friendly, { cause: err })
+      failure.code = err?.code || 'DIRECT_CONVERSATION_FAILED'
+      failure.operation = 'create_direct_conversation'
+      throw failure
     }
   },
 
@@ -609,14 +607,14 @@ export const supabaseChatRepository = {
     if (!isSupabaseLive || !supabase) return 0
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return 0
+      const { user } = await requireUser('getUnreadCount')
 
       // Count conversations with unread messages
-      const { data: participations } = await supabase
+      const { data: participations, error: participationError } = await supabase
         .from('chat_participants')
         .select('conversation_id')
         .eq('user_id', user.id)
+      if (participationError) throw parseSupabaseError(participationError, 'getUnreadCount.participations')
 
       if (!participations) return 0
       const reads = await myReadStates()
@@ -624,21 +622,21 @@ export const supabaseChatRepository = {
 
       let unreadCount = 0
       for (const p of participations) {
-        const { count } = await supabase
+        const { count, error: messageError } = await supabase
           .from('chat_messages')
           .select('*', { count: 'exact', head: true })
           .eq('conversation_id', p.conversation_id)
           .is('deleted_at', null)
           .gt('created_at', p.last_read_at)
           .neq('sender_id', user.id)
+        if (messageError) throw parseSupabaseError(messageError, 'getUnreadCount.messages')
 
         unreadCount += count || 0
       }
 
       return unreadCount
     } catch (err) {
-      handleError(err, 'getUnreadCount')
-      return 0
+      throw parseSupabaseError(err, 'getUnreadCount')
     }
   },
 
@@ -646,23 +644,24 @@ export const supabaseChatRepository = {
   async getPhoneBook() {
     if (!isSupabaseLive || !supabase) return []
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return []
+      const { user } = await requireUser('getPhoneBook')
 
       // Get people the current user follows (mutual = friends)
-      const { data: following } = await supabase
+      const { data: following, error: followingError } = await supabase
         .from('follows')
         .select('followee_id')
         .eq('follower_id', user.id)
+      if (followingError) throw parseSupabaseError(followingError, 'getPhoneBook.follows')
 
       const followeeIds = (following || []).map(f => f.followee_id)
       if (followeeIds.length === 0) return []
 
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profileError } = await supabase
         .from('profiles')
         .select('user_id, username, display_name, entity_type, avatar_tone, verified')
         .in('user_id', followeeIds)
         .is('deleted_at', null)
+      if (profileError) throw parseSupabaseError(profileError, 'getPhoneBook.profiles')
 
       return (profiles || []).map(p => ({
         accountId: p.user_id,
@@ -673,8 +672,7 @@ export const supabaseChatRepository = {
         verified: p.verified || false,
       }))
     } catch (err) {
-      handleError(err, 'getPhoneBook')
-      return []
+      throw parseSupabaseError(err, 'getPhoneBook')
     }
   },
 
@@ -1426,28 +1424,12 @@ export const supabaseChatRepository = {
 
   /* ── Missing methods from live method coverage ───────────────── */
 
-  async listGroupsForParent(spaceId) {
+  async listGroupsForParent() {
     if (!isSupabaseLive || !supabase) return []
-    try {
-      const { data, error } = await supabase
-        .from('spaces')
-        .select('id, name, type, private_config')
-        .eq('type', 'group')
-        .contains('private_config', { parent_community_id: spaceId })
-        .is('deleted_at', null)
-        .limit(20)
-
-      if (error) throw error
-      return (data || []).map(g => ({
-        id: g.id,
-        name: g.name,
-        type: 'group',
-        privateConfig: g.private_config,
-      }))
-    } catch (err) {
-      handleError(err, 'listGroupsForParent')
-      return []
-    }
+    throw notImplemented(
+      'listGroupsForParent',
+      'Kikundi cha jumuiya hakiwezi kuunganishwa: schema ya spaces haina aina ya group au uhusiano uliodumu wa parent.',
+    )
   },
 
   /* ── WRITE: Ripoti akaunti → jedwali la reports (RLS: reporter = mimi) ── */

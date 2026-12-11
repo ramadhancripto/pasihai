@@ -62,6 +62,7 @@ const Chat = (await import('../src/pages/Chat.jsx')).default
 const Thread = (await import('../src/components/chat/Thread.jsx')).default
 const { ChatAvatar } = await import('../src/components/chat/ChatBits.jsx')
 const chatPanels = await import('../src/components/chat/ChatPanels.jsx')
+const GroupGovernance = (await import('../src/components/chat/GroupGovernance.jsx')).default
 const { chatService } = await import('../src/services/chatService.js')
 
 const noop = () => {}
@@ -250,6 +251,7 @@ check('Spaces page (familia: Hubs & Jumuiya | Channels)', () =>
 
 check('Chat page (mfumo mmoja wa mawasiliano)', () => renderToString(<Chat onToast={noop} />))
 check('Chat thread (hakuna mazungumzo — hali tupu)', () => renderToString(<Thread view={null} onBack={noop} onSend={noop} />))
+check('Group Governance panel renders its loading state without hook-shape errors', () => renderToString(<GroupGovernance convId="smoke-group" onToast={noop} />))
 check('ChatAvatar', () => renderToString(<ChatAvatar tone="green" name="Amina Hassan" />))
 check('ChatAvatar (kikundi)', () => renderToString(<ChatAvatar tone="blue" icon="group" />))
 check('StyleGuide', () => renderToString(<StyleGuide onHome={noop} />))
@@ -1463,6 +1465,8 @@ const { gunduaService } = await import('../src/services/gunduaService.js')
 const gunduaRepo = repositories.gunduaRepository
 
 /* ── K18: faili zote zina-render (SSR) ───────────────────── */
+const gunduaInitialMarkup = renderToString(<Gundua />)
+assert(gunduaInitialMarkup.includes('role="status"') && gunduaInitialMarkup.includes('Inapakia Gundua'), 'Gundua: mwanzo ni loading, si hali tupu ya uongo')
 for (const [name, node] of [
   ['Gundua', <Gundua />],
   ['Gundua · DiscoveryModule', <gunduaBits.DiscoveryModule module={{ id: 'mchanganyiko', label: 'Mchanganyiko', hint: '', icon: 'spark', tone: 'green' }} onSelect={noop} />],
@@ -1605,7 +1609,7 @@ assert((await gunduaRepo.getFriendState('musaKhalfan')) === 'sent', 'Gundua: Omb
 const guRequests2 = (await gunduaRepo.getFriends({})).requests.length
 assert(guRequests2 === guBefore - 1, 'Gundua: ombi lililokubaliwa linatoka kwenye "Maombi"', `${guBefore} → ${guRequests2}`)
 const guOffers = await gunduaService.getPage({ mode: 'businesses', filters: gunduaService.EMPTY })
-assert(guOffers.offers.length === 2, 'Gundua: ofa za biashara zinapatikana kwenye mode ya biashara', `${guOffers.offers.length}`)
+assert(guOffers.offers.length === 2 && guOffers.offersState === 'ok', 'Gundua: ofa za biashara zinapatikana kwenye mode ya biashara', `${guOffers.offers.length}/${guOffers.offersState}`)
 
 /* ── K24: vikundi = Chat ILIYOPO (hakuna engine ya pili) ─── */
 const guJoin = await gunduaService.join('group', 'baiskeliDar')
@@ -1934,10 +1938,13 @@ assert(spacesRepoN.isAttending(nEvents.events[0].id) === false, 'N5: kuondoa nia
 const nRes = await spacesRepoN.getResources('darTechHub')
 assert(nRes.items.length === 2, 'N6: rasilimali 2 za Hub', nRes.items.map((r) => r.kind).join(' · '))
 const nOffline = await systemSvcN.getSaveOffline()
-assert(nRes.items.every((r) => nOffline.items.some((o) => o.id === r.id)), 'N6: rasilimali ni vitu VILEVILE vya Save Offline (hakuna vault ya pili)')
-await spacesRepoN.saveResource('o3')
+assert(nRes.items.every((r) => nOffline.items.some((o) => o.id === r.id)), 'N6: rasilimali zinaweza kuorodheshwa katika Save Offline')
+assert(nRes.items.every((r) => !r.url && !r.downloadable), 'N6: metadata ya mock haina faili halisi ya kupakua')
+let missingSourceError = null
+try { await spacesSvcN.saveResource(nRes.items[0]) } catch (error) { missingSourceError = error }
+assert(missingSourceError?.code === 'OFFLINE_RESOURCE_SOURCE_MISSING', 'N6: metadata bila URL inakataa kupakuliwa bila kudai mafanikio')
 const nOffline2 = await systemSvcN.getSaveOffline()
-assert(nOffline2.items.find((o) => o.id === 'o3')?.saved === true, 'N6: kuhifadhi rasilimali kunahifadhi kwa matumizi bila mtandao')
+assert(!nOffline2.downloads.some((o) => o.id === nRes.items[0].id), 'N6: metadata bila URL haidaiwi kuwa imehifadhiwa kwenye kifaa')
 
 /* ── N7: Vikundi = Chat iliyopo (mfumo mmoja) ───────────── */
 assert(nHub.relatedGroups.length === 1 && nHub.relatedGroups[0].name === 'Programu Bila Malipo', 'N7: kikundi kinachohusiana ni conversation ya Chat', nHub.relatedGroups.map((g) => g.name).join(','))
@@ -2023,8 +2030,13 @@ const ng0 = await spacesSvcN.getGlobalMedia(npOwned)
 assert(ng0.state === 'ok' && ng0.on === false && ng0.canEdit === true, 'N19: media ya umma — msingi IMEZWA, mmiliki anadhibiti', `${ng0.on}/${ng0.canEdit}`)
 const ng1 = await spacesSvcN.setGlobalMedia(npOwned, true)
 assert(ng1.changed === true && ng1.on === true, 'N19: idhini ya mmiliki inafanya kazi')
-const ng2 = await spacesSvcN.requestMediaDistribution('studioNeema')
-assert(ng2.requested === true, 'N19: ombi la kusambaza media (nafasi si umma) linawasilishwa')
+let privateMediaRequestFailsClosed = false
+try {
+  await spacesSvcN.requestMediaDistribution('studioNeema')
+} catch (error) {
+  privateMediaRequestFailsClosed = error?.code === 'LIVE_NOT_IMPLEMENTED'
+}
+assert(privateMediaRequestFailsClosed, 'N19: ombi la private media halitangazwi limewasilishwa bila row iliyohifadhiwa')
 const ng3 = await spacesSvcN.requestMediaDistribution('darTechHub')
 assert(ng3.requested === false && ng3.reason === 'already-public', 'N19: nafasi LA UMA halihitaji ombi')
 const ngOwner = await spacesSvcN.setGlobalMedia(npOwned, true)

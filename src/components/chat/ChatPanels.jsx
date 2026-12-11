@@ -899,7 +899,7 @@ export function StorageBody({ onToast }) {
 
   if (!snapshot) return null
 
-  const savedCount = (offline?.items || []).filter((i) => i.saved).length
+  const savedCount = (offline?.downloads || []).length
   const canFetch = offline ? (offline.canFetch ? 'Inawezekana' : 'Haiwezekani sasa') : '—'
 
   return (
@@ -914,10 +914,8 @@ export function StorageBody({ onToast }) {
           <strong>{formatMb(snapshot.dataSaved?.cache?.total)}</strong>
         </li>
         <li>
-          <span>Media iliyohifadhiwa bila mtandao</span>
-          <strong>
-            {savedCount} / {(offline?.items || []).length}
-          </strong>
+          <span>Faili zilizopakuliwa kwenye kifaa</span>
+          <strong>{savedCount}</strong>
         </li>
         <li>
           <span>Kupakua media mpya sasa</span>

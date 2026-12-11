@@ -13,8 +13,10 @@
 import { useState } from 'react'
 
 import useAsyncData from '../../hooks/useAsyncData.js'
+import useAsyncResult from '../../hooks/useAsyncResult.js'
 import { systemService } from '../../services/systemService.js'
 import { formatMb } from '../../utils/format.js'
+import { downloadStoredResource } from '../../utils/downloadStoredResource.js'
 import {
   IconArrowRight,
   IconBolt,
@@ -808,69 +810,104 @@ export function SyncPanel({ onToast }) {
    6) SAVE OFFLINE — hifadhi kwa matumizi bila mtandao
    ══════════════════════════════════════════════════════════════ */
 
-export function SaveOfflineBody({ view, onSave, onToast }) {
+export function SaveOfflineBody({ view, onSave, onRemove, onRetrieve }) {
   if (!view) return null
   return (
     <div className="psh-panelstack">
       <h3 className="psh-panelstack__h">SAVE OFFLINE</h3>
       <p className="psh-panelstack__lead">
-        Hifadhi content kabla ya kupoteza mtandao. Ukishahifadhiwa, inapatikana bila internet.
+        Pakua faili halisi kwenye kifaa. Metadata au bookmark ya server pekee haitoshi kwa matumizi bila internet.
       </p>
 
       {!view.canFetch ? (
-        <p className="psh-note">
-          <IconInfo size={16} />
-          {view.reason}
-        </p>
+        <p className="psh-note" role="status"><IconInfo size={16} />{view.reason}</p>
       ) : null}
 
-      <ul className="psh-sys-items">
-        {view.items.map((i) => (
-          <li key={i.id}>
-            <span className="psh-sys-items__icon">
-              <IconDownload size={17} />
-            </span>
-            <span className="psh-sys-break__text">
-              <span className="psh-sys-break__label">{i.label}</span>
-              <span className="psh-sys-break__hint">{i.meta}</span>
-            </span>
-            {i.saved ? (
-              <Chip tone="green">Imehifadhiwa</Chip>
-            ) : (
-              <button
-                type="button"
-                className="psh-btn psh-btn--sm"
-                onClick={() => onSave(i.id)}
-                disabled={!view.canFetch}
-                aria-disabled={!view.canFetch || undefined}
-              >
-                Hifadhi
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+      <h4 className="psh-panelstack__subh">Faili zinazoweza kupakuliwa</h4>
+      {view.items.length ? (
+        <ul className="psh-sys-items">
+          {view.items.map((i) => (
+            <li key={i.id}>
+              <span className="psh-sys-items__icon"><IconDownload size={17} /></span>
+              <span className="psh-sys-break__text">
+                <span className="psh-sys-break__label">{i.label}</span>
+                <span className="psh-sys-break__hint">{i.meta}</span>
+              </span>
+              {i.downloaded ? (
+                <Chip tone="green">Kwenye kifaa</Chip>
+              ) : i.downloadable ? (
+                <button type="button" className="psh-btn psh-btn--sm" onClick={() => onSave(i)} disabled={!view.canFetch}>Pakua</button>
+              ) : (
+                <button type="button" className="psh-btn psh-btn--sm" disabled title="Chanzo cha faili hakijapatikana.">Faili halipo</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="psh-note" role="status">Hakuna katalogi ya server iliyounganishwa ya faili za kupakua kwa sasa.</p>
+      )}
 
-      <p className="psh-panelstack__foot">
-        <IconInfo size={16} />
-        {view.note}
-      </p>
+      <h4 className="psh-panelstack__subh">Zilizopakuliwa kwenye kifaa hiki ({view.downloads.length})</h4>
+      {view.downloads.length ? (
+        <ul className="psh-sys-items">
+          {view.downloads.map((item) => (
+            <li key={item.id}>
+              <span className="psh-sys-items__icon"><IconFile size={17} /></span>
+              <span className="psh-sys-break__text">
+                <span className="psh-sys-break__label">{item.label}</span>
+                <span className="psh-sys-break__hint">{item.meta} · {item.sizeBytes} bytes · IndexedDB · serverBookmarkCreated: {String(item.serverBookmarkCreated)}</span>
+              </span>
+              <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={() => onRetrieve(item)}>Tumia faili</button>
+              <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={() => onRemove(item)}>Ondoa</button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="psh-note" role="status">Hakuna faili zilizopakuliwa kwenye kifaa hiki.</p>
+      )}
+
+      <p className="psh-panelstack__foot"><IconInfo size={16} />{view.note}</p>
     </div>
   )
 }
 
 export function SaveOfflinePanel({ onToast }) {
-  const [items, setItems] = useState(null)
-  const initial = useAsyncData(() => systemService.getSaveOffline(), [])
-  const view = items ? { ...initial, items } : initial
+  const [updatedView, setUpdatedView] = useState(null)
+  const initial = useAsyncResult(() => systemService.getSaveOffline(), [])
+  const view = updatedView || initial.data
 
-  const onSave = async (id) => {
-    const res = await systemService.saveOffline(id)
-    setItems(res.items)
-    onToast?.('Imehifadhiwa kwa matumizi bila mtandao — inapatikana bila internet')
+  const onSave = async (resource) => {
+    try {
+      const result = await systemService.saveOffline(resource)
+      setUpdatedView(result)
+      onToast?.(`${resource.label || resource.name || resource.id} — faili limehifadhiwa kwenye kifaa hiki.`)
+    } catch (error) {
+      onToast?.(error?.message || 'Faili halikupakuliwa. Jaribu tena.')
+    }
+  }
+  const onRemove = async (resource) => {
+    try {
+      const result = await systemService.removeOffline(resource.id)
+      setUpdatedView(result)
+      onToast?.('Faili limeondolewa kwenye hifadhi ya kifaa.')
+    } catch (error) {
+      onToast?.(error?.message || 'Faili halikuondolewa.')
+    }
+  }
+  const onRetrieve = async (resource) => {
+    try {
+      const record = await systemService.getOfflineResource(resource.id)
+      if (!record) throw new Error('Faili halipo tena kwenye kifaa hiki.')
+      downloadStoredResource(record)
+      onToast?.('Faili limetolewa kutoka IndexedDB ya kifaa hiki.')
+    } catch (error) {
+      onToast?.(error?.message || 'Faili halikupatikana kwenye kifaa.')
+    }
   }
 
-  return <SaveOfflineBody view={view} onSave={onSave} onToast={onToast} />
+  if (initial.loading && !view) return <p className="psh-note" role="status">Inapakia hali ya hifadhi ya kifaa…</p>
+  if (initial.error && !view) return <div className="psh-note" role="alert">{initial.error.message} <button type="button" onClick={() => { setUpdatedView(null); initial.reload() }}>Jaribu tena</button></div>
+  return <SaveOfflineBody view={view} onSave={onSave} onRemove={onRemove} onRetrieve={onRetrieve} />
 }
 
 /* ══════════════════════════════════════════════════════════════

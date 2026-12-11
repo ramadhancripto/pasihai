@@ -454,7 +454,8 @@ export function EventRow({ e, onAttend, onOpen, busy = false }) {
 
 /* ── Rasilimali (zinahifadhiwa kwa Save Offline ileile) ────── */
 
-export function ResourceRow({ r, onSave, busy = false }) {
+export function ResourceRow({ r, onSave, onRemove, onRetrieve, busy = false }) {
+  const hasFileSource = !!(r.url || r.downloadUrl || r.mediaUrl)
   return (
     <article className="psh-sprs" data-id={r.id}>
       <span className="psh-sprs__ic" aria-hidden="true">
@@ -463,21 +464,27 @@ export function ResourceRow({ r, onSave, busy = false }) {
       <div className="psh-sprs__body">
         <h4 className="psh-sprs__title">{r.label}</h4>
         <p className="psh-sprs__meta">{r.meta}</p>
+        {r.downloaded ? <p className="psh-sprs__meta">IndexedDB ya kifaa; bookmark ya server haijabadilishwa · hali ya chanzo: {r.serverSaved === true ? 'imehifadhiwa' : 'haijahifadhiwa'}</p> : null}
       </div>
-      {r.saved ? (
-        <span className="psh-spc__done">
-          <IconCheck size={13} strokeWidth={2.2} />
-          Imehifadhiwa
-        </span>
+      {r.downloaded ? (
+        <div className="psh-sprs__actions">
+          <span className="psh-spc__done">
+            <IconCheck size={13} strokeWidth={2.2} />
+            Kwenye kifaa
+          </span>
+          <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={() => onRetrieve?.(r)} disabled={busy}>Pakua faili</button>
+          <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={() => onRemove?.(r)} disabled={busy}>Ondoa</button>
+        </div>
       ) : (
         <button
           type="button"
           className="psh-btn psh-btn--sm psh-btn--ghost"
           onClick={() => onSave?.(r)}
-          disabled={busy}
+          disabled={busy || !hasFileSource || r.offlineStorageState === 'unavailable'}
+          title={!hasFileSource ? 'Kiungo halisi cha faili hakipo.' : undefined}
         >
           <IconDownload size={15} />
-          Hifadhi bila mtandao
+          {hasFileSource ? 'Pakua offline' : 'Faili halisi halipo'}
         </button>
       )}
     </article>

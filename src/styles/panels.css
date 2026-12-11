@@ -20,6 +20,12 @@
   text-transform: uppercase;
   color: var(--t-3);
 }
+.psh-panelstack__subh {
+  margin: 0;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t-1);
+}
 .psh-panelstack__toolbar {
   display: flex;
   align-items: center;

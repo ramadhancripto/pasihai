@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import Sheet from '../components/Sheet.jsx'
-import useAsyncData from '../hooks/useAsyncData.js'
+import useAsyncResult from '../hooks/useAsyncResult.js'
 import { spacesService } from '../services/spacesService.js'
 import SpacePage from '../components/spaces/SpacePage.jsx'
 import ChannelPage from '../components/spaces/ChannelPage.jsx'
@@ -121,14 +121,17 @@ export default function Spaces({
   const top = stack[stack.length - 1] || null
 
   /* Maombi mawili: jumuiya na channels — matokeo ya aina */
-  const placesPage = useAsyncData(
+  const placesResult = useAsyncResult(
     () => spacesService.getPage({ tab: 'places', filter, query }),
     [filter, query, version],
   )
-  const channelsPage = useAsyncData(
+  const channelsResult = useAsyncResult(
     () => spacesService.getPage({ tab: 'channels', filter, query }),
     [filter, query, version],
   )
+  const placesPage = placesResult.data
+  const channelsPage = channelsResult.data
+  const listingError = placesResult.error || channelsResult.error
 
   /* Nav "Spaces" tena → landingu */
   useEffect(() => {
@@ -154,6 +157,8 @@ export default function Spaces({
     setBusyId(item.id)
     try {
       await fn()
+    } catch (error) {
+      onToast?.(error?.message || 'Kitendo hakikufanikiwa. Jaribu tena.')
     } finally {
       setBusyId(null)
     }
@@ -392,7 +397,9 @@ export default function Spaces({
         {searchForm}
         {chipsRow}
 
-        {!loaded ? (
+        {listingError ? (
+          <div className="psh-note" role="alert">{listingError.message || 'Orodha ya Spaces haikuweza kupakiwa.'} <button type="button" onClick={() => { placesResult.reload(); channelsResult.reload() }}>Jaribu tena</button></div>
+        ) : !loaded ? (
           loadingBlock
         ) : catItems.length === 0 ? (
           emptyBlock
@@ -439,7 +446,9 @@ export default function Spaces({
       {searchForm}
       {chipsRow}
 
-      {!loaded ? (
+      {listingError ? (
+        <div className="psh-note" role="alert">{listingError.message || 'Orodha ya Spaces haikuweza kupakiwa.'} <button type="button" onClick={() => { placesResult.reload(); channelsResult.reload() }}>Jaribu tena</button></div>
+      ) : !loaded ? (
         loadingBlock
       ) : nothing ? (
         emptyBlock

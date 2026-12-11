@@ -16,7 +16,7 @@
 //   · Takwimu ni halisi pekee: hakuna views/wapato za kubuni.
 // ══════════════════════════════════════════════════════════════
 
-import { spacesRepository, contentRepository, gunduaRepository, chatRepository } from '../data/repositories/index.js'
+import { spacesRepository, contentRepository, gunduaRepository, chatRepository, offlineResourceRepository } from '../data/repositories/index.js'
 import { uploadMediaToCloudinary } from '../utils/cloudinary.js'
 import { ValidationError } from '../utils/errors.js'
 import { GROUP_DP_MAX_BYTES, GROUP_IMAGE_TYPES } from '../config/groupLimits.js'
@@ -61,6 +61,46 @@ const CHANNEL_TABS = [
   { id: 'media', label: 'Media' },
   { id: 'kuhusu', label: 'Kuhusu' },
 ]
+
+function contentMediaResources(activity = []) {
+  const supportedKinds = new Set(['image', 'video', 'reel', 'audio', 'document', 'file'])
+  return activity
+    .filter((item) => item.id && supportedKinds.has(item.kind) && (item.mediaUrl || item.media?.url))
+    .map((item) => ({
+      id: String(item.id),
+      kind: item.kind,
+      label: item.label || item.media?.fileName || `${item.kind}: ${(item.text || '').slice(0, 80)}`,
+      meta: item.media?.caption || item.media?.fileName || `Media · ${item.kind}`,
+      url: item.mediaUrl || item.media?.url,
+      mimeType: item.media?.mimeType || item.media?.type,
+      source: 'space_post',
+      serverSaved: item.serverSaved === true,
+    }))
+}
+
+async function addDeviceDownloadState(resources) {
+  try {
+    const [downloads, availability] = await Promise.all([
+      offlineResourceRepository.listDownloaded(),
+      offlineResourceRepository.getAvailability(),
+    ])
+    const downloadedIds = new Set(downloads.map((item) => item.id))
+    return resources.map((resource) => ({
+      ...resource,
+      downloaded: downloadedIds.has(resource.id),
+      offlineStorageState: availability.state,
+      serverSaved: resource.serverSaved === true,
+    }))
+  } catch (error) {
+    return resources.map((resource) => ({
+      ...resource,
+      downloaded: false,
+      offlineStorageState: 'unavailable',
+      offlineStorageError: error?.message || 'Hifadhi ya kifaa haipatikani.',
+      serverSaved: resource.serverSaved === true,
+    }))
+  }
+}
 
 /* Hatua 3: member discovery nav ya PRIVATE channel (public = CHANNEL_TABS
    hapo juu bado — public haibadiliki). Muundo uleule wa SpaceTabs. */
@@ -428,6 +468,9 @@ export const spacesService = {
       spacesRepository.getResources(id),
       spacesRepository.getStats(id),
     ])
+    const resourceSources = [...(resources.items || []), ...contentMediaResources(item.activity)]
+    const uniqueResources = [...new Map(resourceSources.map((resource) => [resource.id, resource])).values()]
+    const resourceItems = await addDeviceDownloadState(uniqueResources)
 
     const c = card(item)
     const relation = item.owned
@@ -458,8 +501,9 @@ export const spacesService = {
       activityCount: item.activity.length,
       events,
       eventCount: events.length,
-      resources: resources.items,
-      resourcesAvailable: resources.available,
+      resources: resourceItems,
+      resourcesAvailable: resources.available || resourceItems.length > 0,
+      resourcesState: resourceItems.length ? 'available' : (resources.state || (resources.available ? 'available' : 'empty')),
       stats,
       canManage: item.canManage,
       membership: { joined: item.joined, requested: item.requested, owned: item.owned, relation },
@@ -468,7 +512,7 @@ export const spacesService = {
         activeToday: item.online ? 1 : 0,
         rulesPreview: (item.rules || []).slice(0, 2),
         nextEvent: events[0] || null,
-        featuredResource: resources.items[0] || null,
+        featuredResource: resourceItems[0] || null,
         latest: item.activity.slice(0, 2),
       },
     }
@@ -487,6 +531,9 @@ export const spacesService = {
       spacesRepository.getResources(id),
       spacesRepository.getAccess(id),
     ])
+    const resourceSources = [...(resources.items || []), ...contentMediaResources(item.activity)]
+    const uniqueResources = [...new Map(resourceSources.map((resource) => [resource.id, resource])).values()]
+    const resourceItems = await addDeviceDownloadState(uniqueResources)
     const activity = item.activity
     const media = activity.filter((i) => ['image', 'video', 'reel', 'audio'].includes(i.kind))
     const featured = activity.filter((i) => i.kind === 'announcement' || i.label)
@@ -529,7 +576,8 @@ export const spacesService = {
           visibilityLabel: c.visibilityLabel,
           team: item.people.team,
           relatedChannels: item.relatedChannels,
-          resources: resources.items,
+          resources: resourceItems,
+          resourcesState: resourceItems.length ? 'available' : (resources.state || (resources.available ? 'available' : 'empty')),
           events,
         },
       },
@@ -562,10 +610,25 @@ export const spacesService = {
     return { ...res, note: res.attending ? 'Umeweka nia ya kuhudhuria' : 'Umeondoa nia ya kuhudhuria' }
   },
 
-  /** Hifadhi rasilimali bila mtandao — njia ILEILE ya Save Offline */
-  async saveResource(id) {
-    const items = await spacesRepository.saveResource(id)
-    return { items }
+  /** Device-local download; no server-side bookmark or save record is created. */
+  async saveResource(resource) {
+    return spacesRepository.saveResource(resource)
+  },
+
+  async removeOfflineResource(id) {
+    return spacesRepository.removeOfflineResource(id)
+  },
+
+  async getOfflineResource(id) {
+    return offlineResourceRepository.getDownloaded(id)
+  },
+
+  async listOfflineResources() {
+    return offlineResourceRepository.listDownloaded()
+  },
+
+  async getOfflineStorageAvailability() {
+    return offlineResourceRepository.getAvailability()
   },
 
   /* ── Uundaji (hatua 3) ───────────────────────────────────── */
@@ -1149,14 +1212,15 @@ export const spacesService = {
   async getPublishing(spaceId) {
     const space = await this._spaceAny(spaceId)
     if (!space) return { state: 'missing', mode: 'all', options: PUBLISH_MODES, canEdit: false }
-    const mode = contentRepository.getPublishing(spaceId)
+    if (space.type !== 'community') {
+      return { state: 'ok', type: space.type, mode: 'all', options: PUBLISH_MODES, canEdit: false, canManage: false }
+    }
+    const saved = await this.getCommunityConfig(spaceId)
+    const whoCanPublish = saved.config?.publishing?.whoCanPublish || 'all'
+    const mode = whoCanPublish === 'admins' ? 'admins' : whoCanPublish === 'approval' ? 'approval' : 'all'
     return {
-      state: 'ok',
-      type: space.type,
-      mode,
-      options: PUBLISH_MODES,
-      canEdit: space.type === 'community' && space.membership?.owned === true,
-      canManage: space.canManage === true,
+      state: 'ok', type: space.type, mode, options: PUBLISH_MODES,
+      canEdit: space.membership?.owned === true, canManage: space.canManage === true,
     }
   },
   async setPublishing(spaceId, mode) {
@@ -1164,16 +1228,17 @@ export const spacesService = {
     if (!space) return { changed: false, reason: 'missing' }
     if (space.type !== 'community') return { changed: false, reason: 'not-community' }
     if (space.membership?.owned !== true) return { changed: false, reason: 'owner-only' }
-    const res = contentRepository.setPublishing(spaceId, mode)
-    if (!res.changed) return { changed: false, reason: 'invalid-mode' }
+    if (!PUBLISH_MODES.some((item) => item.id === mode)) return { changed: false, reason: 'invalid-mode' }
+    const saved = await this.setCommunityConfig(spaceId, { publishing: { whoCanPublish: mode } })
+    if (!saved?.changed) throw new Error('Server haikuthibitisha kuhifadhi sera ya uchapishaji.')
     const opt = PUBLISH_MODES.find((o) => o.id === mode)
-    spacesRepository.logAudit(spaceId, 'uchapishaji', `Hati imebadilishwa → ${opt?.label || mode}`)
     return { changed: true, mode, label: opt?.label || mode }
   },
   async getPostingRights(spaceId, userId = null) {
     const acc = await this._postingAccess(spaceId, userId)
     if (acc.state === 'missing') return { state: 'missing', mode: 'all', canPublish: false, needsApproval: false, blocked: false, formats: null }
-    const mode = contentRepository.getPublishing(spaceId)
+    const modeState = await this.getPublishing(spaceId)
+    const mode = modeState.mode
     /* C2: aina zilizoruhusiwa (publicConfig.formats) — hakuna thibitisho ya
        backend hapa; kizuizi kamili cha server = mapendekezo yaliyoainishwa
        kwenye ripoti (backend proposal). */
@@ -1614,29 +1679,31 @@ export const spacesService = {
   async getGlobalMedia(spaceId) {
     const space = await this._spaceAny(spaceId)
     if (!space) return { state: 'missing', on: false, canEdit: false }
-    const req = contentRepository.getMediaRequest(spaceId)
+    if (space.type !== 'community') return { state: 'ok', type: space.type, visibility: space.visibility, on: false, canEdit: false, request: null }
+    const stored = await this.getCommunityConfig(spaceId)
     return {
-      state: 'ok',
-      type: space.type,
-      visibility: space.visibility,
-      on: contentRepository.getGlobalMedia(spaceId),
+      state: 'ok', type: space.type, visibility: space.visibility,
+      on: stored.config?.globalMedia === true,
       canEdit: space.membership?.owned === true,
-      request: req,
+      request: null,
     }
   },
   async setGlobalMedia(spaceId, on) {
     const space = await this._spaceAny(spaceId)
     if (!space) return { changed: false, reason: 'missing' }
+    if (space.type !== 'community') return { changed: false, reason: 'not-community' }
     if (space.membership?.owned !== true) return { changed: false, reason: 'owner-only' }
-    const res = contentRepository.setGlobalMedia(spaceId, on)
-    return { changed: true, on: res.on }
+    const saved = await this.setCommunityConfig(spaceId, { globalMedia: Boolean(on) })
+    if (!saved?.changed) throw new Error('Server haikuthibitisha kuhifadhi ruhusa ya media.')
+    return { changed: true, on: Boolean(on) }
   },
   async requestMediaDistribution(spaceId) {
     const space = await this._spaceAny(spaceId)
     if (!space) return { requested: false, reason: 'missing' }
     if (space.visibility === 'public') return { requested: false, reason: 'already-public' }
-    const res = contentRepository.requestMediaDistribution(spaceId)
-    return { requested: true, already: res.already }
+    // Current migrations 074/075 return a generated ID but persist no request row.
+    // Do not turn that placeholder into a success toast.
+    throw Object.assign(new Error('Ombi la kusambaza media halijahifadhiwa server-side bado.'), { code: 'LIVE_NOT_IMPLEMENTED' })
   },
 
   async getIdentity(spaceId) {
@@ -1675,10 +1742,14 @@ export const spacesService = {
   /** Owner pekee (repository huthibitisha) — patch huingia kama
       overrides; vitu vilivyohifadhiwa (created) vina record yake. */
   async setCommunityConfig(spaceId, patch) {
-    const res = await spacesRepository.setCommunityConfig(spaceId, patch)
-    if (!res.changed) return res
-    const full = await this.getCommunityConfig(spaceId)
-    return { changed: true, config: full.config }
+    const current = await this.getCommunityConfig(spaceId)
+    if (current.state === 'missing') return { changed: false, reason: 'missing' }
+    const merged = mergeCommunityConfig(current.config, patch || {})
+    const res = await spacesRepository.setCommunityConfig(spaceId, merged)
+    if (!res?.changed) return res || { changed: false, reason: 'not-confirmed' }
+    const confirmed = await this.getCommunityConfig(spaceId)
+    if (confirmed.state !== 'ok') throw new Error('Mabadiliko yameandikwa lakini hayakuweza kuthibitishwa kwa kusoma tena.')
+    return { changed: true, config: confirmed.config }
   },
 
   /** Maombi ya kujiunga — Owner/Admin view. */
@@ -1830,9 +1901,14 @@ export const spacesService = {
     const ids = new Set(space.relatedGroups?.map((g) => (typeof g === 'string' ? g : g.id)) || [])
     const featured = new Set(spacesRepository.listFeaturedGroups(spaceId))
     const items = []
-    const linked = typeof chatRepository.listGroupsForParent === 'function'
-      ? chatRepository.listGroupsForParent(spaceId) || []
-      : []
+    let linked
+    try {
+      linked = typeof chatRepository.listGroupsForParent === 'function'
+        ? await chatRepository.listGroupsForParent(spaceId) || []
+        : []
+    } catch (error) {
+      return { state: 'unavailable', items: [], error: error?.message || 'Uhusiano wa vikundi haupatikani.' }
+    }
     for (const g of linked) {
       if (!g?.id) continue
       ids.add(g.id)
