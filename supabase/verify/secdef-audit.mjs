@@ -4,6 +4,7 @@
 import pg from 'pg'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 const db = new pg.Client({ host: '127.0.0.1', port: Number(process.env.PG_PORT || 54329), user: 'postgres', database: process.argv[2] || 'pasihai_verify' })
 await db.connect()
 await db.query('BEGIN TRANSACTION READ ONLY')
@@ -52,5 +53,5 @@ for (const r of rows) {
 }
 say('')
 say(`**Totals:** ${rows.length} SECURITY DEFINER functions · trigger-only ${rows.filter((r) => r.trigger_only).length} · API-callable ${rows.filter((r) => !r.trigger_only && (r.x_anon || r.x_auth)).length} · anon-callable (non-trigger) ${rows.filter((r) => !r.trigger_only && r.x_anon).length} · search_path not pinned ${rows.filter((r) => !(r.config || []).some((c) => c.startsWith('search_path='))).length} · flagged for review ${flagged.length}`)
-fs.writeFileSync('/tmp/secdef-flagged.json', JSON.stringify(flagged.map((f) => ({ sig: f.sig, risk: f.risk, anon: f.x_anon, api: f.api, auth: f.auth, writes: f.writes, body: f.body })), null, 1))
+fs.writeFileSync(path.join(os.tmpdir(), 'secdef-flagged.json'), JSON.stringify(flagged.map((f) => ({ sig: f.sig, risk: f.risk, anon: f.x_anon, api: f.api, auth: f.auth, writes: f.writes, body: f.body })), null, 1))
 console.log(out.join('\n'))

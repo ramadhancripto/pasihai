@@ -5,7 +5,7 @@ BEGIN;
 
 -- Internal only: bind authorization to the caller, a live community and a
 -- current membership. A missing membership returns NULL; deny it explicitly.
-CREATE FUNCTION public.community_governance_actor_role(p_space uuid)
+CREATE OR REPLACE FUNCTION public.community_governance_actor_role(p_space uuid)
 RETURNS text
 LANGUAGE sql
 STABLE
@@ -25,10 +25,13 @@ REVOKE ALL ON FUNCTION public.community_governance_actor_role(uuid)
 
 -- These are RPC-owned writes. Restrictive policies override 077's permissive
 -- INSERT policies without changing reads or the service role's RLS bypass.
+DROP POLICY IF EXISTS community_versions_insert_rpc_only ON public.community_versions;
 CREATE POLICY community_versions_insert_rpc_only ON public.community_versions
   AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (false);
+DROP POLICY IF EXISTS community_disputes_insert_rpc_only ON public.community_disputes;
 CREATE POLICY community_disputes_insert_rpc_only ON public.community_disputes
   AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (false);
+DROP POLICY IF EXISTS community_emergency_insert_rpc_only ON public.community_emergency;
 CREATE POLICY community_emergency_insert_rpc_only ON public.community_emergency
   AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (false);
 

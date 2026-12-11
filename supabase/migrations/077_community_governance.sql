@@ -26,19 +26,23 @@ CREATE INDEX IF NOT EXISTS idx_community_drafts_user ON public.community_drafts(
 ALTER TABLE public.community_drafts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_drafts FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "community_drafts_select_own" ON public.community_drafts;
 CREATE POLICY "community_drafts_select_own" ON public.community_drafts
   FOR SELECT TO authenticated
   USING (user_id = auth.uid());
 
+DROP POLICY IF EXISTS "community_drafts_insert_own" ON public.community_drafts;
 CREATE POLICY "community_drafts_insert_own" ON public.community_drafts
   FOR INSERT TO authenticated
   WITH CHECK (user_id = auth.uid());
 
+DROP POLICY IF EXISTS "community_drafts_update_own" ON public.community_drafts;
 CREATE POLICY "community_drafts_update_own" ON public.community_drafts
   FOR UPDATE TO authenticated
   USING (user_id = auth.uid())
   WITH CHECK (user_id = auth.uid());
 
+DROP POLICY IF EXISTS "community_drafts_delete_own" ON public.community_drafts;
 CREATE POLICY "community_drafts_delete_own" ON public.community_drafts
   FOR DELETE TO authenticated
   USING (user_id = auth.uid());
@@ -61,6 +65,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_community_versions_space_version ON publi
 ALTER TABLE public.community_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_versions FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "community_versions_select_member" ON public.community_versions;
 CREATE POLICY "community_versions_select_member" ON public.community_versions
   FOR SELECT TO authenticated
   USING (
@@ -71,6 +76,7 @@ CREATE POLICY "community_versions_select_member" ON public.community_versions
   );
 
 -- Only owner/admin can create versions
+DROP POLICY IF EXISTS "community_versions_insert_admin" ON public.community_versions;
 CREATE POLICY "community_versions_insert_admin" ON public.community_versions
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -103,10 +109,12 @@ CREATE INDEX IF NOT EXISTS idx_community_disputes_reporter ON public.community_d
 ALTER TABLE public.community_disputes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_disputes FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "community_disputes_select_own" ON public.community_disputes;
 CREATE POLICY "community_disputes_select_own" ON public.community_disputes
   FOR SELECT TO authenticated
   USING (reporter_id = auth.uid());
 
+DROP POLICY IF EXISTS "community_disputes_select_admin" ON public.community_disputes;
 CREATE POLICY "community_disputes_select_admin" ON public.community_disputes
   FOR SELECT TO authenticated
   USING (
@@ -116,6 +124,7 @@ CREATE POLICY "community_disputes_select_admin" ON public.community_disputes
     )
   );
 
+DROP POLICY IF EXISTS "community_disputes_insert_own" ON public.community_disputes;
 CREATE POLICY "community_disputes_insert_own" ON public.community_disputes
   FOR INSERT TO authenticated
   WITH CHECK (reporter_id = auth.uid());
@@ -142,6 +151,7 @@ CREATE INDEX IF NOT EXISTS idx_community_learning_author ON public.community_lea
 ALTER TABLE public.community_learning ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_learning FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "community_learning_select_published" ON public.community_learning;
 CREATE POLICY "community_learning_select_published" ON public.community_learning
   FOR SELECT TO authenticated
   USING (
@@ -152,14 +162,17 @@ CREATE POLICY "community_learning_select_published" ON public.community_learning
     )
   );
 
+DROP POLICY IF EXISTS "community_learning_select_author" ON public.community_learning;
 CREATE POLICY "community_learning_select_author" ON public.community_learning
   FOR SELECT TO authenticated
   USING (author_id = auth.uid());
 
+DROP POLICY IF EXISTS "community_learning_insert_author" ON public.community_learning;
 CREATE POLICY "community_learning_insert_author" ON public.community_learning
   FOR INSERT TO authenticated
   WITH CHECK (author_id = auth.uid());
 
+DROP POLICY IF EXISTS "community_learning_update_author" ON public.community_learning;
 CREATE POLICY "community_learning_update_author" ON public.community_learning
   FOR UPDATE TO authenticated
   USING (author_id = auth.uid())
@@ -179,6 +192,7 @@ CREATE TABLE IF NOT EXISTS public.community_emergency (
 ALTER TABLE public.community_emergency ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_emergency FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "community_emergency_select_member" ON public.community_emergency;
 CREATE POLICY "community_emergency_select_member" ON public.community_emergency
   FOR SELECT TO authenticated
   USING (
@@ -188,6 +202,7 @@ CREATE POLICY "community_emergency_select_member" ON public.community_emergency
     )
   );
 
+DROP POLICY IF EXISTS "community_emergency_update_admin" ON public.community_emergency;
 CREATE POLICY "community_emergency_update_admin" ON public.community_emergency
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -198,14 +213,17 @@ CREATE POLICY "community_emergency_update_admin" ON public.community_emergency
   );
 
 -- ── Updated at triggers ──
+DROP TRIGGER IF EXISTS trg_community_drafts_updated_at ON public.community_drafts;
 CREATE TRIGGER trg_community_drafts_updated_at
   BEFORE UPDATE ON public.community_drafts
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+DROP TRIGGER IF EXISTS trg_community_disputes_updated_at ON public.community_disputes;
 CREATE TRIGGER trg_community_disputes_updated_at
   BEFORE UPDATE ON public.community_disputes
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+DROP TRIGGER IF EXISTS trg_community_learning_updated_at ON public.community_learning;
 CREATE TRIGGER trg_community_learning_updated_at
   BEFORE UPDATE ON public.community_learning
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();

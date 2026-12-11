@@ -297,21 +297,36 @@ GRANT EXECUTE ON FUNCTION public.private_channel_revoke_invite(uuid, uuid) TO au
 -- suspended is not added. banned remains the supported denial status.
 
 
+-- 081 (oracle guard): hoja ya pili lazima iwe auth.uid() kwa anon/authenticated,
+-- isipokuwa ndani ya trigger. Vinginevyo RPC hii ingeorodhesha wanachama wa
+-- space za siri kwa kubahatisha uuid. search_path '' (058).
 CREATE OR REPLACE FUNCTION public.is_space_member(p_space_id uuid, p_user_id uuid DEFAULT auth.uid())
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path TO ''
 AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM public.space_members
-    WHERE space_id = p_space_id
-      AND user_id = p_user_id
-      AND status = 'active'
-      AND (expires_at IS NULL OR expires_at > now())
+DECLARE
+  v_me uuid := auth.uid();
+  v_role text := coalesce(nullif(current_setting('role', true), ''), 'none');
+BEGIN
+  IF pg_trigger_depth() = 0
+     AND p_user_id IS DISTINCT FROM v_me
+     AND (v_me IS NOT NULL OR v_role IN ('anon', 'authenticated')) THEN
+    RAISE EXCEPTION 'space_member_lookup_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_space_id IS NULL OR p_user_id IS NULL THEN
+    RETURN false;
+  END IF;
+  RETURN EXISTS (
+    SELECT 1 FROM public.space_members sm
+    WHERE sm.space_id = p_space_id
+      AND sm.user_id = p_user_id
+      AND sm.status = 'active'
+      AND (sm.expires_at IS NULL OR sm.expires_at > now())
   );
-$$;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.private_channel_guard_config()
 RETURNS trigger
@@ -380,6 +395,15 @@ BEGIN
   END IF;
 
   SELECT private_config INTO cfg FROM public.spaces WHERE id = NEW.space_id;
+
+  -- 063: muundaji anakuwa owner wa space aliyoiunda (mara moja tu, kabla ya
+  -- mwanachama mwingine yeyote). Bila hili createSpace haipati owner, na owner
+  -- hawezi kuchapisha/kusimamia Private Channel yake (regression ya 047).
+  IF TG_OP = 'INSERT' AND NEW.user_id = auth.uid() AND NEW.role = 'owner' AND NEW.status = 'active'
+     AND EXISTS (SELECT 1 FROM public.spaces s WHERE s.id = NEW.space_id AND s.creator_id = auth.uid())
+     AND NOT EXISTS (SELECT 1 FROM public.space_members m WHERE m.space_id = NEW.space_id) THEN
+    RETURN NEW;
+  END IF;
 
   IF TG_OP = 'INSERT' AND NEW.user_id = auth.uid() THEN
     IF NEW.role <> 'member' THEN
@@ -531,6 +555,20 @@ CREATE POLICY "space_members_update_admin"
   ON public.space_members FOR UPDATE
   USING (public.space_member_can_manage(space_id))
   WITH CHECK (public.space_member_can_manage(space_id));
+
+-- SOURCE: 063_space_ownership_and_governance.sql (policy only)
+-- G-21: spaces UPDATE ilikuwa wazi kwa mwanachama yeyote. Sasa owner/admin pekee,
+-- au muundaji wa space isiyo na owner bado (njia ya urithi kwa data ya zamani).
+-- Backfill ya owner ya 063 HAIMO hapa: ni mabadiliko ya data, inahitaji idhini tofauti.
+DROP POLICY IF EXISTS "spaces_update_admin" ON public.spaces;
+CREATE POLICY "spaces_update_admin" ON public.spaces
+  FOR UPDATE
+  USING (public.space_member_can_manage(id)
+         OR (auth.uid() = creator_id AND NOT EXISTS (
+               SELECT 1 FROM public.space_members m WHERE m.space_id = spaces.id AND m.role = 'owner')))
+  WITH CHECK (public.space_member_can_manage(id)
+         OR (auth.uid() = creator_id AND NOT EXISTS (
+               SELECT 1 FROM public.space_members m WHERE m.space_id = spaces.id AND m.role = 'owner')));
 
 -- SOURCE: 048_private_channel_publish.sql
 -- Private Channel publishing enforcement. Local only until hosted apply is authorized.
@@ -3385,17 +3423,30 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.follows_notify() FROM PUBLIC, anon, authenticated;
 
-DROP TRIGGER IF EXISTS trg_follows_notify ON public.follows;
-CREATE TRIGGER trg_follows_notify AFTER INSERT OR UPDATE OF status ON public.follows
-  FOR EACH ROW EXECUTE FUNCTION public.follows_notify();
-
--- 3. notify_user: 'follow' inahitaji follow iliyokubaliwa.
-DO $$
+-- PORT-PATCH: hosted (≈031–044) HAINA follows.status (inaongezwa na 067 ambayo
+-- haimo kwenye bundle hii). Trigger ya `UPDATE OF status` na patch ya notify_user
+-- zingevunja bundle nzima (au kuvunja follow notifications wakati wa runtime).
+-- Zinatumika tu safu ikiwepo; vinginevyo zinaruka hadi 067 itumike.
+DO $follow069$
 DECLARE
-  v_def text := pg_get_functiondef('public.notify_user(uuid, text, text, text, uuid)'::regprocedure);
+  v_def text;
   v_old text := 'fo.follower_id = v_actor AND fo.followee_id = p_target_user)';
   v_new text := 'fo.follower_id = v_actor AND fo.followee_id = p_target_user AND fo.status = ''accepted'')';
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'follows' AND column_name = 'status'
+  ) THEN
+    RAISE NOTICE '069: public.follows.status haipo — trg_follows_notify na notify_user follow-status patch zimerukwa (tumia 067 kwanza)';
+    RETURN;
+  END IF;
+
+  EXECUTE 'DROP TRIGGER IF EXISTS trg_follows_notify ON public.follows';
+  EXECUTE 'CREATE TRIGGER trg_follows_notify AFTER INSERT OR UPDATE OF status ON public.follows
+             FOR EACH ROW EXECUTE FUNCTION public.follows_notify()';
+
+  -- 3. notify_user: 'follow' inahitaji follow iliyokubaliwa.
+  v_def := pg_get_functiondef('public.notify_user(uuid, text, text, text, uuid)'::regprocedure);
   IF position(v_new IN v_def) > 0 THEN
     RETURN; -- tayari imesasishwa
   END IF;
@@ -3403,7 +3454,7 @@ BEGIN
     RAISE EXCEPTION '069: notify_user haina tawi la follow linalotarajiwa — kagua kwa mkono';
   END IF;
   EXECUTE replace(v_def, v_old, v_new);
-END $$;
+END $follow069$;
 
 -- Restore the intended authenticated-only surface, including policy helpers.
 -- New default grants must not make any of these functions callable by anon.
@@ -3414,7 +3465,6 @@ BEGIN
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname IN (
       'follows_notify',
-      'is_space_member',
       'notify_user',
       'posts_private_channel_delete_guard',
       'private_channel_accept_invite',
@@ -3502,6 +3552,29 @@ BEGIN
   END LOOP;
 END;
 $acl$;
+
+-- is_space_member inaitwa na RLS policies kwa haki za mwitaji (anon kwa Public
+-- Preview, authenticated kwa wanachama). Kuiondolea EXECUTE kungevunja kila
+-- SELECT inayopita policy hizo. Oracle imefungwa na guard ya 081 hapo juu
+-- (anon → false / 42501 kwa mtu mwingine), hivyo grant inabaki (058 + 064 + 081).
+REVOKE ALL ON FUNCTION public.is_space_member(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_space_member(uuid, uuid) TO anon, authenticated, service_role;
+
+-- Trigger functions: EXECUTE haikaguliwi trigger inapowaka; hakuna mtumiaji wa API anayeihitaji (081).
+DO $hyg$
+DECLARE f record;
+BEGIN
+  FOR f IN
+    SELECT p.oid::regprocedure AS signature
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.prorettype = 'pg_catalog.trigger'::regtype
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.signature);
+  END LOOP;
+END
+$hyg$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
