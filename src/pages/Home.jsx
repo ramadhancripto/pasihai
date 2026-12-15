@@ -103,14 +103,21 @@ export default function Home({
   feedVersion = 0,
   onOpenViewMode,
   onOpenMore,
+  onSearch,
 }) {
+  const [searchValue, setSearchValue] = useState('')
   // Data za skrini (tabs/filters/view modes) zinatoka kwa services.
   const nav = useAsyncData(() => homeService.getNavigation(), [])
   const modes = useAsyncData(() => settingsService.getViewModes(), [])
 
   const activeTab = nav?.tabs.find((t) => t.id === homeTab) || nav?.tabs[0]
-  const activeFilter = nav?.filters.find((f) => f.id === filter) || nav?.filters[0]
+  const activeFilter = nav?.filters.find((t) => t.id === filter) || nav?.filters[0]
   const activeMode = modes?.find((m) => m.id === viewMode) || modes?.[0]
+  const submitSearch = (event) => {
+    event.preventDefault()
+    const query = searchValue.trim()
+    if (query) onSearch?.(query)
+  }
   return (
     <div className="psh-col psh-col--home">
       <StatusRow
@@ -119,15 +126,24 @@ export default function Home({
         version={feedVersion}
       />
 
-      <div className="psh-homesearch">
-        <IconSearchSmall size={16} />
+      <form className="psh-homesearch" role="search" onSubmit={submitSearch}>
+        <IconSearchSmall size={16} aria-hidden="true" />
         <input
           type="search"
           className="psh-homesearch__input"
-          placeholder="Tafuta…"
-          aria-label="Tafuta"
+          placeholder="Tafuta watu, machapisho au jumuiya…"
+          aria-label="Tafuta PasiHai"
+          value={searchValue}
+          onChange={(event) => setSearchValue(event.target.value)}
         />
-      </div>
+        <button
+          type="submit"
+          className="psh-btn psh-btn--sm psh-btn--primary"
+          disabled={!onSearch || !searchValue.trim()}
+        >
+          Tafuta
+        </button>
+      </form>
 
       <HomeTabs
         active={homeTab}

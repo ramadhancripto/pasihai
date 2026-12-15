@@ -128,11 +128,15 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     private Set<String> acknowledgedIds = new HashSet<>();
     private int reconnectAttempts = 0;
     private boolean isGroupOwner = false;
+    // P2P remains disabled until deviceIdentity keys are wired into verified handshakes.
+    private boolean secureSessionVerified = false;
 
     // Service discovery
     private boolean isDiscovering = false;
     private List<WifiP2pDevice> discoveredDevices = new ArrayList<>();
     private PluginCall scanCall;
+    private PluginCall connectCall;
+    private Runnable connectTimeoutRunnable;
 
     // Handlers
     private PluginCall messageHandlerCall;
@@ -167,6 +171,32 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("state", currentState);
         call.resolve(result);
+    }
+
+    private void resolveConnectCall() {
+        if (connectTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(connectTimeoutRunnable);
+            connectTimeoutRunnable = null;
+        }
+        if (connectCall == null) return;
+        JSObject result = new JSObject();
+        result.put("connected", true);
+        result.put("state", currentState);
+        result.put("deviceId", connectedPeer != null ? connectedPeer.deviceAddress : null);
+        result.put("deviceName", connectedPeer != null ? connectedPeer.deviceName : null);
+        connectCall.resolve(result);
+        connectCall = null;
+    }
+
+    private void rejectConnectCall(String message) {
+        if (connectTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(connectTimeoutRunnable);
+            connectTimeoutRunnable = null;
+        }
+        if (connectCall != null) {
+            connectCall.reject(message);
+            connectCall = null;
+        }
     }
 
     @PluginMethod
@@ -554,10 +584,26 @@ public class PasihaiWifiDirectPlugin extends Plugin {
     }
     private void handleHandshake(JSObject packet, OutputStream out) {
         String deviceId = packet.getString("deviceId");
+        String publicKey = packet.getString("publicKey");
+        String signingKey = packet.getString("signingPublicKey");
+        if (!secureSessionVerified || publicKey == null || publicKey.isEmpty() || signingKey == null || signingKey.isEmpty()
+            || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
+            sendError(out, "secure_identity_unavailable");
+            mainHandler.post(() -> handleDisconnect("Unverified PasiHai peer"));
+            return;
+        }
         if (isDeviceBlocked(deviceId)) {
             sendError(out, "Device blocked");
             return;
         }
+
+        if (connectedPeer == null && deviceId != null) connectedPeer = findDevice(deviceId);
+        currentState = STATE_CONNECTED;
+        resolveConnectCall();
+        notifyListeners("wifiDirectConnected", new JSObject()
+            .put("deviceId", deviceId)
+            .put("deviceName", packet.getString("deviceName"))
+            .put("isGroupOwner", isGroupOwner));
 
         addTrustedDevice(deviceId, packet.getString("deviceName"),
             packet.getString("publicKey"), packet.getString("signingPublicKey"), 1);
@@ -576,11 +622,20 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
     private void handleHandshakeResponse(JSObject packet) {
         String deviceId = packet.getString("deviceId");
+        String publicKey = packet.getString("publicKey");
+        String signingKey = packet.getString("signingPublicKey");
+        if (!secureSessionVerified || publicKey == null || publicKey.isEmpty() || signingKey == null || signingKey.isEmpty()
+            || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
+            rejectConnectCall("Secure PasiHai peer identity is missing or unverified.");
+            handleDisconnect("Unverified PasiHai peer");
+            return;
+        }
         addTrustedDevice(deviceId, packet.getString("deviceName"),
             packet.getString("publicKey"), packet.getString("signingPublicKey"), 1);
         updateDeviceLastSeen(deviceId);
 
         currentState = STATE_CONNECTED;
+        resolveConnectCall();
         notifyListeners("wifiDirectConnected", new JSObject()
             .put("deviceId", deviceId)
             .put("deviceName", packet.getString("deviceName"))
@@ -715,6 +770,23 @@ public class PasihaiWifiDirectPlugin extends Plugin {
             call.reject("deviceId required");
             return;
         }
+        if (!secureSessionVerified || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
+            call.reject("Secure PasiHai device identity is not configured; Wi-Fi Direct connection is blocked.");
+            return;
+        }
+
+        if (currentState == STATE_CONNECTED) {
+            JSObject result = new JSObject();
+            result.put("connected", true);
+            result.put("state", currentState);
+            result.put("deviceId", connectedPeer != null ? connectedPeer.deviceAddress : deviceId);
+            call.resolve(result);
+            return;
+        }
+        if (currentState == STATE_CONNECTING) {
+            call.reject("Already connecting");
+            return;
+        }
 
         WifiP2pDevice device = findDevice(deviceId);
         if (device == null) {
@@ -722,12 +794,16 @@ public class PasihaiWifiDirectPlugin extends Plugin {
             return;
         }
 
-        if (currentState == STATE_CONNECTING) {
-            call.reject("Already connecting");
-            return;
-        }
-
         currentState = STATE_CONNECTING;
+        connectedPeer = device;
+        connectCall = call;
+        connectTimeoutRunnable = () -> {
+            if (connectCall != null && currentState != STATE_CONNECTED) {
+                currentState = STATE_DISCONNECTED;
+                rejectConnectCall("Wi-Fi Direct connection timed out before handshake completed.");
+            }
+        };
+        mainHandler.postDelayed(connectTimeoutRunnable, CONNECTION_TIMEOUT_MS);
 
         WifiP2pConfig config = new WifiP2pConfig();
         config.deviceAddress = deviceId;
@@ -736,13 +812,13 @@ public class PasihaiWifiDirectPlugin extends Plugin {
         wifiP2pManager.connect(wifiP2pChannel, config, new WifiP2pManager.ActionListener() {
             @Override
             public void onSuccess() {
-                Log.d(TAG, "Connection initiated");
+                Log.d(TAG, "Connection initiated; waiting for PasiHai handshake");
             }
 
             @Override
             public void onFailure(int reason) {
                 currentState = STATE_DISCONNECTED;
-                if (call != null) call.reject("Connection failed: " + reason);
+                rejectConnectCall("Connection failed: " + reason);
             }
         });
     }
@@ -790,6 +866,7 @@ public class PasihaiWifiDirectPlugin extends Plugin {
  }
  }
         currentState = STATE_DISCONNECTED;
+        rejectConnectCall("Wi-Fi Direct connection ended before confirmation.");
         connectedPeer = null;
         wifiP2pInfo = null;
         isGroupOwner = false;
@@ -810,6 +887,10 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
     @PluginMethod
     public void sendMessage(PluginCall call) {
+        if (!secureSessionVerified) {
+            call.reject("Secure PasiHai peer verification is unavailable; Wi-Fi Direct message was not sent.");
+            return;
+        }
         String messageJson = call.getString("message");
         if (messageJson == null) {
             call.reject("Message required");
@@ -843,6 +924,10 @@ public class PasihaiWifiDirectPlugin extends Plugin {
 
     @PluginMethod
     public void sendFile(PluginCall call) {
+        if (!secureSessionVerified) {
+            call.reject("Secure PasiHai peer verification is unavailable; Wi-Fi Direct file was not sent.");
+            return;
+        }
         if (currentState != STATE_CONNECTED) {
             call.reject("Not connected");
             return;

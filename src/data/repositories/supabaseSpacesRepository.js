@@ -12,7 +12,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
-import { AuthError, PASIHAIError, parseSupabaseError } from '../../utils/errors.js'
+import { AuthError, PASIHAIError, ValidationError, parseSupabaseError } from '../../utils/errors.js'
 import { authorizePrivateAction, bindActor } from '../../config/privateChannelPolicy.js'
 import { offlineResourceRepository } from './offlineResourceRepository.js'
 
@@ -20,6 +20,20 @@ function handleError(error, context) {
   const parsed = parseSupabaseError(error, context)
   console.error(`[SupabaseSpacesRepo:${context}]`, parsed.message)
   throw parsed
+}
+
+/* RPC ya orodha: server hurejesha { ok, <key>: [...] }. Service/UI
+   zinatarajia array moja kwa moja — wrapper ikirudishwa, .map/.length
+   huanguka. Denial inarushwa badala ya kuonekana kama orodha tupu. */
+function rpcList(data, key, operation, fallback) {
+  if (!data?.ok) {
+    const code = data?.code || 'server_response'
+    const error = new Error(`${fallback} (${code}).`)
+    error.code = code
+    error.operation = operation
+    throw error
+  }
+  return Array.isArray(data[key]) ? data[key] : []
 }
 
 const SPACE_TYPES = ['community', 'channel']
@@ -527,8 +541,21 @@ export const supabaseSpacesRepository = {
     ]
   },
 
-  listMyRequests() {
-    return [] // Session-only in mock
+  async listMyRequests() {
+    if (!isSupabaseLive || !supabase) return []
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError) throw parseSupabaseError(authError, 'listMyRequests.auth')
+    if (!user) throw new AuthError('Ingia ili kuona maombi yako ya kujiunga.')
+
+    const { data, error } = await supabase
+      .from('space_members')
+      .select('space_id, spaces!inner(visibility)')
+      .eq('user_id', user.id)
+      .eq('status', 'pending')
+      .in('spaces.visibility', ['public', 'listed'])
+      .order('created_at', { ascending: false })
+    if (error) throw parseSupabaseError(error, 'listMyRequests')
+    return [...new Set((data || []).map((row) => row.space_id).filter(Boolean))]
   },
 
   isAttending(eventId) {
@@ -850,10 +877,10 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('community_clear_draft', { p_space: spaceId })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { cleared: false, reason: data?.code || 'server_response' }
+      return { cleared: true }
     } catch (err) {
       handleError(err, 'clearCommunityDraft')
-      return { ok: false }
     }
   },
 
@@ -882,10 +909,10 @@ export const supabaseSpacesRepository = {
         p_details: payload.details || null,
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { filed: false, reason: data?.code || 'server_response' }
+      return { filed: true, id: data.disputeId ?? null }
     } catch (err) {
       handleError(err, 'fileDispute')
-      return { ok: false }
     }
   },
 
@@ -940,13 +967,37 @@ export const supabaseSpacesRepository = {
 
   async getLearning(spaceId) {
     if (!isSupabaseLive || !supabase) return { items: [], total: 0 }
+    if (!spaceId) throw new ValidationError('Channel haijulikani kwa mafunzo.')
     try {
       const { data, error } = await supabase.rpc('community_get_learning', { p_space: spaceId })
       if (error) throw error
-      return { items: data || [], total: (data || []).length }
+      if (!data?.ok) {
+        throw Object.assign(
+          new Error(`Mafunzo hayakupatikana (${data?.code || 'server_response'}).`),
+          { code: data?.code || 'LEARNING_UNAVAILABLE' },
+        )
+      }
+      /* RPC returns { ok, learning: [...] }, not a bare array; rows use
+         DB-shaped fields, so they are mapped to the service/UI contract. */
+      const rows = Array.isArray(data.learning) ? data.learning : []
+      return {
+        items: rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          description: row.description || '',
+          host: row.authorId || '—',
+          mode: row.contentType || 'mafunzo',
+          state: row.isPublished ? 'replay' : 'upcoming',
+          viewers: null,
+          since: row.publishedAt || row.createdAt || '',
+          category: 'Mafunzo',
+          kind: row.contentType || 'learning',
+          contentUrl: row.contentUrl || null,
+        })),
+        total: rows.length,
+      }
     } catch (err) {
       handleError(err, 'getLearning')
-      return { items: [], total: 0 }
     }
   },
 
@@ -955,10 +1006,9 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('private_channel_list_audit', { p_space: spaceId })
       if (error) throw error
-      return data || []
+      return rpcList(data, 'audit', 'listAudit', 'Kumbukumbu za ukaguzi hazikupatikana')
     } catch (err) {
       handleError(err, 'listAudit')
-      return []
     }
   },
 
@@ -967,10 +1017,9 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('private_channel_list_blocks', { p_space: spaceId })
       if (error) throw error
-      return data || []
+      return rpcList(data, 'blocks', 'listChannelBlocks', 'Orodha ya vizuizi haikupatikana')
     } catch (err) {
       handleError(err, 'listChannelBlocks')
-      return []
     }
   },
 
@@ -979,10 +1028,9 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('private_channel_list_followers', { p_space: spaceId })
       if (error) throw error
-      return data || []
+      return rpcList(data, 'followers', 'listChannelFollowers', 'Orodha ya wafuatiliaji haikupatikana')
     } catch (err) {
       handleError(err, 'listChannelFollowers')
-      return []
     }
   },
 
@@ -991,10 +1039,9 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('community_list_versions', { p_space: spaceId })
       if (error) throw error
-      return data || []
+      return rpcList(data, 'versions', 'listCommunityVersions', 'Matoleo ya jumuiya hayakupatikana')
     } catch (err) {
       handleError(err, 'listCommunityVersions')
-      return []
     }
   },
 
@@ -1003,10 +1050,9 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('community_list_disputes', { p_space: spaceId })
       if (error) throw error
-      return data || []
+      return rpcList(data, 'disputes', 'listDisputes', 'Migogoro haikupatikana')
     } catch (err) {
       handleError(err, 'listDisputes')
-      return []
     }
   },
 
@@ -1031,10 +1077,9 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('private_channel_list_featured_posts', { p_space: spaceId })
       if (error) throw error
-      return data || []
+      return rpcList(data, 'featuredPosts', 'listFeaturedPosts', 'Machapisho yaliyoteuliwa hayakupatikana')
     } catch (err) {
       handleError(err, 'listFeaturedPosts')
-      return []
     }
   },
 
@@ -1056,13 +1101,18 @@ export const supabaseSpacesRepository = {
         requestedAt: r.created_at,
       }))
     } catch (err) {
-      handleError(err, 'listJoinRequests')
-      return []
+      throw handleError(err, 'listJoinRequests')
     }
   },
 
-  async logAudit(spaceId, payload = {}) {
+  async logAudit(spaceId, actionOrPayload, detail = '') {
     if (!isSupabaseLive || !supabase) return { ok: false }
+    /* The service/mock contract calls logAudit(spaceId, action, detail).
+       Accepting only an object silently wrote action 'update' with empty
+       details for every service call. */
+    const payload = typeof actionOrPayload === 'string'
+      ? { action: actionOrPayload, details: detail ? { detail: String(detail) } : {} }
+      : (actionOrPayload || {})
     try {
       const { data, error } = await supabase.rpc('private_channel_log_audit', {
         p_space: spaceId,
@@ -1070,7 +1120,10 @@ export const supabaseSpacesRepository = {
         p_details: payload.details || {},
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { ok: false, logged: false, reason: data?.code || 'server_response' }
+      /* Migration 076's RPC returns ok without writing an audit row. Report
+         that the entry was not persisted so the UI can say so. */
+      return { ok: true, logged: false, reason: 'audit-not-persisted' }
     } catch (err) {
       handleError(err, 'logAudit')
       return { ok: false }
@@ -1082,26 +1135,41 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase.rpc('community_publish_config', { p_space: spaceId })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { changed: false, reason: data?.code || 'server_response' }
+      /* The RPC returns { ok } only; confirm the new version by reading it. */
+      let version = null
+      const { data: rows } = await supabase
+        .from('community_versions')
+        .select('version_number')
+        .eq('space_id', spaceId)
+        .order('version_number', { ascending: false })
+        .limit(1)
+      version = rows?.[0]?.version_number ?? null
+      return { changed: true, version }
     } catch (err) {
       handleError(err, 'publishCommunityConfig')
-      return { ok: false }
     }
   },
 
-  async resolveDispute(spaceId, disputeId, action) {
+  async resolveDispute(spaceId, disputeId, status) {
     if (!isSupabaseLive || !supabase) return { ok: false }
+    /* service/UI contract passes 'resolved' | 'dismissed'; the RPC expects
+       'uphold' | 'dismiss'. */
+    const action = status === 'resolved' || status === 'uphold'
+      ? 'uphold'
+      : status === 'dismissed' || status === 'dismiss' ? 'dismiss' : null
+    if (!action) return { changed: false, reason: 'invalid-status' }
     try {
       const { data, error } = await supabase.rpc('community_resolve_dispute', {
         p_space: spaceId,
         p_dispute_id: disputeId,
-        p_action: action, // 'uphold' | 'dismiss'
+        p_action: action,
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { changed: false, reason: data?.code || 'server_response' }
+      return { changed: true, status: action === 'uphold' ? 'resolved' : 'dismissed' }
     } catch (err) {
-      handleError(err, 'resolveDispute')
-      return { ok: false }
+      throw handleError(err, 'resolveDispute')
     }
   },
 
@@ -1113,27 +1181,41 @@ export const supabaseSpacesRepository = {
         p_version_id: versionId,
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { changed: false, reason: data?.code || 'server_response' }
+      /* Confirm the freshly created version (the RPC returns the restored one). */
+      let version = null
+      const { data: rows } = await supabase
+        .from('community_versions')
+        .select('version_number')
+        .eq('space_id', spaceId)
+        .order('version_number', { ascending: false })
+        .limit(1)
+      version = rows?.[0]?.version_number ?? null
+      return { changed: true, version, restoredVersion: data.restoredVersion ?? null }
     } catch (err) {
       handleError(err, 'restoreCommunityVersion')
-      return { ok: false }
     }
   },
 
   async reviewJoinRequest(spaceId, userId, approve = true) {
     if (!isSupabaseLive || !supabase) return { ok: false }
+    /* The service/UI contract passes 'approved' | 'rejected'. Treating the
+       string as a boolean would approve a rejected request ('rejected' is
+       truthy), so the decision is resolved explicitly. */
+    const approved = approve === true || approve === 'approved' || approve === 'approve'
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('space_members')
-        .update({ status: approve ? 'active' : 'left' })
+        .update({ status: approved ? 'active' : 'left' })
         .eq('space_id', spaceId)
         .eq('user_id', userId)
         .eq('status', 'pending')
+        .select('user_id')
+        .maybeSingle()
       if (error) throw error
-      return { ok: true, approved: approve }
+      return { changed: Boolean(data), approved, reason: data ? null : 'not-found' }
     } catch (err) {
-      handleError(err, 'reviewJoinRequest')
-      return { ok: false }
+      throw handleError(err, 'reviewJoinRequest')
     }
   },
 
@@ -1161,10 +1243,10 @@ export const supabaseSpacesRepository = {
         p_draft: draft || {},
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { saved: false, reason: data?.code || 'server_response' }
+      return { saved: true }
     } catch (err) {
       handleError(err, 'saveCommunityDraft')
-      return { ok: false }
     }
   },
 
@@ -1182,18 +1264,34 @@ export const supabaseSpacesRepository = {
     }
   },
 
-  async setEmergency(spaceId, enabled) {
+  async setEmergency(spaceId, patch) {
     if (!isSupabaseLive || !supabase) return { ok: false }
+    /* service/UI contract passes a patch object ({ lockdown, postingPaused,
+       announcement }); the RPC stores a single boolean. Boolean(object) is
+       always true, so disabling would have enabled it. The announcement is
+       not persisted by the RPC, so it fails instead of pretending to save. */
+    const settings = patch && typeof patch === 'object' ? patch : { enabled: Boolean(patch) }
+    const hasFlag = typeof settings.lockdown === 'boolean' || typeof settings.postingPaused === 'boolean'
+    if (!hasFlag && typeof settings.enabled !== 'boolean' && settings.announcement !== undefined) {
+      return { changed: false, reason: 'announcement-unsupported' }
+    }
+    const enabled = typeof settings.enabled === 'boolean'
+      ? settings.enabled
+      : Boolean(settings.lockdown === true || settings.postingPaused === true)
     try {
       const { data, error } = await supabase.rpc('community_set_emergency', {
         p_space: spaceId,
-        p_enabled: Boolean(enabled),
+        p_enabled: enabled,
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { changed: false, reason: data?.code || 'server_response' }
+      return {
+        changed: true,
+        enabled,
+        emergency: { lockdown: enabled, postingPaused: enabled, at: Date.now() },
+      }
     } catch (err) {
-      handleError(err, 'setEmergency')
-      return { ok: false }
+      throw handleError(err, 'setEmergency')
     }
   },
 
@@ -1205,43 +1303,47 @@ export const supabaseSpacesRepository = {
         p_settings: payload || {},
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { changed: false, reason: data?.code || 'server_response' }
+      return { changed: true, engagement: data.engagement || {} }
     } catch (err) {
       handleError(err, 'setEngagement')
-      return { ok: false }
     }
   },
 
   async setFeaturedGroup(spaceId, groupId, featured = true) {
     if (!isSupabaseLive || !supabase) return { ok: false }
     try {
+      const { data: row, error: readErr } = await supabase
+        .from('spaces')
+        .select('private_config, type')
+        .eq('id', groupId)
+        .maybeSingle()
+      if (readErr) throw readErr
+      if (!row || row.type !== 'group') return { changed: false, reason: 'not-found' }
+      const parent = row.private_config?.parent_community_id
+      if (parent && parent !== spaceId) return { changed: false, reason: 'not-member' }
+      /* Merge — `private_config: { featured }` would wipe the group's config. */
+      const next = { ...(row.private_config || {}), featured: Boolean(featured) }
       const { error } = await supabase
         .from('spaces')
-        .update({ private_config: { featured: featured } })
+        .update({ private_config: next })
         .eq('id', groupId)
         .eq('type', 'group')
       if (error) throw error
-      return { ok: true, featured }
+      return { changed: true, featured: Boolean(featured) }
     } catch (err) {
       handleError(err, 'setFeaturedGroup')
-      return { ok: false }
     }
   },
 
-  async setFeaturedPost(spaceId, postId, featured = true) {
-    if (!isSupabaseLive || !supabase) return { ok: false }
-    try {
-      const { data, error } = await supabase.rpc('private_channel_set_featured_post', {
-        p_space: spaceId,
-        p_post: postId,
-        p_featured: featured,
-      })
-      if (error) throw error
-      return data || { ok: true, featured }
-    } catch (err) {
-      handleError(err, 'setFeaturedPost')
-      return { ok: false }
-    }
+  async setFeaturedPost() {
+    /* Migration 076's RPC verifies the post but stores no featured flag
+       ("placeholder - would need a featured flag column"). Reporting
+       success would fabricate state. */
+    throw Object.assign(
+      new Error('Kuteua chapisho la kijumuiya hakuhifadhiwi server-side bado.'),
+      { code: 'LIVE_NOT_IMPLEMENTED' },
+    )
   },
 
   async setIdentityMode(spaceId, mode) {
@@ -1265,15 +1367,24 @@ export const supabaseSpacesRepository = {
   async setSpaceRules(spaceId, rules) {
     if (!isSupabaseLive || !supabase) return { ok: false }
     try {
+      /* Merge into private_config — a plain `private_config: { rules }`
+         update wipes every other stored setting. */
+      const { data: row, error: readErr } = await supabase
+        .from('spaces')
+        .select('private_config')
+        .eq('id', spaceId)
+        .maybeSingle()
+      if (readErr) throw readErr
+      if (!row) return { changed: false, reason: 'missing' }
+      const next = { ...(row.private_config || {}), rules: rules || [] }
       const { error } = await supabase
         .from('spaces')
-        .update({ private_config: { rules: rules || [] } })
+        .update({ private_config: next })
         .eq('id', spaceId)
       if (error) throw error
-      return { ok: true }
+      return { changed: true, rules: rules || [] }
     } catch (err) {
       handleError(err, 'setSpaceRules')
-      return { ok: false }
     }
   },
 
@@ -1286,27 +1397,28 @@ export const supabaseSpacesRepository = {
         p_permissions: perms || [],
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) return { changed: false, reason: data?.code || 'server_response' }
+      return { changed: true, permissions: data.permissions || perms || [] }
     } catch (err) {
       handleError(err, 'setTeamPermissions')
-      return { ok: false }
     }
   },
 
   async setTeamRole(spaceId, userId, role) {
     if (!isSupabaseLive || !supabase) return { ok: false }
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('space_members')
         .update({ role })
         .eq('space_id', spaceId)
         .eq('user_id', userId)
         .neq('role', 'owner')
+        .select('user_id')
+        .maybeSingle()
       if (error) throw error
-      return { ok: true, role }
+      return { changed: Boolean(data), role, reason: data ? null : 'not-found' }
     } catch (err) {
       handleError(err, 'setTeamRole')
-      return { ok: false }
     }
   },
 
@@ -1318,33 +1430,41 @@ export const supabaseSpacesRepository = {
         p_new_owner: newOwnerId,
       })
       if (error) throw error
-      return data || { ok: true }
+      if (!data?.ok) {
+        /* RPC codes → the reason strings the UI checks. */
+        const reason = data?.code === 'owner_only'
+          ? 'owner-only'
+          : data?.code === 'target_not_member' ? 'target-not-member' : (data?.code || 'server_response')
+        return { changed: false, reason }
+      }
+      return { changed: true, newOwner: data.newOwner, note: 'Umiliki umehamishwa' }
     } catch (err) {
       handleError(err, 'transferOwnership')
-      return { ok: false }
     }
   },
 
   async updateCommunityIdentity(spaceId, patch = {}) {
     if (!isSupabaseLive || !supabase) return { ok: false }
     try {
+      /* UI passes purpose/tagline; the spaces table stores description.
+         The service/UI contract also expects { changed }. */
       const safePatch = {}
       if (patch.name) safePatch.name = patch.name
-      if (patch.description) safePatch.description = patch.description
+      const description = patch.description || patch.purpose || patch.tagline
+      if (description) safePatch.description = description
       if (patch.avatarUrl) safePatch.avatar_url = patch.avatarUrl
       if (patch.coverUrl) safePatch.cover_url = patch.coverUrl
       if (patch.visibility) safePatch.visibility = patch.visibility
-      if (Object.keys(safePatch).length === 0) return { ok: false, reason: 'no_changes' }
+      if (Object.keys(safePatch).length === 0) return { changed: false, reason: 'no_changes' }
 
       const { error } = await supabase
         .from('spaces')
         .update(safePatch)
         .eq('id', spaceId)
       if (error) throw error
-      return { ok: true }
+      return { changed: true }
     } catch (err) {
       handleError(err, 'updateCommunityIdentity')
-      return { ok: false }
     }
   },
 }

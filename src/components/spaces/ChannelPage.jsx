@@ -242,7 +242,7 @@ export default function ChannelPage({
           <div className="psh-sp__bar">
             <p className="psh-sp__barlabel">Mafunzo</p>
           </div>
-          <ChannelLearning />
+          <ChannelLearning spaceId={id} />
         </div>
       ) : null}
 

@@ -59,6 +59,8 @@ export default function CommunitySettings({ spaceId, onToast, onChanged }) {
       } else {
         onToast?.(res?.reason === 'owner-only' ? 'Mabadiliko ni ya mmiliki (Owner) pekee' : 'Haikuweza kubadilishwa')
       }
+    } catch (error) {
+      onToast?.(error?.message || 'Mabadiliko hayakuhifadhiwa. Jaribu tena.')
     } finally {
       setBusy(null)
     }
@@ -76,6 +78,8 @@ export default function CommunitySettings({ spaceId, onToast, onChanged }) {
       } else {
         onToast?.(res?.reason === 'owner-only' ? 'Idhini ni ya mmiliki (Owner) pekee' : 'Haikuweza kubadilishwa')
       }
+    } catch (error) {
+      onToast?.(error?.message || 'Mabadiliko hayakuhifadhiwa. Jaribu tena.')
     } finally {
       setBusy(null)
     }
@@ -87,11 +91,15 @@ export default function CommunitySettings({ spaceId, onToast, onChanged }) {
     try {
       const res = await spacesService.reviewSpacePost(spaceId, item.id, decision)
       if (res?.changed) {
-        onToast?.(`Chapisho: ${res.label} — ${decision === 'published' ? 'limeonekana kwenye jumuiya' : 'limekataliwa'}`)
+        onToast?.(res.auditLogged === false
+          ? `Chapisho: ${res.label} — hali imebadilika, lakini kumbukumbu ya ukaguzi haikuhifadhiwa.`
+          : `Chapisho: ${res.label} — ${decision === 'published' ? 'limeonekana kwenye jumuiya' : 'limekataliwa'}`)
         setVersion((v) => v + 1)
       } else {
         onToast?.(res?.reason === 'denied' ? 'Huna ruhusa ya kukagua' : 'Haikuweza kubadilishwa')
       }
+    } catch (error) {
+      onToast?.(error?.message || 'Ukaguzi haukukamilika. Jaribu tena.')
     } finally {
       setBusy(null)
     }
@@ -108,6 +116,8 @@ export default function CommunitySettings({ spaceId, onToast, onChanged }) {
       } else {
         onToast?.(res?.reason === 'already-public' ? 'Nafasi hili ni la umma — halihitaji ombi' : 'Haikuweza kutumwa')
       }
+    } catch (error) {
+      onToast?.(error?.message || 'Ombi halikuwasilishwa. Jaribu tena.')
     } finally {
       setBusy(null)
     }

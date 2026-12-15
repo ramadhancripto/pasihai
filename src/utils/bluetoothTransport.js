@@ -84,6 +84,18 @@ class BluetoothTransport {
            navigator.bluetooth !== undefined
   }
 
+  isSupported() {
+    return BluetoothTransport.isSupported()
+  }
+
+  isConnected() {
+    return this.state === 'connected' || this.state === 'paired'
+  }
+
+  setMessageHandler(handler) { this.onMessage = handler }
+  setDisconnectHandler(handler) { this.onDisconnect = handler }
+  setErrorHandler(handler) { this.onError = handler }
+
   /**
    * Get current transport state
    */

@@ -744,34 +744,82 @@ export const supabaseChatRepository = {
 
   /* ── READ: Search conversations/messages/people ───────────── */
   async search(query = '') {
-    // Safisha neno kabla ya kuliweka ndani ya .or() (kinga ya filter injection)
     const q = sanitizeOrFilterTerm(query).toLowerCase()
     if (!q || !isSupabaseLive || !supabase) return { conversations: [], messages: [], people: [] }
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { conversations: [], messages: [], people: [] }
+    if (q.length < 2) return { conversations: [], messages: [], people: [] }
 
-      // Search people
-      const { data: people } = await supabase
+    try {
+      const { user } = await requireUser('search')
+      const { data: people, error: peopleError } = await supabase
         .from('profiles')
         .select('user_id, username, display_name, avatar_tone')
         .or(`display_name.ilike.%${q}%,username.ilike.%${q}%`)
         .is('deleted_at', null)
         .limit(6)
+      if (peopleError) throw parseSupabaseError(peopleError, 'search.people')
 
+      const { data: memberships, error: membershipError } = await supabase
+        .from('chat_participants')
+        .select('conversation_id')
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+      if (membershipError) throw parseSupabaseError(membershipError, 'search.memberships')
+      const conversationIds = [...new Set((memberships || []).map((row) => row.conversation_id).filter(Boolean))]
+      if (!conversationIds.length) {
+        return {
+          conversations: [],
+          messages: [],
+          people: (people || []).map((person) => ({
+            accountId: person.user_id,
+            name: person.display_name || person.username,
+            handle: `@${person.username}`,
+            avatarTone: person.avatar_tone || 'green',
+          })),
+        }
+      }
+
+      const [conversationResult, messageResult] = await Promise.all([
+        supabase.from('chat_conversations')
+          .select('id, type, title, created_at, updated_at')
+          .in('id', conversationIds)
+          .order('updated_at', { ascending: false })
+          .limit(100),
+        supabase.from('chat_messages')
+          .select('id, conversation_id, text, created_at, sender_id')
+          .in('conversation_id', conversationIds)
+          .is('deleted_at', null)
+          .ilike('text', `%${q}%`)
+          .order('created_at', { ascending: false })
+          .limit(20),
+      ])
+      if (conversationResult.error) throw parseSupabaseError(conversationResult.error, 'search.conversations')
+      if (messageResult.error) throw parseSupabaseError(messageResult.error, 'search.messages')
+
+      const conversationsById = new Map((conversationResult.data || []).map((conversation) => [conversation.id, conversation]))
       return {
-        conversations: [],
-        messages: [],
-        people: (people || []).map(p => ({
-          accountId: p.user_id,
-          name: p.display_name || p.username,
-          handle: `@${p.username}`,
-          avatarTone: p.avatar_tone || 'green',
+        conversations: [...conversationsById.values()]
+          .filter((conversation) => String(conversation.title || '').toLowerCase().includes(q))
+          .map((conversation) => ({
+            id: conversation.id,
+            type: conversation.type,
+            title: conversation.title || 'Mazungumzo',
+          })),
+        messages: (messageResult.data || []).map((message) => ({
+          id: message.id,
+          convId: message.conversation_id,
+          title: conversationsById.get(message.conversation_id)?.title || 'Mazungumzo',
+          text: message.text || '',
+          at: message.created_at ? new Date(message.created_at).toLocaleString('sw-TZ') : '',
+        })),
+        people: (people || []).map((person) => ({
+          accountId: person.user_id,
+          name: person.display_name || person.username,
+          handle: `@${person.username}`,
+          avatarTone: person.avatar_tone || 'green',
         })),
       }
-    } catch (err) {
-      handleError(err, 'search')
-      return { conversations: [], messages: [], people: [] }
+    } catch (error) {
+      throw parseSupabaseError(error, 'search')
     }
   },
 

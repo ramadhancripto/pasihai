@@ -28,52 +28,9 @@ export async function initializePasiHai() {
     const offlineEngine = await import('./utils/offlineEngine.js')
       .then(m => m.getOfflineEngine())
     await offlineEngine.initialize()
+    await offlineEngine.start()
 
-    const routingEngine = await import('./utils/routingEngine.js')
-      .then(m => m.getRoutingEngine())
-
-    const bluetoothTransport = await import('./utils/bluetoothTransport.js')
-      .then(m => m.getBluetoothTransport())
-
-    const wifiDirectTransport = await import('./utils/wifiDirectTransport.js')
-      .then(m => m.getWiFiDirectTransport())
-
-    const internetRelay = await import('./utils/internetRelayTransport.js')
-      .then(m => m.getInternetRelayTransport())
-
-    const multiPeerRelay = await import('./utils/multiPeerRelay.js')
-      .then(m => m.getMultiPeerRelay())
-
-    // Keep references available during initialization
-    void routingEngine
-    void bluetoothTransport
-    void wifiDirectTransport
-    void internetRelay
-    void multiPeerRelay
-
-    // Start synchronization
-    await syncEngine.start()
-    console.log('[PasiHai] Sync engine started')
-
-    // Initialize device identity once
-    await import('./utils/deviceIdentity.js')
-      .then(m => m.initializeDeviceIdentity())
-
-    console.log('[PasiHai] Device identity initialized')
-
-    // Set up network event listeners
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => {
-        console.log('[PasiHai] Network online - starting sync')
-        syncEngine.processQueue()
-      })
-
-      window.addEventListener('offline', () => {
-        console.log('[PasiHai] Network offline - switching to local mode')
-      })
-
-      window.pasihaiInitialized = true
-    }
+    if (typeof window !== 'undefined') window.pasihaiInitialized = true
 
     initialized = true
 
@@ -117,15 +74,15 @@ export async function sendComment(postId, text) {
 /**
  * Toggle like on a post
  */
-export async function toggleLike(postId) {
-  return offlineActions.toggleLike(postId)
+export async function toggleLike(postId, desired) {
+  return offlineActions.toggleLike(postId, desired)
 }
 
 /**
- * Toggle save/bookmark
+ * Set save/bookmark to an explicit desired state.
  */
-export async function toggleSaved(item) {
-  return offlineActions.toggleSaved(item)
+export async function toggleSaved(item, desired) {
+  return offlineActions.toggleSaved(item, desired)
 }
 
 /**

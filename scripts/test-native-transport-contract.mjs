@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const read = (p) => readFileSync(join(root, p), 'utf8')
+const interfaces = read('src/utils/transportInterfaces.js')
+const offline = read('src/utils/offlineEngine.js')
+const multiPeer = read('src/utils/multiPeerRelay.js')
+const btAdapter = read('src/utils/bluetoothTransportAndroid.js')
+const wifiAdapter = read('src/utils/wifiDirectTransportAndroid.js')
+const mainActivity = read('android/app/src/main/java/com/pasihai/app/MainActivity.java')
+const btPlugin = read('android/plugins/bluetooth/src/main/java/com/pasihai/bluetooth/PasihaiBluetoothPlugin.java')
+const wifiPlugin = read('android/plugins/wifidirect/src/main/java/com/pasihai/wifidirect/PasihaiWifiDirectPlugin.java')
+
+assert.match(interfaces, /from '@capacitor\/core'/, 'platform selection uses Capacitor runtime')
+assert.match(interfaces, /bluetoothTransportAndroid\.js[\s\S]*?getBluetoothTransport/, 'Android Bluetooth adapter factory is selected')
+assert.match(interfaces, /wifiDirectTransportAndroid\.js[\s\S]*?getWiFiDirectTransport/, 'Android Wi-Fi Direct adapter factory is selected')
+assert.match(offline, /from '\.\/transportInterfaces\.js'/, 'offline engine uses platform-specific adapters')
+assert.match(offline, /setMessageHandler \|\| transport\.onMessage/, 'incoming peer messages are attached to the offline engine')
+assert.match(offline, /isTransportReady[\s\S]*?transport remains disabled/, 'native P2P fails closed without verified identity')
+assert.match(multiPeer, /const transport = await this\.getTransport\(route\.type\)/, 'relay awaits the asynchronous transport adapter')
+assert.match(multiPeer, /send\(envelopeWithRoute\)/, 'relay sends the route-decorated envelope')
+assert.match(btAdapter, /export function getBluetoothTransport\(\)/, 'Android Bluetooth adapter contract is exported')
+assert.match(wifiAdapter, /export function getWiFiDirectTransport\(\)/, 'Android Wi-Fi Direct adapter contract is exported')
+assert.match(mainActivity, /registerPlugin\(PasihaiBluetoothPlugin\.class\)[\s\S]*?registerPlugin\(PasihaiWifiDirectPlugin\.class\)[\s\S]*?registerPlugin\(PasihaiSecurityPlugin\.class\)/, 'Android MainActivity registers the three native plugins')
+assert.match(btPlugin, /secureSessionVerified = false[\s\S]*?Secure PasiHai device identity is not configured/, 'BLE connection is blocked pending a verified identity handshake')
+assert.match(wifiPlugin, /secureSessionVerified = false[\s\S]*?Secure PasiHai device identity is not configured/, 'Wi-Fi Direct connection is blocked pending a verified identity handshake')
+assert.match(btPlugin, /connectCall\.resolve\(connection\)/, 'BLE connect promise resolves only on connection confirmation')
+assert.match(wifiPlugin, /resolveConnectCall\(\)/, 'Wi-Fi Direct connect promise is completed by the handshake path')
+assert.match(multiPeer, /this\.deviceKeys = deviceKeys \|\| await initializeDeviceIdentity\(\)[\s\S]*?this\.nodeId = this\.deviceKeys\?\.deviceId/, 'relay waits for the persisted device identity')
+assert.match(multiPeer, /this\.receivedMessageIds = new Set\(\)/, 'received-message tracking is initialized before shutdown or lookup')
+assert.match(multiPeer, /await isDeviceBlocked\(envelope\.senderId\)[\s\S]*?await isDeviceBlocked\(envelope\.recipientId\)/, 'block checks are awaited before relay decisions')
+assert.match(multiPeer, /secure_identity_verification_unavailable/, 'unverifiable peer messages are rejected instead of delivered')
+assert.match(offline, /P2P inbox persistence and secure identity-to-chat mapping are not implemented[\s\S]*LIVE_NOT_IMPLEMENTED/, 'peer receipt fails explicitly until durable secure chat mapping exists')
+assert.match(multiPeer, /this\.nodeId = this\.deviceKeys\?\.deviceId/, 'relay node ID is an awaited device identity, not a Promise')
+assert.match(multiPeer, /this\.receivedMessageIds = new Set\(\)/, 'received message tracking exists before use')
+assert.match(multiPeer, /await isDeviceBlocked\(envelope\.senderId\)[\s\S]*await isDeviceBlocked\(envelope\.recipientId\)/, 'block lookups are awaited before routing')
+assert.match(multiPeer, /secure_identity_verification_unavailable/, 'peer ingress remains blocked without a signature verifier')
+assert.match(multiPeer, /acknowledged: false[\s\S]*acknowledgement_route_unavailable/, 'relay does not fabricate a delivery acknowledgement')
+
+console.log('Native transport source contract passed (25 checks; not an Android device test).')

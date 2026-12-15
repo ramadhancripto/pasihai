@@ -191,16 +191,15 @@ export const authService = {
    * @returns {Promise<object|null>}
    */
   async getCurrentUser() {
-    if (!isSupabaseLive || !supabase) {
-      return null // Mock mode
-    }
+    if (!isSupabaseLive) return null
+    if (!supabase) throw new Error('Supabase client haijaandaliwa.')
 
     try {
       const { data: { user }, error } = await supabase.auth.getUser()
-      if (error) return null
+      if (error) throw error
       return user
-    } catch (err) {
-      return null
+    } catch (error) {
+      throw new Error(formatAuthError(error))
     }
   },
 
@@ -215,10 +214,15 @@ export const authService = {
 
     try {
       const { data: { session }, error } = await supabase.auth.getSession()
-      if (error) return null
+      if (error) {
+        const failure = new Error(formatAuthError(error))
+        failure.code = error.code || 'AUTH_SESSION_READ_FAILED'
+        throw failure
+      }
       return session
-    } catch (err) {
-      return null
+    } catch (error) {
+      if (error instanceof Error) throw error
+      throw new Error(formatAuthError(error))
     }
   },
 

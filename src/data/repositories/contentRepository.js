@@ -370,16 +370,21 @@ export const mockContentRepository = {
     return session.saved.some((s) => s.id === id)
   },
 
-  async toggleSaved(item) {
-    const exists = session.saved.some((s) => s.id === item.id)
-    if (exists) {
-      session.saved = session.saved.filter((s) => s.id !== item.id)
-      persistEngagement()
-      return { id: item.id, saved: false }
+  async toggleSaved(item, options = {}) {
+    const itemId = typeof item === 'string' ? item : item?.id
+    if (!itemId) throw new Error('Chapisho halijachaguliwa.')
+    const exists = session.saved.some((savedItem) => savedItem.id === itemId)
+    const desired = typeof options === 'boolean' ? options : options?.desired
+    const nextSaved = typeof desired === 'boolean' ? desired : !exists
+    if (nextSaved === exists) return { id: itemId, saved: exists }
+    if (nextSaved) {
+      const snapshot = typeof item === 'string' ? { id: itemId } : snapshotOf(item)
+      session.saved = [snapshot, ...session.saved]
+    } else {
+      session.saved = session.saved.filter((savedItem) => savedItem.id !== itemId)
     }
-    session.saved = [snapshotOf(item), ...session.saved]
     persistEngagement()
-    return { id: item.id, saved: true }
+    return { id: itemId, saved: nextSaved }
   },
 
   /* ── Kupenda (Like) ──────────────────────────────────────── */
@@ -539,7 +544,23 @@ export const mockContentRepository = {
   },
 
   async votePoll(itemId, optionId) {
+    const previous = session.votes[itemId] || null
     session.votes[itemId] = optionId
+    /* The poll card adjusts counts from the stored poll, so the mock must
+       move the count too — otherwise a vote reverts visibly after refresh. */
+    const source = [...posts, ...reels].find((p) => p.id === itemId)
+    const poll = source?.poll
+    if (poll?.options) {
+      if (previous && previous !== optionId) {
+        const prev = poll.options.find((o) => o.id === previous)
+        if (prev) prev.votes = Math.max(0, (Number(prev.votes) || 0) - 1)
+      }
+      if (previous !== optionId) {
+        const next = poll.options.find((o) => o.id === optionId)
+        if (next) next.votes = (Number(next.votes) || 0) + 1
+        poll.total = Math.max(0, (Number(poll.total) || 0) + (previous ? 0 : 1))
+      }
+    }
     return { itemId, optionId }
   },
 

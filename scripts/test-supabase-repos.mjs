@@ -88,11 +88,22 @@ check('1.3: reel source', mappedReel.source === 'reel')
 check('1.3: reel filters', mappedReel.filters.includes('reels'))
 
 // 1.4: mapSupabasePost — poll
-const pollRow = { ...textRow, id: 'test-poll-1', kind: 'poll', poll_question: 'Unapenda nini?', media_meta: { pollOptions: ['Chai', 'Kahawa'] } }
+const pollRow = {
+  ...textRow,
+  id: 'test-poll-1',
+  kind: 'poll',
+  poll_question: 'Unapenda nini?',
+  poll_options: [
+    { id: 'option-chai', label: 'Chai', position: 0, votes_count: 2 },
+    { id: 'option-kahawa', label: 'Kahawa', position: 1, votes_count: 1 },
+  ],
+}
 const mappedPoll = mapSupabasePost(pollRow)
 check('1.4: poll kind', mappedPoll.kind === 'poll')
 check('1.4: poll.question', mappedPoll.poll?.question === 'Unapenda nini?')
-check('1.4: poll.options', mappedPoll.poll?.options?.length === 2)
+check('1.4: poll options preserve real server IDs and counts', mappedPoll.poll?.options?.length === 2
+  && mappedPoll.poll.options[0]?.id === 'option-chai' && mappedPoll.poll.options[0]?.votes === 2
+  && mappedPoll.poll.total === 3)
 
 // 1.5: mapSupabasePost — product (maps to image + label)
 const productRow = { ...textRow, id: 'test-product-1', kind: 'product', label: 'Bidhaa' }

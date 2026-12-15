@@ -92,8 +92,9 @@ export default function FeedList({
   const toggleLike = (item) =>
     act(async () => {
       try {
-        const res = await feedService.toggleLike(item.id, { spaceId: item.spaceId })
-        onToast?.(res?.liked ? 'Umependa chapisho' : 'Umeondoa kupenda')
+        const res = await feedService.toggleLike(item.id, { spaceId: item.spaceId, desired: !item.liked })
+        if (res?.queued) onToast?.(res.liked ? 'Like imehifadhiwa kwenye foleni ya kifaa.' : 'Kuondoa like kumehifadhiwa kwenye foleni ya kifaa.')
+        else onToast?.(res?.liked ? 'Umependa chapisho' : 'Umeondoa kupenda')
       } catch (error) {
         onToast?.(error?.message || 'Huwezi kupenda chapisho hili')
       }
@@ -101,9 +102,14 @@ export default function FeedList({
     })
   const toggleSave = (item) =>
     act(async () => {
-      const res = await feedService.toggleSaved(item)
-      onToast?.(res.saved ? 'Kimehifadhiwa — kinaonekana kwenye Zilizohifadhiwa' : 'Kimeondolewa kwenye zilizohifadhiwa')
-      refresh()
+      try {
+        const res = await feedService.toggleSaved(item, { desired: !item.saved })
+        if (res?.queued) onToast?.(res.saved ? 'Bookmark imehifadhiwa kwenye foleni ya kifaa.' : 'Kuondoa bookmark kumehifadhiwa kwenye foleni ya kifaa.')
+        else onToast?.(res?.saved ? 'Kimehifadhiwa — kinaonekana kwenye Zilizohifadhiwa' : 'Kimeondolewa kwenye zilizohifadhiwa')
+        refresh()
+      } catch (error) {
+        onToast?.(error?.message || 'Bookmark haikuhifadhiwa. Jaribu tena.')
+      }
     })
   /* SHIRIKI (repost) — tofauti na TUMA.
      Repost huunda chapisho JIPYA kinachorejea kwenye asilia
@@ -131,9 +137,16 @@ export default function FeedList({
 
   const vote = (itemId, optionId) =>
     act(async () => {
-      await feedService.votePoll(itemId, optionId)
-      onToast?.('Kura yako imesajiliwa')
-      refresh()
+      try {
+        const saved = await feedService.votePoll(itemId, optionId)
+        if (!saved) throw new Error('Kura haikuhifadhiwa. Jaribu tena.')
+        onToast?.('Kura yako imesajiliwa')
+        refresh()
+        return saved
+      } catch (error) {
+        onToast?.(error?.message || 'Kura haikuhifadhiwa. Jaribu tena.')
+        return false
+      }
     })
   const refresh = () => onRefreshFeed?.()
 
@@ -156,9 +169,12 @@ export default function FeedList({
   const handleFriendRequest = async (entity) => {
     try {
       const { sendFriendRequest } = await import('../../services/socialService.js')
-      await sendFriendRequest(entity.id)
+      const result = await sendFriendRequest(entity.id)
+      if (!result?.sent) throw new Error('Ombi la urafiki halikuthibitishwa.')
       setSocialState((s) => ({ ...s, [entity.id]: { ...s[entity.id], friendRequested: true } }))
-      onToast?.('Ombi la urafiki limetumwa')
+      onToast?.(result.notification?.success === false
+        ? 'Ombi limetumwa, lakini taarifa kwa mpokeaji haikuthibitishwa.'
+        : 'Ombi la urafiki limetumwa')
     } catch (e) {
       onToast?.('Imeshindikana kutuma ombi')
     }

@@ -352,24 +352,40 @@ export function AudioBody({ item }) {
 export function PollBody({ item, onVote, onCta}) {
   const poll = item.poll
   const [vote, setVote] = useState(poll?.myVote ?? null)
+  const [submitting, setSubmitting] = useState(false)
+  useEffect(() => setVote(poll?.myVote ?? null), [item.id, poll?.myVote])
   if (!poll) return <FeedText text={item.text} />
-
-  const choose = (optionId) => {
-    setVote(optionId)
-    onVote?.(item.id, optionId)
+  if (poll.unavailable || !Array.isArray(poll.options) || poll.options.length === 0) {
+    return (
+      <>
+        <p className="psh-poll__q">{poll.question}</p>
+        <p className="psh-note" role="status">Chaguo za kura hazipatikani kwenye data ya server.</p>
+      </>
+    )
   }
 
-  const total = poll.total + (vote ? 1 : 0)
-  const maxVotes = Math.max(
-    ...poll.options.map((o) => o.votes + (vote === o.id ? 1 : 0)),
-  )
+  const choose = async (optionId) => {
+    if (submitting || !optionId || vote === optionId) return
+    setSubmitting(true)
+    try {
+      const result = await onVote?.(item.id, optionId)
+      if (result) setVote(result.optionId || optionId)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const serverVote = poll.myVote ?? null
+  const total = Math.max(0, (Number(poll.total) || 0) + Number(Boolean(vote)) - Number(Boolean(serverVote)))
+  const adjustedVotes = (option) => Math.max(0, (Number(option.votes) || 0) + Number(vote === option.id) - Number(serverVote === option.id))
+  const maxVotes = Math.max(...poll.options.map(adjustedVotes))
 
   return (
     <>
       <p className="psh-poll__q">{poll.question}</p>
       <ul className="psh-poll__opts">
         {poll.options.map((option) => {
-          const votes = option.votes + (vote === option.id ? 1 : 0)
+          const votes = adjustedVotes(option)
           const pct = total ? Math.round((votes / total) * 100) : 0
           const chosen = vote === option.id
           const leading = maxVotes > 0 && votes === maxVotes
@@ -378,7 +394,8 @@ export function PollBody({ item, onVote, onCta}) {
               <button
                 type="button"
                 className={`psh-pollopt ${chosen ? 'is-chosen' : ''} ${vote ? 'is-voted' : ''}`}
-                onClick={() => choose(option.id)}
+                onClick={() => { void choose(option.id) }}
+                disabled={submitting}
                 aria-pressed={chosen}
               >
                 <span className="psh-pollopt__bar" style={{ width: `${pct}%` }} aria-hidden="true" />

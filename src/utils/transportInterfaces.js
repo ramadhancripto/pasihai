@@ -19,35 +19,76 @@
 //   - Respect privacy and access permissions
 // ═══════════════════════════════════════════════════════════════
 
-// Platform detection
-const isNativeAndroid = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.getPlatform() === 'android';
-const isNativeIOS = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.getPlatform() === 'ios';
-const isWeb = !isNativeAndroid && !isNativeIOS;
+import { Capacitor } from '@capacitor/core'
 
-/**
- * Get the Bluetooth transport instance (uses native plugin on Android/iOS)
- */
-export function getBluetoothTransport() {
-  if (isNativeAndroid) {
-    return import('./bluetoothTransportAndroid.js').then(m => m.getBluetoothTransport())
-  } else if (isNativeIOS) {
-    return import('./bluetoothTransportIOS.js').then(m => m.getBluetoothTransport())
-  } else {
-    return import('./bluetoothTransport.js').then(m => m.getBluetoothTransport())
+function runtimePlatform() {
+  try {
+    return Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web'
+  } catch {
+    return 'web'
   }
 }
 
-/**
- * Get the Wi-Fi Direct transport instance (uses native plugin on Android/iOS)
- */
-export function getWiFiDirectTransport() {
-  if (isNativeAndroid) {
-    return import('./wifiDirectTransportAndroid.js').then(m => m.getWiFiDirectTransport())
-  } else if (isNativeIOS) {
-    return import('./wifiDirectTransportIOS.js').then(m => m.getWiFiDirectTransport())
-  } else {
-    return import('./wifiDirectTransport.js').then(m => m.getWiFiDirectTransport())
+function adaptLegacyNativeTransport(module) {
+  const raw = module.default || module
+  let connected = false
+  const transport = { ...raw }
+  transport.isConnected = typeof raw.isConnected === 'function' ? raw.isConnected.bind(raw) : () => connected
+  transport.isTransportReady = typeof raw.isTransportReady === 'function' ? raw.isTransportReady.bind(raw) : () => false
+  if (typeof raw.setMessageHandler === 'function') transport.setMessageHandler = raw.setMessageHandler.bind(raw)
+  else if (typeof raw.onMessage === 'function') transport.setMessageHandler = raw.onMessage.bind(raw)
+  if (typeof raw.setDisconnectHandler === 'function') transport.setDisconnectHandler = raw.setDisconnectHandler.bind(raw)
+  else if (typeof raw.onDisconnect === 'function') transport.setDisconnectHandler = raw.onDisconnect.bind(raw)
+  if (typeof raw.setErrorHandler === 'function') transport.setErrorHandler = raw.setErrorHandler.bind(raw)
+  else if (typeof raw.onError === 'function') transport.setErrorHandler = raw.onError.bind(raw)
+
+  if (typeof raw.initialize === 'function') {
+    transport.initialize = async (...args) => {
+      const result = await raw.initialize(...args)
+      if (typeof raw.getState === 'function') {
+        const state = await raw.getState().catch(() => null)
+        connected = state === 'connected' || state === 'paired'
+      }
+      return result
+    }
   }
+  if (typeof raw.connect === 'function') {
+    transport.connect = async (...args) => {
+      const result = await raw.connect(...args)
+      connected = result?.connected !== false
+      return result
+    }
+  }
+  if (typeof raw.disconnect === 'function') {
+    transport.disconnect = async (...args) => {
+      const result = await raw.disconnect(...args)
+      connected = false
+      return result
+    }
+  }
+  return transport
+}
+
+async function loadTransport(path, factoryName) {
+  const module = await import(path)
+  if (typeof module[factoryName] === 'function') return module[factoryName]()
+  return adaptLegacyNativeTransport(module)
+}
+
+/** Get the platform-appropriate Bluetooth transport adapter. */
+export function getBluetoothTransport() {
+  const platform = runtimePlatform()
+  if (platform === 'android') return loadTransport('./bluetoothTransportAndroid.js', 'getBluetoothTransport')
+  if (platform === 'ios') return loadTransport('./bluetoothTransportIOS.js', 'getBluetoothTransport')
+  return loadTransport('./bluetoothTransport.js', 'getBluetoothTransport')
+}
+
+/** Get the platform-appropriate Wi-Fi Direct transport adapter. */
+export function getWiFiDirectTransport() {
+  const platform = runtimePlatform()
+  if (platform === 'android') return loadTransport('./wifiDirectTransportAndroid.js', 'getWiFiDirectTransport')
+  if (platform === 'ios') return loadTransport('./wifiDirectTransportIOS.js', 'getWiFiDirectTransport')
+  return loadTransport('./wifiDirectTransport.js', 'getWiFiDirectTransport')
 }
 
 /**

@@ -94,6 +94,7 @@ function App() {
     () => new URLSearchParams(window.location.search).has('guide'),
   )
   const [route, setRoute] = useState(() => routeFromHash(window.location.hash))
+  const [gunduaSearchRequest, setGunduaSearchRequest] = useState({ id: 0, query: '' })
   const [visitedRoutes, setVisitedRoutes] = useState(
     () => new Set([routeFromHash(window.location.hash)]),
   )
@@ -784,6 +785,10 @@ function App() {
               feedVersion={feedVersion}
               onOpenViewMode={() => openTop({ type: 'viewmode' })}
               onOpenMore={() => openTop({ type: 'more' })}
+              onSearch={(query) => {
+                setGunduaSearchRequest((current) => ({ id: current.id + 1, query }))
+                navigateTo('gundua')
+              }}
             />
           </div>
         ) : null}
@@ -803,6 +808,7 @@ function App() {
         {visitedRoutes.has('gundua') ? (
           <div className="psh-route" data-route="gundua" hidden={route !== 'gundua'}>
             <Gundua
+              searchRequest={gunduaSearchRequest}
               onToast={toastIt}
               onOpenChat={() => navigateTo('chat')}
               onOpenContacts={() => navigateTo('contacts')}

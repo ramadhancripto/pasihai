@@ -48,7 +48,7 @@ function ConfigError({ problems }) {
 }
 
 export function AuthGate({ children }) {
-  const { loading: authLoading, isAuthenticated, authEvent, user } = useAuth()
+  const { loading: authLoading, isAuthenticated, authEvent, user, sessionError, retrySession } = useAuth()
   const [repo, setRepo] = useState({ status: 'idle', error: null })
   const [attempt, setAttempt] = useState(0)
 
@@ -91,6 +91,15 @@ export function AuthGate({ children }) {
     return (
       <div className="psh-app" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
         <p>Inapakia...</p>
+      </div>
+    )
+  }
+
+  if (sessionError) {
+    return (
+      <div className="psh-app" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', gap: 12, padding: 24, textAlign: 'center' }}>
+        <p role="alert">Hali ya kikao haikuweza kuthibitishwa: {sessionError}</p>
+        <Button variant="primary" onClick={retrySession}>Jaribu tena</Button>
       </div>
     )
   }

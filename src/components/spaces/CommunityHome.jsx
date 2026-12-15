@@ -16,6 +16,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import useAsyncData from '../../hooks/useAsyncData.js'
+import useAsyncResult from '../../hooks/useAsyncResult.js'
 import { spacesService } from '../../services/spacesService.js'
 import { EventRow, GroupLinkRow, MiniRow, SpaceEmpty, StatGrid } from './SpacesBits.jsx'
 import {
@@ -64,13 +65,14 @@ export default function CommunityHome({
     () => (spaceId ? spacesService.getFeaturedPosts(spaceId) : Promise.resolve(null)),
     [spaceId],
   )
-  const requests = useAsyncData(
+  const requestsResult = useAsyncResult(
     () =>
       spaceId && space?.canManage
         ? spacesService.listJoinRequests(spaceId)
         : Promise.resolve(null),
-    [spaceId, space?.canManage],
+    [spaceId, space?.canManage, refreshKey],
   )
+  const requests = requestsResult.data
 
   const config = cfg?.config || null
   const features = config?.features || {}
@@ -93,7 +95,7 @@ export default function CommunityHome({
   const recentPosts = activity.filter((a) => a.kind !== 'announcement' && a.sourceKind !== 'event')
   const events = space?.events || []
   const groupItems = groupsData?.items || []
-  const pendingRequests = (requests?.items || []).filter((r) => r.status === 'pending')
+  const pendingRequests = (Array.isArray(requests?.items) ? requests.items : []).filter((r) => r.status === 'pending')
 
   const openPost = (item) =>
     onOpenPanel?.({ type: 'comments', payload: { ...item, spaceId } })
@@ -215,6 +217,12 @@ export default function CommunityHome({
         <button type="button" className="psh-btn psh-btn--sm psh-btn--ghost" onClick={invite} aria-label="Alika wanachama">
           <IconPlus size={14} /> Alika wanachama
         </button>
+      ) : null}
+      {isStaff && requestsResult.error ? (
+        <p className="psh-note" role="alert">
+          {requestsResult.error.message || 'Maombi hayakuweza kupakiwa.'}
+          <button type="button" onClick={requestsResult.reload}>Jaribu tena</button>
+        </p>
       ) : null}
       {isStaff && pendingRequests.length > 0 ? (
         <button

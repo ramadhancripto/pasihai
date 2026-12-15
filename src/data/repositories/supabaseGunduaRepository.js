@@ -11,7 +11,7 @@
 // Tables: profiles, follows, friendships, live_sessions (015)
 // ══════════════════════════════════════════════════════════════
 
-import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
+import { supabase, isSupabaseLive, requireCurrentSession } from '../../lib/supabaseClient.js'
 import { parseSupabaseError } from '../../utils/errors.js'
 import { sanitizeOrFilterTerm } from './postgrestFilter.js'
 
@@ -19,6 +19,21 @@ function handleError(error, context) {
   const parsed = parseSupabaseError(error, context)
   console.error(`[SupabaseGunduaRepo:${context}]`, parsed.message)
   return parsed
+}
+
+async function findFriendshipPair(firstUserId, secondUserId, context) {
+  const selectPair = (requesterId, addresseeId) => supabase.from('friendships')
+    .select('id, status, requester_id, addressee_id')
+    .eq('requester_id', requesterId)
+    .eq('addressee_id', addresseeId)
+    .maybeSingle()
+  const [forward, reverse] = await Promise.all([
+    selectPair(firstUserId, secondUserId),
+    selectPair(secondUserId, firstUserId),
+  ])
+  if (forward.error) throw parseSupabaseError(forward.error, `${context}.forward`)
+  if (reverse.error) throw parseSupabaseError(reverse.error, `${context}.reverse`)
+  return forward.data || reverse.data || null
 }
 
 /* ── Static data (same as mock — app config, not user data) ── */
@@ -511,13 +526,7 @@ export const supabaseGunduaRepository = {
       if (authError) throw authError
       if (!user) return 'not_friend'
 
-      const { data, error } = await supabase
-        .from('friendships')
-        .select('status, requester_id')
-        .or(`and(requester_id.eq.${user.id},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${user.id})`)
-        .maybeSingle()
-      if (error) throw error
-
+      const data = await findFriendshipPair(user.id, id, 'getFriendState')
       if (!data) return 'not_friend'
       if (data.status === 'accepted') return 'friend'
       if (data.status === 'blocked') return 'blocked'
@@ -531,33 +540,39 @@ export const supabaseGunduaRepository = {
   async getFriends(filters = {}) {
     if (!isSupabaseLive || !supabase) return { myFriends: [], requests: [], sent: [], discover: [], fromSpaces: [], nearby: [], blocked: [] }
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { myFriends: [], requests: [], sent: [], discover: [], fromSpaces: [], nearby: [], blocked: [] }
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError) throw authError
+      if (!user) throw new Error('Ingia ili kuona mahusiano yako.')
 
-      // Get all friendships involving this user
       const { data: friendships, error } = await supabase
         .from('friendships')
         .select('id, requester_id, addressee_id, status, created_at')
         .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`)
-
       if (error) throw error
 
-      const myFriends = []
-      const requests = []  // incoming requests (others sent to me)
-      const sent = []      // outgoing requests (I sent)
-      const blocked = []
-
-      for (const f of (friendships || [])) {
-        const otherId = f.requester_id === user.id ? f.addressee_id : f.requester_id
-        const isIncoming = f.addressee_id === user.id
-
-        // Fetch other user's profile
-        const { data: profile } = await supabase
+      const rows = friendships || []
+      const otherIds = [...new Set(rows.map((f) => f.requester_id === user.id ? f.addressee_id : f.requester_id).filter(Boolean))]
+      let profileById = new Map()
+      if (otherIds.length) {
+        const { data: profiles, error: profileError } = await supabase
           .from('profiles')
           .select('user_id, username, display_name, entity_type, avatar_tone, verified')
-          .eq('user_id', otherId)
-          .single()
+          .in('user_id', otherIds)
+          .is('deleted_at', null)
+        if (profileError) throw profileError
+        profileById = new Map((profiles || []).map((profile) => [profile.user_id, profile]))
+      }
 
+      const myFriends = []
+      const requests = []
+      const sent = []
+      const blocked = []
+      for (const f of rows) {
+        const otherId = f.requester_id === user.id ? f.addressee_id : f.requester_id
+        const isIncoming = f.addressee_id === user.id
+        /* A visible friendship must not disappear because the counterpart
+           profile is hidden/deleted — keep a placeholder entry instead. */
+        const profile = profileById.get(otherId)
         const entry = {
           id: otherId,
           friendshipId: f.id,
@@ -568,58 +583,54 @@ export const supabaseGunduaRepository = {
           verified: profile?.verified || false,
           since: f.created_at,
         }
-
-        if (f.status === 'accepted') {
-          myFriends.push({ ...entry, relationship: 'friend' })
-        } else if (f.status === 'pending' && isIncoming) {
-          requests.push({ ...entry, state: 'pending' })
-        } else if (f.status === 'pending' && !isIncoming) {
-          sent.push({ ...entry, state: 'sent' })
-        } else if (f.status === 'blocked') {
-          blocked.push({ ...entry, state: 'blocked' })
-        }
+        if (f.status === 'accepted') myFriends.push({ ...entry, relationship: 'friend' })
+        else if (f.status === 'pending' && isIncoming) requests.push({ ...entry, state: 'pending' })
+        else if (f.status === 'pending') sent.push({ ...entry, state: 'sent' })
+        else if (f.status === 'blocked') blocked.push({ ...entry, state: 'blocked' })
       }
-
       return { myFriends, requests, sent, discover: [], fromSpaces: [], nearby: [], blocked }
-    } catch (err) {
-      handleError(err, 'getFriends')
-      return { myFriends: [], requests: [], sent: [], discover: [], fromSpaces: [], nearby: [], blocked: [] }
+    } catch (error) {
+      throw handleError(error, 'getFriends')
     }
   },
 
   async addFriend(id) {
-    if (!isSupabaseLive || !supabase) return { id, state: 'error', changed: false }
+    if (!isSupabaseLive || !supabase) throw new Error('Ombi la urafiki halipatikani kwenye live repository.')
+    if (!id) throw new Error('Mtumiaji hajachaguliwa.')
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { id, state: 'error', changed: false }
+      const { user } = await requireCurrentSession('addFriend')
       if (user.id === id) return { id, state: 'self', changed: false }
 
-      // Check if friendship already exists
-      const { data: existing } = await supabase
-        .from('friendships')
-        .select('id, status, requester_id')
-        .or(`and(requester_id.eq.${user.id},addressee_id.eq.${id}),and(requester_id.eq.${id},addressee_id.eq.${user.id})`)
-        .maybeSingle()
+      const existing = await findFriendshipPair(user.id, id, 'addFriend.read')
 
       if (existing) {
         if (existing.status === 'accepted') return { id, state: 'friend', changed: false }
-        if (existing.status === 'pending') return { id, state: 'sent', changed: false }
+        if (existing.status === 'pending') return { id, state: existing.requester_id === user.id ? 'sent' : 'received', changed: false }
         if (existing.status === 'blocked') return { id, state: 'blocked', changed: false }
+        if (existing.status === 'declined') {
+          return { id, state: 'declined', changed: false, hint: 'Ombi jipya haliwezi kutumwa mpaka sera ya database iruhusu.' }
+        }
       }
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('friendships')
-        .insert({ requester_id: user.id, addressee_id: id })
-
-      if (error) {
-        if (error.code === '23505') return { id, state: 'sent', changed: false }
-        throw error
+        .insert({ requester_id: user.id, addressee_id: id, status: 'pending' })
+        .select('id, status, requester_id')
+        .maybeSingle()
+      if (error?.code === '23505') {
+        const current = await findFriendshipPair(user.id, id, 'addFriend.confirmDuplicate')
+        if (!current) throw parseSupabaseError(error, 'addFriend.duplicate')
+        const state = current.status === 'accepted' ? 'friend'
+          : current.status === 'blocked' ? 'blocked'
+            : current.status === 'pending' ? (current.requester_id === user.id ? 'sent' : 'received')
+              : current.status || 'unknown'
+        return { id, state, changed: false }
       }
-
+      if (error) throw parseSupabaseError(error, 'addFriend.write')
+      if (!data) throw new Error('Server haikuthibitisha ombi la urafiki.')
       return { id, state: 'sent', changed: true }
-    } catch (err) {
-      handleError(err, 'addFriend')
-      return { id, state: 'error', changed: false }
+    } catch (error) {
+      throw handleError(error, 'addFriend')
     }
   },
 
@@ -645,43 +656,43 @@ export const supabaseGunduaRepository = {
   },
 
   async respondFriend(id, action) {
-    if (!isSupabaseLive || !supabase) return { id, state: 'error', changed: false }
+    if (!isSupabaseLive || !supabase) throw new Error('Majibu ya urafiki hayapatikani kwenye live repository.')
+    if (action !== 'accept' && action !== 'decline') return { id, state: 'unchanged', changed: false }
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { id, state: 'error', changed: false }
-
-      // Find the friendship where I'm the addressee
-      const { data: friendship } = await supabase
+      const { user } = await requireCurrentSession('respondFriend')
+      const { data: friendship, error: readError } = await supabase
         .from('friendships')
         .select('id, status')
         .eq('requester_id', id)
         .eq('addressee_id', user.id)
         .maybeSingle()
-
+      if (readError) throw parseSupabaseError(readError, 'respondFriend.read')
       if (!friendship) return { id, state: 'not_found', changed: false }
+      if (friendship.status !== 'pending') return { id, state: friendship.status, changed: false }
 
       if (action === 'accept') {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from('friendships')
           .update({ status: 'accepted' })
           .eq('id', friendship.id)
-        if (error) throw error
+          .eq('status', 'pending')
+          .select('id, status')
+          .maybeSingle()
+        if (error) throw parseSupabaseError(error, 'respondFriend.accept')
+        if (!data) return { id, state: 'stale', changed: false }
         return { id, state: 'friend', changed: true }
       }
 
-      if (action === 'decline') {
-        const { error } = await supabase
-          .from('friendships')
-          .delete()
-          .eq('id', friendship.id)
-        if (error) throw error
-        return { id, state: 'not_friend', changed: true }
-      }
-
-      return { id, state: friendship.status, changed: false }
-    } catch (err) {
-      handleError(err, 'respondFriend')
-      return { id, state: 'error', changed: false }
+      const { data, error } = await supabase.from('friendships')
+        .delete()
+        .eq('id', friendship.id)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle()
+      if (error) throw parseSupabaseError(error, 'respondFriend.decline')
+      return { id, state: data ? 'not_friend' : 'stale', changed: Boolean(data) }
+    } catch (error) {
+      throw handleError(error, 'respondFriend')
     }
   },
 
@@ -834,16 +845,21 @@ export const supabaseGunduaRepository = {
   },
 
   async unfollowChannel(id) {
-    if (!isSupabaseLive || !supabase) return { id, following: false }
+    if (!isSupabaseLive || !supabase) return { id, following: false, state: 'unavailable' }
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return { id, following: false }
-      const { error } = await supabase.from('follows').delete().eq('follower_id', user.id).eq('followee_id', id)
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError) throw authError
+      if (!user) throw new Error('Ingia ili kuacha kufuata channel.')
+      const { data, error } = await supabase.from('follows')
+        .delete()
+        .eq('follower_id', user.id)
+        .eq('followee_id', id)
+        .select('followee_id')
+        .maybeSingle()
       if (error) throw error
-      return { id, following: false }
-    } catch (err) {
-      handleError(err, 'unfollowChannel')
-      return { id, following: false }
+      return { id, following: false, state: 'unfollowed', changed: Boolean(data) }
+    } catch (error) {
+      throw handleError(error, 'unfollowChannel')
     }
   },
 

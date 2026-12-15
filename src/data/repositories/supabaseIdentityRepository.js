@@ -16,8 +16,9 @@
 //   profiles.username → entity.handle (with @ prefix)
 // ══════════════════════════════════════════════════════════════
 
-import { supabase, isSupabaseLive, requireCurrentSession } from '../../lib/supabaseClient.js'
-import { parseSupabaseError } from '../../utils/errors.js'
+import { supabase, isSupabaseLive, getCurrentSession, requireCurrentSession } from '../../lib/supabaseClient.js'
+import { AuthError, ConflictError, NetworkError, ValidationError, parseSupabaseError } from '../../utils/errors.js'
+import { contentCache } from '../../utils/contentCache.js'
 import { sanitizeOrFilterTerm } from './postgrestFilter.js'
 
 /* ── Error handling helper ────────────────────────────────── */
@@ -65,6 +66,8 @@ function mapProfileToEntity(row, relationship = null) {
     type: row.entity_type || 'person',
     avatarTone: row.avatar_tone || 'green',
     bio: row.bio || '',
+    location: row.location || '',
+    prefs: row.prefs && typeof row.prefs === 'object' ? row.prefs : {},
     verified: row.verified || false,
     friends: row.friends_count || 0,
     followers: row.followers_count || 0,
@@ -84,124 +87,66 @@ function mapProfileToEntity(row, relationship = null) {
 export const supabaseIdentityRepository = {
   /* ── READ: Current user ─────────────────────────────────── */
   async getCurrentUser() {
-    if (!isSupabaseLive || !supabase) return null
+    if (!isSupabaseLive) return null
+    if (!supabase) throw new AuthError('Supabase client haijasanidiwa.')
 
     let authUser = null
+    const cachedForUser = async (userId) => {
+      if (!userId) return null
+      const cached = await contentCache.getProfile(userId).catch(() => null)
+      return cached ? { ...cached, id: userId, userId, type: 'you', _offline: true } : null
+    }
+
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
-      authUser = user
+      const { data, error: authError } = await supabase.auth.getUser()
+      if (authError?.name === 'AuthSessionMissingError') return null
+      if (authError) {
+        const session = await getCurrentSession().catch(() => null)
+        authUser = session?.user || null
+        if (authUser && globalThis.navigator?.onLine === false) {
+          const cached = await cachedForUser(authUser.id)
+          if (cached) return cached
+        }
+        throw authError
+      }
+      authUser = data?.user || null
+      if (!authUser) return null
 
       const { data: profile, error } = await supabase
         .from('profiles')
         .select('*')
-        .eq('user_id', user.id)
-        .single()
-
+        .eq('user_id', authUser.id)
+        .maybeSingle()
       if (error) throw error
-      if (!profile) return null
 
-      return {
-        ...mapProfileToEntity(profile),
+      let row = profile
+      if (!row) {
+        const { data: ensured, error: ensureError } = await supabase
+          .rpc('ensure_profile', { p_user_id: authUser.id })
+          .single()
+        if (ensureError) throw ensureError
+        if (!ensured) throw new Error('Server haikuunda wala kuthibitisha wasifu.')
+        row = ensured
+      }
+
+      const result = {
+        ...mapProfileToEntity(row),
         type: 'you',
-        since: `Mwanachama tangu ${new Date(profile.created_at).toLocaleDateString('sw-TZ', { month: 'long', year: 'numeric' })}`,
+        userId: authUser.id,
+        location: row.location || '',
+        since: row.created_at
+          ? `Mwanachama tangu ${new Date(row.created_at).toLocaleDateString('sw-TZ', { month: 'long', year: 'numeric' })}`
+          : 'Mwanachama',
         spaces: [],
       }
-    } catch (err) {
-      const status = err?.status || err?.statusCode
-      const code = err?.code || ''
-
-      // CASE 1: profiles TABLE does not exist — schema not deployed yet.
-      // The user IS authenticated (auth.users always exists) but the migration
-      // hasn't been run. Return a minimal object so the UI stays usable,
-      // and mark it so downstream code can tell it's incomplete.
-      const isTableMissing =
-        code === 'PGRST205' ||
-        code === '42P01' ||
-        code === '42703' ||
-        status === 404 ||
-        err?.message?.includes('schema cache') ||
-        err?.message?.includes('does not exist')
-
-      if (isTableMissing) {
-        console.warn('[SupabaseIdentityRepository] getCurrentUser: profiles table not deployed — migration needed')
-        if (!authUser) return null
-        const displayName = authUser.user_metadata?.display_name
-          || authUser.email?.split('@')[0] || 'Mtumiaji'
-        return {
-          id: `auth-${authUser.id}`,
-          userId: authUser.id,
-          name: displayName,
-          handle: `@${displayName.toLowerCase().replace(/\s+/g, '')}`,
-          type: 'you',
-          avatarTone: 'green',
-          verified: false,
-          bio: '',
-          stats: { friends: 0, followers: 0, following: 0, posts: 0 },
-          since: 'Mwanachama mpya',
-          spaces: [],
-          prefs: {},
-          _tableMissing: true,
-        }
+      await contentCache.cacheProfile(result).catch(() => {})
+      return result
+    } catch (error) {
+      if (authUser && globalThis.navigator?.onLine === false) {
+        const cached = await cachedForUser(authUser.id)
+        if (cached) return cached
       }
-
-      // CASE 2: profiles table EXISTS but no row for this user.
-      // PGRST116: .single() returned 0 rows.
-      // Use ensure_profile() RPC to create profile atomically.
-      if (code === 'PGRST116' || status === 406 || err?.message?.includes('no rows returned') || err?.message?.includes('JSON object requested')) {
-        console.warn('[SupabaseIdentityRepository] getCurrentUser: profile row missing — calling ensure_profile()')
-        if (!authUser) return null
-        try {
-          const { data: ensured, error: rpcErr } = await supabase
-            .rpc('ensure_profile', { p_user_id: authUser.id })
-            .single()
-
-          if (!rpcErr && ensured) {
-            return {
-              ...mapProfileToEntity(ensured),
-              type: 'you',
-              since: `Mwanachama tangu ${new Date(ensured.created_at).toLocaleDateString('sw-TZ', { month: 'long', year: 'numeric' })}`,
-              spaces: [],
-            }
-          }
-
-          // RPC haikufanya kazi — jaribu INSERT moja kwa moja
-          console.warn('[SupabaseIdentityRepository] getCurrentUser: ensure_profile RPC failed, trying direct INSERT:', rpcErr)
-          const displayName = authUser.user_metadata?.display_name
-            || authUser.email?.split('@')[0] || 'Mtumiaji'
-          const username = (authUser.email?.split('@')[0] || 'user')
-            .toLowerCase().replace(/[^a-z0-9._]/g, '').slice(0, 30) || `user_${authUser.id.slice(0, 8)}`
-
-          const { data: newProfile, error: insertErr } = await supabase
-            .from('profiles')
-            .upsert({
-              user_id: authUser.id,
-              username: username.length >= 3 ? username : `user_${authUser.id.slice(0, 8)}`,
-              display_name: displayName,
-            }, { onConflict: 'user_id' })
-            .select('*')
-            .single()
-
-          if (insertErr) {
-            console.error('[SupabaseIdentityRepository] getCurrentUser: profile creation failed:', insertErr)
-            return null
-          }
-
-          return {
-            ...mapProfileToEntity(newProfile),
-            type: 'you',
-            since: `Mwanachama tangu ${new Date(newProfile.created_at).toLocaleDateString('sw-TZ', { month: 'long', year: 'numeric' })}`,
-            spaces: [],
-          }
-        } catch (createErr) {
-          console.error('[SupabaseIdentityRepository] getCurrentUser: profile recovery failed:', createErr)
-          return null
-        }
-      }
-
-      // CASE 3: Any other error — report, don't hide
-      handleError(err, 'getCurrentUser')
-      return null
+      throw parseSupabaseError(error, 'getCurrentUser')
     }
   },
 
@@ -255,21 +200,21 @@ export const supabaseIdentityRepository = {
       .replace(/^@+/, '')
     if (!u) return null
 
-    const { data, error } = await supabase
+    /* profiles has no `handle` column — the app-level handle is
+       '@' + username (as the mappers and migration 076 build it). */
+    const { data: rows, error } = await supabase
       .from('profiles')
-      .select('user_id, username, handle, display_name')
-      .or(`username.eq.${u},handle.eq.@${u}`)
+      .select('user_id, username, display_name')
+      .eq('username', u)
       .is('deleted_at', null)
       .limit(1)
-    if (error) {
-      throw new Error('Imeshindwa kuhakiki jina la mtumiaji. Angalia mtandao na ujaribu tena.')
-    }
-    const row = data?.[0]
+    if (error) throw parseSupabaseError(error, 'findUserByUsername.username')
+    const row = rows?.[0] || null
     if (!row) return null
     return {
       id: row.user_id,
       name: row.display_name || '',
-      handle: row.handle || (row.username ? `@${row.username}` : ''),
+      handle: row.username ? `@${row.username}` : '',
     }
   },
 
@@ -284,8 +229,8 @@ export const supabaseIdentityRepository = {
       const pattern = `%${term}%`
       const { data, error } = await supabase
         .from('profiles')
-        .select('user_id, display_name, handle, avatar_url, user_type')
-        .or(`display_name.ilike.${pattern},handle.ilike.${pattern}`)
+        .select('user_id, display_name, username, avatar_url, user_type')
+        .or(`display_name.ilike.${pattern},username.ilike.${pattern}`)
         .is('deleted_at', null)
         .limit(limit)
 
@@ -293,8 +238,8 @@ export const supabaseIdentityRepository = {
 
       return (data || []).map((r) => ({
         id: r.user_id,
-        name: r.display_name || r.handle || 'Mtumiaji',
-        handle: r.handle || '',
+        name: r.display_name || r.username || 'Mtumiaji',
+        handle: r.username ? `@${r.username}` : '',
         avatarUrl: r.avatar_url || null,
         type: r.user_type || 'person',
       }))
@@ -366,32 +311,36 @@ export const supabaseIdentityRepository = {
      ══════════════════════════════════════════════════════════ */
 
   /* ── WRITE: Update profile ───────────────────────────────── */
-  async updateProfile(patch, options = {}) {
-    if (!isSupabaseLive || !supabase) return null
+  async updateProfile(patch = {}, options = {}) {
+    if (!isSupabaseLive) return null
+    if (!options.skipOffline && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const session = await getCurrentSession()
+      if (!session?.user?.id) throw new AuthError('Ingia mtandaoni angalau mara moja kabla ya kuhifadhi wasifu offline.')
+      const { offlineActions } = await import('../../utils/offlineActions.js')
+      return offlineActions.updateProfile(patch)
+    }
+    if (!supabase) throw new Error('Supabase client haijasanidiwa.')
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
-
-      // Only allow safe fields to be updated
+      const { user } = await requireCurrentSession('updateProfile')
+      if (options.expectedUserId && options.expectedUserId !== user.id) throw new AuthError('Akaunti ya kitendo imebadilika.')
       const safePatch = {}
-      if (patch.displayName) safePatch.display_name = patch.displayName
-      if (patch.bio !== undefined) safePatch.bio = patch.bio
-      if (patch.avatarTone) safePatch.avatar_tone = patch.avatarTone
-      if (patch.avatarUrl) safePatch.avatar_url = patch.avatarUrl
-      if (patch.category) safePatch.category = patch.category
+      const displayName = patch.displayName ?? patch.name
+      if (displayName !== undefined) {
+        const value = String(displayName).trim()
+        if (!value) throw new Error('Jina la wasifu haliwezi kuwa tupu.')
+        safePatch.display_name = value
+      }
+      if (patch.bio !== undefined) safePatch.bio = String(patch.bio).trim()
+      /* profiles has no location column (only a review-only proposal in
+         supabase/fixes). Writing it failed the whole profile update, so the
+         live path drops it — the UI already labels location as unavailable. */
+      if (patch.avatarTone !== undefined) safePatch.avatar_tone = patch.avatarTone
+      if (patch.avatarUrl !== undefined) safePatch.avatar_url = patch.avatarUrl
+      if (patch.category !== undefined) safePatch.category = patch.category
 
-      // Prevent privileged field changes
-      delete safePatch.verified
-      delete safePatch.entity_type
-      delete safePatch.friends_count
-      delete safePatch.followers_count
-      delete safePatch.following_count
-      delete safePatch.posts_count
+      if (Object.keys(safePatch).length === 0) throw new Error('Hakuna mabadiliko ya kuhifadhi.')
 
-      if (Object.keys(safePatch).length === 0) return null
-
-      // UPDATE ni idempotent - hakuna haja ya idempotency_key
       const { data: profile, error } = await supabase
         .from('profiles')
         .update(safePatch)
@@ -400,10 +349,15 @@ export const supabaseIdentityRepository = {
         .single()
 
       if (error) throw error
+      if (!profile) throw new Error('Server haikuthibitisha sasisho la wasifu.')
       return mapProfileToEntity(profile)
-    } catch (err) {
-      handleError(err, 'updateProfile')
-      return null
+    } catch (error) {
+      const parsed = parseSupabaseError(error, 'updateProfile')
+      if (!options.skipOffline && (typeof navigator !== 'undefined' && navigator.onLine === false || parsed instanceof NetworkError)) {
+        const { offlineActions } = await import('../../utils/offlineActions.js')
+        return offlineActions.updateProfile(patch)
+      }
+      throw parsed
     }
   },
 
@@ -415,8 +369,14 @@ export const supabaseIdentityRepository = {
   async toggleFollow(id, on, options = {}) {
     const fail = { id, following: !on, state: 'error' }
     if (!isSupabaseLive || !supabase) return fail
+    if (!id || typeof on !== 'boolean') throw new ValidationError('Hali lengwa la follow halijachaguliwa.')
+    if (!options.skipOffline && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const { offlineActions } = await import('../../utils/offlineActions.js')
+      return offlineActions.toggleFollow(id, on)
+    }
     try {
       const { user } = await requireCurrentSession('toggleFollow')
+      if (options.expectedUserId && options.expectedUserId !== user.id) throw new AuthError('Akaunti ya kitendo imebadilika.')
       if (on) {
         const insertData = { follower_id: user.id, followee_id: id }
         if (options.idempotencyKey) insertData.idempotency_key = options.idempotencyKey
@@ -432,8 +392,13 @@ export const supabaseIdentityRepository = {
       const { error } = await supabase.from('follows').delete().eq('follower_id', user.id).eq('followee_id', id)
       if (error) throw error
       return { id, following: false, state: 'unfollowed' }
-    } catch (err) {
-      throw parseSupabaseError(err, 'toggleFollow')
+    } catch (error) {
+      const parsed = parseSupabaseError(error, 'toggleFollow')
+      if (!options.skipOffline && (typeof navigator !== 'undefined' && navigator.onLine === false || parsed instanceof NetworkError)) {
+        const { offlineActions } = await import('../../utils/offlineActions.js')
+        return offlineActions.toggleFollow(id, on)
+      }
+      throw parsed
     }
   },
 
@@ -444,41 +409,30 @@ export const supabaseIdentityRepository = {
    * @returns {Promise<{url: string}|null>} - URL ya picha iliyopakiwa
    */
   async uploadAvatar(file) {
-    if (!isSupabaseLive || !supabase) return null
+    if (!isSupabaseLive || !supabase) throw new NetworkError('Upakiaji wa picha ya wasifu haupatikani.')
+    const { user } = await requireCurrentSession('uploadAvatar')
+    if (!file) throw new ValidationError('Chagua picha ya wasifu kwanza.')
+    if (file.size > 5 * 1024 * 1024) throw new ValidationError('Picha ni kubwa sana (max 5MB)')
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      throw new ValidationError('Tumia picha ya JPEG, PNG, WebP au GIF.')
+    }
 
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const path = `${user.id}/avatar.${ext}`
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
-
-      // Validation
-      const maxSize = 5 * 1024 * 1024 // 5MB
-      if (file.size > maxSize) throw new Error('Picha ni kubwa sana (max 5MB)')
-      if (!file.type.startsWith('image/')) throw new Error('Faili si picha')
-
-      const ext = file.name.split('.').pop() || 'jpg'
-      const path = `${user.id}/avatar.${ext}`
-
-      // Upload
       const { error: uploadError } = await supabase.storage
         .from('profile-media')
         .upload(path, file, { upsert: true })
       if (uploadError) throw uploadError
 
-      // Get public URL
-      const { data: urlData } = supabase.storage
-        .from('profile-media')
-        .getPublicUrl(path)
-
+      const { data: urlData } = supabase.storage.from('profile-media').getPublicUrl(path)
       const url = urlData?.publicUrl
       if (!url) throw new Error('URL haipatikani')
-
-      // Update profile
-      const profile = await this.updateProfile({ avatarUrl: url })
-      if (!profile) throw new Error('Picha imepakiwa, lakini haikuweza kuunganishwa na wasifu.')
+      const profile = await this.updateProfile({ avatarUrl: url }, { expectedUserId: user.id })
+      if (!profile) throw new ConflictError('Picha imepakiwa, lakini server haikuthibitisha sasisho la wasifu.')
       return { url }
-    } catch (err) {
-      handleError(err, 'uploadAvatar')
-      return null
+    } catch (error) {
+      throw parseSupabaseError(error, 'uploadAvatar')
     }
   },
 
@@ -488,45 +442,37 @@ export const supabaseIdentityRepository = {
    * @returns {Promise<{url: string}|null>} - URL ya picha iliyopakiwa
    */
   async uploadCover(file) {
-    if (!isSupabaseLive || !supabase) return null
+    if (!isSupabaseLive || !supabase) throw new NetworkError('Upakiaji wa cover haupatikani.')
+    const { user } = await requireCurrentSession('uploadCover')
+    if (!file) throw new ValidationError('Chagua cover kwanza.')
+    if (file.size > 10 * 1024 * 1024) throw new ValidationError('Picha ni kubwa sana (max 10MB)')
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      throw new ValidationError('Tumia picha ya JPEG, PNG, WebP au GIF.')
+    }
 
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const path = `${user.id}/cover.${ext}`
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
-
-      // Validation
-      const maxSize = 10 * 1024 * 1024 // 10MB
-      if (file.size > maxSize) throw new Error('Picha ni kubwa sana (max 10MB)')
-      if (!file.type.startsWith('image/')) throw new Error('Faili si picha')
-
-      const ext = file.name.split('.').pop() || 'jpg'
-      const path = `${user.id}/cover.${ext}`
-
-      // Upload
       const { error: uploadError } = await supabase.storage
         .from('profile-media')
         .upload(path, file, { upsert: true })
       if (uploadError) throw uploadError
 
-      // Get public URL
-      const { data: urlData } = supabase.storage
-        .from('profile-media')
-        .getPublicUrl(path)
-
+      const { data: urlData } = supabase.storage.from('profile-media').getPublicUrl(path)
       const url = urlData?.publicUrl
       if (!url) throw new Error('URL haipatikani')
 
-      // Update profile — cover_url field (from migration 029)
-      const { error: updateError } = await supabase
+      const { data: profile, error: updateError } = await supabase
         .from('profiles')
         .update({ cover_url: url })
         .eq('user_id', user.id)
+        .select('user_id')
+        .maybeSingle()
       if (updateError) throw updateError
-
+      if (!profile) throw new ConflictError('Cover imepakiwa, lakini server haikuthibitisha sasisho la wasifu.')
       return { url }
-    } catch (err) {
-      handleError(err, 'uploadCover')
-      return null
+    } catch (error) {
+      throw parseSupabaseError(error, 'uploadCover')
     }
   },
 
@@ -534,29 +480,22 @@ export const supabaseIdentityRepository = {
    * Futa profile picture.
    */
   async deleteAvatar() {
-    if (!isSupabaseLive || !supabase) return false
+    if (!isSupabaseLive || !supabase) throw new NetworkError('Kufuta picha ya wasifu hakupatikani.')
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
-      // Futa kutoka storage
-      const { data: files } = await supabase.storage
-        .from('profile-media')
-        .list(user.id)
-      if (files) {
-        for (const f of files) {
-          if (f.name.startsWith('avatar')) {
-            await supabase.storage.from('profile-media').remove([`${user.id}/${f.name}`])
-          }
-        }
+      const { user } = await requireCurrentSession('deleteAvatar')
+      const { data: files, error: listError } = await supabase.storage.from('profile-media').list(user.id)
+      if (listError) throw listError
+      for (const file of files || []) {
+        if (!file.name.startsWith('avatar')) continue
+        const { error } = await supabase.storage.from('profile-media').remove([`${user.id}/${file.name}`])
+        if (error) throw error
       }
 
-      // Ondoa URL kutoka profile
-      await this.updateProfile({ avatarUrl: null })
+      const profile = await this.updateProfile({ avatarUrl: null }, { expectedUserId: user.id })
+      if (!profile) throw new ConflictError('Picha iliondolewa kwenye hifadhi lakini sasisho la wasifu halikuthibitishwa.')
       return true
-    } catch (err) {
-      handleError(err, 'deleteAvatar')
-      return false
+    } catch (error) {
+      throw parseSupabaseError(error, 'deleteAvatar')
     }
   },
 
@@ -564,27 +503,27 @@ export const supabaseIdentityRepository = {
    * Futa cover/background.
    */
   async deleteCover() {
-    if (!isSupabaseLive || !supabase) return false
+    if (!isSupabaseLive || !supabase) throw new NetworkError('Kufuta cover hakupatikani.')
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return false
-
-      const { data: files } = await supabase.storage
-        .from('profile-media')
-        .list(user.id)
-      if (files) {
-        for (const f of files) {
-          if (f.name.startsWith('cover')) {
-            await supabase.storage.from('profile-media').remove([`${user.id}/${f.name}`])
-          }
-        }
+      const { user } = await requireCurrentSession('deleteCover')
+      const { data: files, error: listError } = await supabase.storage.from('profile-media').list(user.id)
+      if (listError) throw listError
+      for (const file of files || []) {
+        if (!file.name.startsWith('cover')) continue
+        const { error } = await supabase.storage.from('profile-media').remove([`${user.id}/${file.name}`])
+        if (error) throw error
       }
 
-      await supabase.from('profiles').update({ cover_url: null }).eq('user_id', user.id)
+      const { data: profile, error } = await supabase.from('profiles')
+        .update({ cover_url: null })
+        .eq('user_id', user.id)
+        .select('user_id')
+        .maybeSingle()
+      if (error) throw error
+      if (!profile) throw new ConflictError('Cover iliondolewa kwenye hifadhi lakini sasisho la wasifu halikuthibitishwa.')
       return true
-    } catch (err) {
-      handleError(err, 'deleteCover')
-      return false
+    } catch (error) {
+      throw parseSupabaseError(error, 'deleteCover')
     }
   },
 }

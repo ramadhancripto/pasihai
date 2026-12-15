@@ -149,6 +149,8 @@ export default function CommunityManage({ space, onToast, onChanged }) {
       await fn()
       reload()
       onChanged?.()
+    } catch (error) {
+      onToast?.(error?.message || 'Kitendo hakikufanikiwa. Jaribu tena.')
     } finally {
       setBusy(false)
     }
@@ -236,7 +238,7 @@ export default function CommunityManage({ space, onToast, onChanged }) {
       if (res?.changed) {
         setHomeDraft(null)
         setHomePreview(false)
-        onToast?.(`Nyumbani imechapishwa — toleo ${res.version}`)
+        onToast?.(`Nyumbani imechapishwa — toleo ${res.version ?? 'jipya'}`)
       } else {
         onToast?.(res?.reason === 'owner-only' ? 'Ni Mmiliki pekee' : 'Kuchapisha kunashindwa')
       }
@@ -246,7 +248,7 @@ export default function CommunityManage({ space, onToast, onChanged }) {
       const res = await spacesService.restoreCommunityVersion(spaceId, n)
       if (res?.changed) {
         setHomeDraft(null)
-        onToast?.(`Toleo ${n} limerudishwa (toleo jipya ${res.version})`)
+        onToast?.(`Toleo ${n} limerudishwa (toleo jipya ${res.version ?? '—'})`)
       } else {
         onToast?.(res?.reason === 'owner-only' ? 'Ni Mmiliki pekee' : 'Toleo halikuwezi kurudishwa')
       }
@@ -577,7 +579,9 @@ export default function CommunityManage({ space, onToast, onChanged }) {
                     onClick={() =>
                       act(async () => {
                         const res = await spacesService.reviewSpacePost(spaceId, p.id, 'published')
-                        onToast?.(res?.changed ? 'Chapisho limetangazwa' : 'Haikuweza')
+                        onToast?.(res?.changed
+                          ? (res.auditLogged === false ? 'Chapisho limetangazwa, lakini kumbukumbu ya ukaguzi haikuhifadhiwa.' : 'Chapisho limetangazwa')
+                          : 'Haikuweza')
                       })
                     }
                     aria-label="Kubali chapisho"
@@ -591,7 +595,9 @@ export default function CommunityManage({ space, onToast, onChanged }) {
                     onClick={() =>
                       act(async () => {
                         const res = await spacesService.reviewSpacePost(spaceId, p.id, 'rejected')
-                        onToast?.(res?.changed ? 'Chapisho limekataliwa' : 'Haikuweza')
+                        onToast?.(res?.changed
+                          ? (res.auditLogged === false ? 'Chapisho limekataliwa, lakini kumbukumbu ya ukaguzi haikuhifadhiwa.' : 'Chapisho limekataliwa')
+                          : 'Haikuweza')
                       })
                     }
                     aria-label="Kataa chapisho"
@@ -1140,7 +1146,9 @@ export default function CommunityManage({ space, onToast, onChanged }) {
                     onClick={() =>
                       act(async () => {
                         const res = await spacesService.reviewSpacePost(spaceId, p.id, 'published')
-                        onToast?.(res?.changed ? 'Chapisho limetangazwa' : 'Haikuweza')
+                        onToast?.(res?.changed
+                          ? (res.auditLogged === false ? 'Chapisho limetangazwa, lakini kumbukumbu ya ukaguzi haikuhifadhiwa.' : 'Chapisho limetangazwa')
+                          : 'Haikuweza')
                       })
                     }
                     aria-label="Kubali chapisho"
@@ -1154,7 +1162,9 @@ export default function CommunityManage({ space, onToast, onChanged }) {
                     onClick={() =>
                       act(async () => {
                         const res = await spacesService.reviewSpacePost(spaceId, p.id, 'rejected')
-                        onToast?.(res?.changed ? 'Chapisho limekataliwa' : 'Haikuweza')
+                        onToast?.(res?.changed
+                          ? (res.auditLogged === false ? 'Chapisho limekataliwa, lakini kumbukumbu ya ukaguzi haikuhifadhiwa.' : 'Chapisho limekataliwa')
+                          : 'Haikuweza')
                       })
                     }
                     aria-label="Kataa chapisho"

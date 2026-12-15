@@ -41,11 +41,23 @@ let offlineHandler = null
 
 /* ── Action handlers ───────────────────────────────────────── */
 const actionHandlers = {
+  // Legacy ambiguous toggles are intentionally not replayed; new offline actions
+  // use desired-state operations (setLike/setSaved) so retries remain idempotent.
   async toggleLike() {
-    throw new Error('Fungua chapisho na uchague tena reaction ukiwa mtandaoni.')
+    throw new Error('Reaction ya zamani haina hali lengwa; fungua chapisho mtandaoni na chagua tena.')
   },
   async toggleSaved() {
-    throw new Error('Fungua chapisho na uchague tena bookmark ukiwa mtandaoni.')
+    throw new Error('Bookmark ya zamani haina hali lengwa; fungua chapisho mtandaoni na chagua tena.')
+  },
+  async setLike(payload, _idempotencyKey, ownerId) {
+    if (typeof payload.liked !== 'boolean') throw new Error('setLike inahitaji hali lengwa ya boolean.')
+    const { supabaseContentRepository } = await import('../data/repositories/supabaseContentRepository.js')
+    return supabaseContentRepository.toggleLike(payload.postId, { desired: payload.liked, expectedUserId: ownerId, skipOffline: true })
+  },
+  async setSaved(payload, _idempotencyKey, ownerId) {
+    if (typeof payload.saved !== 'boolean') throw new Error('setSaved inahitaji hali lengwa ya boolean.')
+    const { supabaseContentRepository } = await import('../data/repositories/supabaseContentRepository.js')
+    return supabaseContentRepository.toggleSaved(payload.item, { desired: payload.saved, expectedUserId: ownerId, skipOffline: true })
   },
   /**
    * Ongeza comment kwenye post.
@@ -77,10 +89,10 @@ const actionHandlers = {
     return await supabaseChatRepository.sendMessage(payload.convId, { text: payload.text, replyToId: payload.replyToId, clientId: idempotencyKey, expectedUserId: ownerId })
   },
 
-  async toggleFollow(payload, idempotencyKey) {
+  async toggleFollow(payload, idempotencyKey, ownerId) {
     const { userId, on } = payload
     const { supabaseIdentityRepository } = await import('../data/repositories/supabaseIdentityRepository.js')
-    const res = await supabaseIdentityRepository.toggleFollow(userId, on, { idempotencyKey })
+    const res = await supabaseIdentityRepository.toggleFollow(userId, on, { idempotencyKey, expectedUserId: ownerId, skipOffline: true })
     // Kushindwa hakuondolewi kwenye outbox kimya kimya: kurusha kosa kunafanya action ijaribiwe tena.
     if (res?.state === 'error') throw new Error('toggleFollow haikufanikiwa kwenye server')
     return res
@@ -89,10 +101,10 @@ const actionHandlers = {
   /**
    * Sasisha profile.
    */
-  async updateProfile(payload, idempotencyKey) {
+  async updateProfile(payload, idempotencyKey, ownerId) {
     const { patch } = payload
     const { supabaseIdentityRepository } = await import('../data/repositories/supabaseIdentityRepository.js')
-    return await supabaseIdentityRepository.updateProfile(patch, { idempotencyKey })
+    return await supabaseIdentityRepository.updateProfile(patch, { idempotencyKey, expectedUserId: ownerId, skipOffline: true })
   },
   
   /**
@@ -219,7 +231,8 @@ export const syncEngine = {
         if (!ownerId) return
         // Without recorded ownership a legacy action cannot safely be replayed.
         await outboxManager.recoverStuckActions(60000, ownerId)
-        const actions = (await outboxManager.getQueue({ ownerId })).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        // getQueue returns the authoritative priority-then-age order; do not override it here.
+        const actions = await outboxManager.getQueue({ ownerId })
         for (const action of actions) {
           if (!isOnline || (await getCurrentSession())?.user?.id !== ownerId) break
           if (action.status === STATUS.SENDING) break

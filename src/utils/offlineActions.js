@@ -20,13 +20,12 @@
 //   import { offlineActions } from '../utils/offlineActions.js'
 //   const post = await offlineActions.addPost(draft)
 //   const comment = await offlineActions.addComment(postId, text)
-//   const liked = await offlineActions.toggleLike(postId)
+//   const liked = await offlineActions.toggleLike(postId, desiredState)
 // ══════════════════════════════════════════════════════════════
 
 import { outboxManager, STATUS } from './outboxManager.js'
 import { contentCache } from './contentCache.js'
-import { supabaseContentRepository } from '../data/repositories/supabaseContentRepository.js'
-import { supabaseIdentityRepository } from '../data/repositories/supabaseIdentityRepository.js'
+import { getCurrentSession, isSupabaseLive } from '../lib/supabaseClient.js'
 
 /* ── UUID generator ────────────────────────────────────────── */
 function generateUUID() {
@@ -39,6 +38,13 @@ function generateUUID() {
     const v = c === 'x' ? r : (r & 0x3 | 0x8)
     return v.toString(16)
   })
+}
+
+async function currentOwnerId() {
+  if (!isSupabaseLive) throw new Error('Outbox ya akaunti inahitaji Supabase live mode.')
+  const session = await getCurrentSession()
+  if (!session?.user?.id) throw new Error('Ingia mtandaoni angalau mara moja kabla ya kuhifadhi kitendo offline.')
+  return session.user.id
 }
 
 function queuedComment(action) {
@@ -105,79 +111,70 @@ export const offlineActions = {
   },
   
   /**
-   * Toggle like (offline-safe).
+   * Queue an explicit desired like state for idempotent replay.
    * @param {string} postId - Post ID
-   * @returns {Promise<boolean>} - true ikiwa liked, false ikiwa unliked
+   * @param {boolean} liked - Target state, not a toggle to replay later
+   * @returns {Promise<Object>} - queued desired state
    */
-  async toggleLike(postId) {
+  async toggleLike(postId, liked) {
+    if (!postId || typeof liked !== 'boolean') {
+      throw new Error('Hali lengwa ya like inahitajika ili kuzuia replay ya toggle isiyo salama.')
+    }
+    const ownerId = await currentOwnerId()
     const idempotencyKey = generateUUID()
-    
-    // Angalia hali ya sasa (kutoka cache au Supabase)
-    const isCurrentlyLiked = await supabaseContentRepository.isLiked(postId)
-    const newLikedState = !isCurrentlyLiked
-    
-    // Optimistic update: badilisha hali mara moja
-    // (Implementation ya actual like state itategemea UI state management)
-    
-    // Ongeza kwenye outbox
     await outboxManager.enqueue({
-      type: 'toggleLike',
-      payload: { postId },
+      type: 'setLike',
+      ownerId,
+      payload: { postId, liked },
       idempotencyKey,
       priority: 1,
     })
-    
-    return newLikedState
+    return { postId, liked, queued: true, idempotencyKey }
   },
   
   /**
-   * Toggle save/bookmark (offline-safe).
+   * Queue an explicit desired bookmark state for idempotent replay.
    * @param {Object|string} item - Post item au ID
-   * @returns {Promise<boolean>} - true ikiwa saved, false ikiwa unsaved
+   * @param {boolean} saved - Target state, not a toggle to replay later
+   * @returns {Promise<Object>} - queued desired state
    */
-  async toggleSaved(item) {
+  async toggleSaved(item, saved) {
+    const itemId = typeof item === 'string' ? item : item?.id
+    if (!itemId || typeof saved !== 'boolean') {
+      throw new Error('Hali lengwa ya bookmark inahitajika ili kuzuia replay ya toggle isiyo salama.')
+    }
+    const ownerId = await currentOwnerId()
     const idempotencyKey = generateUUID()
-    const itemId = typeof item === 'string' ? item : item.id
-    
-    // Angalia hali ya sasa
-    const isCurrentlySaved = await supabaseContentRepository.isSaved(itemId)
-    const newSavedState = !isCurrentlySaved
-    
-    // Optimistic update: badilisha hali mara moja
-    // (Implementation ya actual save state itategemea UI state management)
-    
-    // Ongeza kwenye outbox
     await outboxManager.enqueue({
-      type: 'toggleSaved',
-      payload: { item: typeof item === 'string' ? { id: item } : item },
+      type: 'setSaved',
+      ownerId,
+      payload: { item: typeof item === 'string' ? { id: item } : item, saved },
       idempotencyKey,
       priority: 1,
     })
-    
-    return newSavedState
+    return { itemId, saved, queued: true, idempotencyKey }
   },
   
   /**
-   * Toggle follow (offline-safe).
+   * Queue an explicit desired follow state for idempotent replay.
    * @param {string} userId - User ID kufuata/kutoa
-   * @returns {Promise<boolean>} - true ikiwa following, false ikiwa not following
+   * @param {boolean} following - Target state
+   * @returns {Promise<Object>} - queued desired state
    */
-  async toggleFollow(userId) {
+  async toggleFollow(userId, following) {
+    if (!userId || typeof following !== 'boolean') {
+      throw new Error('Hali lengwa ya kufuata inahitajika ili kuzuia replay ya toggle isiyo salama.')
+    }
+    const ownerId = await currentOwnerId()
     const idempotencyKey = generateUUID()
-    
-    // Angalia hali ya sasa
-    const isCurrentlyFollowing = await supabaseIdentityRepository.isFollowing(userId)
-    const newFollowingState = !isCurrentlyFollowing
-    
-    // Ongeza kwenye outbox
     await outboxManager.enqueue({
       type: 'toggleFollow',
-      payload: { userId, on: newFollowingState },
+      ownerId,
+      payload: { userId, on: following },
       idempotencyKey,
       priority: 1,
     })
-    
-    return newFollowingState
+    return { userId, following, state: 'queued', queued: true, idempotencyKey }
   },
   
   /**
@@ -186,29 +183,37 @@ export const offlineActions = {
    * @returns {Promise<Object>} - Profile iliyosasishwa (optimistic)
    */
   async updateProfile(updates) {
-    const idempotencyKey = generateUUID()
-    
-    // Pata profile ya sasa
-    const currentProfile = await supabaseIdentityRepository.getProfile('me')
-    
-    // Unda optimistic profile
-    const optimisticProfile = {
-      ...currentProfile,
-      ...updates,
-      _optimistic: true,
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      throw new Error('Mabadiliko ya wasifu si sahihi.')
     }
-    
-    // Hifadhi kwenye cache
+    const allowed = new Set(['displayName', 'name', 'bio', 'location', 'avatarTone', 'avatarUrl', 'category'])
+    const safeUpdates = Object.fromEntries(Object.entries(updates).filter(([key]) => allowed.has(key)))
+    if (!Object.keys(safeUpdates).length) throw new Error('Hakuna mabadiliko salama ya wasifu ya kuhifadhi offline.')
+    const ownerId = await currentOwnerId()
+    const idempotencyKey = generateUUID()
+    const currentProfile = await contentCache.getProfile(ownerId).catch(() => null)
+    const localPatch = {
+      ...safeUpdates,
+      ...(safeUpdates.displayName !== undefined ? { name: safeUpdates.displayName } : {}),
+    }
+    const optimisticProfile = {
+      ...(currentProfile || {}),
+      id: ownerId,
+      userId: ownerId,
+      ...localPatch,
+      _optimistic: true,
+      _queued: true,
+      queued: true,
+    }
+
     await contentCache.cacheProfile(optimisticProfile)
-    
-    // Ongeza kwenye outbox
     await outboxManager.enqueue({
       type: 'updateProfile',
-      payload: { patch: updates },
+      ownerId,
+      payload: { patch: safeUpdates },
       idempotencyKey,
       priority: 1,
     })
-    
     return optimisticProfile
   },
   

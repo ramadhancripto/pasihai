@@ -64,11 +64,14 @@ const SEC_ICON = {
    Ukurasa
    ══════════════════════════════════════════════════════════════ */
 
-export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpace, onOpenFeed }) {
+export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpace, onOpenFeed, searchRequest = null }) {
+  const initialQuery = searchRequest?.id ? String(searchRequest.query || '').trim() : ''
   const [mode, setMode] = useState('mchanganyiko')
   const [joinedLive, setJoinedLive] = useState([])
-  const [query, setQuery] = useState('')
-  const [q, setQ] = useState('')
+  const [joinedLiveState, setJoinedLiveState] = useState('loading')
+  const [joinedLiveError, setJoinedLiveError] = useState(null)
+  const [query, setQuery] = useState(initialQuery)
+  const [q, setQ] = useState(initialQuery)
   const [filters, setFilters] = useState(gunduaService.EMPTY)
   const [page, setPage] = useState(null)
   const [pageLoading, setPageLoading] = useState(true)
@@ -83,6 +86,16 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
   const closeAll = useCallback(() => setStack([]), [])
   const reload = useCallback(() => setTick((t) => t + 1), [])
   const resultsRef = useRef(null)
+
+  useEffect(() => {
+    if (!searchRequest?.id) return
+    const term = String(searchRequest.query || '').trim()
+    setMode('mchanganyiko')
+    setFilters(gunduaService.EMPTY)
+    setQuery(term)
+    setQ(term)
+    setStack([])
+  }, [searchRequest?.id])
 
   /* ── Data: safu ya huduma (hakuna import ya mock kwenye UI) ── */
   useEffect(() => {
@@ -138,8 +151,34 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
         }
         reload()
       },
-      accept: async (person) => { await gunduaService.respondFriend(person.id, 'accept'); onToast?.(`${person.name || 'Mtumiaji'} amekubaliwa — mazungumzo yapo Chat`); reload() },
-      decline: async (person) => { await gunduaService.respondFriend(person.id, 'decline'); onToast?.('Ombi la urafiki limekataliwa'); reload() },
+      accept: async (person) => {
+        try {
+          const result = await gunduaService.respondFriend(person.id, 'accept')
+          if (!result?.changed) {
+            onToast?.(result?.hint || 'Ombi halikuweza kukubaliwa; pakia upya hali ya urafiki.')
+            return
+          }
+          onToast?.(`${person.name || 'Mtumiaji'} amekubaliwa — mazungumzo yapo Chat`)
+        } catch (error) {
+          onToast?.(error?.message || 'Ombi halikukubaliwa. Jaribu tena.')
+        } finally {
+          reload()
+        }
+      },
+      decline: async (person) => {
+        try {
+          const result = await gunduaService.respondFriend(person.id, 'decline')
+          if (!result?.changed) {
+            onToast?.(result?.hint || 'Ombi halikuweza kukataliwa; pakia upya hali ya urafiki.')
+            return
+          }
+          onToast?.('Ombi la urafiki limekataliwa')
+        } catch (error) {
+          onToast?.(error?.message || 'Ombi halikukataliwa. Jaribu tena.')
+        } finally {
+          reload()
+        }
+      },
       chat: async (item) => {
         try {
           const convo = await gunduaService.openChat(item.id)
@@ -194,15 +233,28 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
       },
       /** Jiunge na kikao/sikiliza: hali inabaki (joinLive) */
       joinLive: async (item) => {
-        await feedService.joinLive(item.id)
-        onToast?.(
-          item.kind === 'room'
-            ? `Umeingia kwenye chumba cha sauti “${item.room || item.title}”`
-            : `Umejiunga na kikao “${item.title}”`,
-        )
-        reload()
+        try {
+          const result = await feedService.joinLive(item.id)
+          if (!result?.joined) throw new Error('Kujiunga na kikao hakukuthibitishwa na server.')
+          onToast?.(
+            item.kind === 'room'
+              ? `Umeingia kwenye chumba cha sauti “${item.room || item.title}”`
+              : `Umejiunga na kikao “${item.title}”`,
+          )
+          reload()
+        } catch (error) {
+          onToast?.(error?.message || 'Kujiunga na kikao hakupatikani. Jaribu tena.')
+        }
       },
-      follow: async (item, on) => { const res = await gunduaService.toggleFollow(item.id, on); onToast?.(followOutcome(res, item.name).message); reload() },
+      follow: async (item, on) => {
+        try {
+          const res = await gunduaService.toggleFollow(item.id, on)
+          onToast?.(followOutcome(res, item.name).message)
+          reload()
+        } catch (error) {
+          onToast?.(error?.message || 'Kufuata hakukukamilika. Jaribu tena.')
+        }
+      },
       join: async (item, kind) => {
         const res = await gunduaService.join(kind, item.id)
         onToast?.(res?.chatNote || res?.note || `Umejiunga na ${item.name}`)
@@ -215,7 +267,18 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
 
   /* Vikao nilivyojiunga (hali ya kikao — inabaki) */
   const loadJoined = useCallback(async () => {
-    setJoinedLive(await feedService.listJoinedLive())
+    setJoinedLiveState('loading')
+    setJoinedLiveError(null)
+    try {
+      const ids = await feedService.listJoinedLive()
+      if (!Array.isArray(ids)) throw new Error('Server haikurudisha orodha halali ya vikao ulivyojiunga.')
+      setJoinedLive(ids)
+      setJoinedLiveState('ready')
+    } catch (error) {
+      setJoinedLive([])
+      setJoinedLiveError(error)
+      setJoinedLiveState(error?.code === 'LIVE_NOT_IMPLEMENTED' ? 'unavailable' : 'error')
+    }
   }, [])
 
   useEffect(() => {
@@ -291,6 +354,8 @@ export default function Gundua({ onToast, onOpenChat, onOpenContacts, onOpenSpac
               act={act}
               onToast={onToast}
               joinedLive={joinedLive}
+              joinedLiveState={joinedLiveState}
+              joinedLiveError={joinedLiveError}
             />
           ),
         }
@@ -608,7 +673,7 @@ function FriendsView({ view, cardFor, onAddFriend }) {
    Kusoma taarifa za kitu kimoja (umma pekee)
    ══════════════════════════════════════════════════════════════ */
 
-function EntityPanelBody({ kind, id, act, onToast, joinedLive }) {
+function EntityPanelBody({ kind, id, act, onToast, joinedLive, joinedLiveState, joinedLiveError }) {
   const [data, setData] = useState(null)
   useEffect(() => {
     let live = true
@@ -637,6 +702,8 @@ function EntityPanelBody({ kind, id, act, onToast, joinedLive }) {
       onOpenMap={act.openMap}
       onJoinLive={act.joinLive}
       joinedLive={joinedLive?.includes(data.id)}
+      joinedLiveState={joinedLiveState}
+      joinedLiveError={joinedLiveError}
       onGoChat={act.goChat}
       onToast={onToast}
     />

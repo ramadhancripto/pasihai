@@ -573,7 +573,10 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
               value={draft.location}
               onChange={(e) => setDraft((d) => ({ ...d, location: e.target.value }))}
               placeholder={user.location || 'Dar es Salaam'}
+              disabled={isSupabaseLive}
+              aria-describedby={isSupabaseLive ? 'profile-location-unavailable' : undefined}
             />
+            {isSupabaseLive ? <small id="profile-location-unavailable">Kuhifadhi eneo kunahitaji usanidi wa backend ambao haujathibitishwa.</small> : null}
           </label>
           <div className="psh-panelstack__actions">
             <Button
@@ -582,16 +585,23 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
               loadingLabel="Inahifadhi…"
               onClick={async () => {
                 setBusy('save')
-                await accountService.updateMyProfile({
-                  name: draft.name.trim() || user.name,
-                  bio: draft.bio.trim() || user.bio,
-                  location: draft.location.trim() || user.location,
-                })
-                setBusy(null)
-                setEditing(false)
-                setVersion((v) => v + 1)
-                onToast?.('Wasifu wako umesasishwa')
-                onInteract?.('me', 'profile-updated')
+                try {
+                  const patch = isSupabaseLive
+                    ? { displayName: draft.name.trim(), bio: draft.bio.trim() }
+                    : { name: draft.name.trim(), bio: draft.bio.trim(), location: draft.location.trim() }
+                  const saved = await accountService.updateMyProfile(patch)
+                  if (!saved) throw new Error('Wasifu haukuhifadhiwa. Jaribu tena.')
+                  setEditing(false)
+                  setVersion((v) => v + 1)
+                  onToast?.(saved.queued
+                    ? 'Mabadiliko yamehifadhiwa kwenye kifaa na yatasawazishwa mtandao ukirudi.'
+                    : 'Wasifu wako umesasishwa')
+                  onInteract?.('me', 'profile-updated')
+                } catch (error) {
+                  onToast?.(error?.message || 'Wasifu haukuhifadhiwa. Jaribu tena.')
+                } finally {
+                  setBusy(null)
+                }
               }}
             >
               Hifadhi mabadiliko

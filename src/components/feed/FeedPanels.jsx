@@ -289,12 +289,15 @@ export function SharePanel({ item, onToast, onOpenChat }) {
   const [conversations, setConversations] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [sentTo, setSentTo] = useState([])
+  const [saved, setSaved] = useState(Boolean(item?.saved))
 
   useEffect(() => {
     let live = true
     chatService.getInbox('zote').then((res) => live && setConversations((res?.conversations || []).slice(0, 5)))
     return () => { live = false }
   }, [])
+
+  useEffect(() => setSaved(Boolean(item?.saved)), [item?.id, item?.saved])
 
   const isPrivate = item.visibility === 'private' || !!item.spaceId
   const link = isPrivate ? 'channel-binafsi' : `pasihai.app/p/${item.id}`
@@ -362,16 +365,25 @@ export function SharePanel({ item, onToast, onOpenChat }) {
             className="psh-share__row"
             disabled={busyId === 'save'}
             onClick={async () => {
+              const desired = !saved
               setBusyId('save')
-              const res = await feedService.toggleSaved(item)
-              setBusyId(null)
-              onToast?.(res.saved ? 'Kimehifadhiwa — kinaonekana kwenye Zilizohifadhiwa' : 'Kimeondolewa kwenye zilizohifadhiwa')
+              try {
+                const res = await feedService.toggleSaved(item, { desired })
+                setSaved(Boolean(res?.saved ?? desired))
+                onToast?.(res?.queued
+                  ? (desired ? 'Bookmark imehifadhiwa kwenye foleni ya kifaa.' : 'Kuondoa bookmark kumehifadhiwa kwenye foleni ya kifaa.')
+                  : (res?.saved ? 'Kimehifadhiwa — kinaonekana kwenye Zilizohifadhiwa' : 'Kimeondolewa kwenye zilizohifadhiwa'))
+              } catch (error) {
+                onToast?.(error?.message || 'Hali ya bookmark haikubadilika. Jaribu tena.')
+              } finally {
+                setBusyId(null)
+              }
             }}
           >
             <span className="psh-share__icon"><IconTag size={18} /></span>
             <span className="psh-share__text">
-              <b>Hifadhi kwenye Zilizohifadhiwa</b>
-              <span>Chapisho hili linaonekana kwenye paneli ya Zilizohifadhiwa</span>
+              <b>{saved ? 'Ondoa kwenye Zilizohifadhiwa' : 'Hifadhi kwenye Zilizohifadhiwa'}</b>
+              <span>{saved ? 'Chapisho hili litaondolewa kwenye vilivyohifadhiwa.' : 'Chapisho hili litaonekana kwenye paneli ya Zilizohifadhiwa.'}</span>
             </span>
           </button>
         </li>
@@ -416,7 +428,7 @@ export function SharePanel({ item, onToast, onOpenChat }) {
 /* ── 3. ZAIDI (muktadha) ──────────────────────────────────── */
 
 export function PostMenuPanel({ item, onToast, onHidden, onOpenProfile }) {
-  const [state, setState] = useState({ hidden: false, reported: false, following: false })
+  const [state, setState] = useState({ hidden: false, reported: false, following: false, saved: Boolean(item?.saved) })
   const [busy, setBusy] = useState('')
 
   useEffect(() => {
@@ -442,6 +454,28 @@ export function PostMenuPanel({ item, onToast, onHidden, onOpenProfile }) {
       onToast?.(msg)
     } catch (error) {
       onToast?.(error?.message || 'Kitendo hakijakamilika')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const toggleSave = async () => {
+    const desired = !state.saved
+    setBusy('saved')
+    try {
+      const result = await feedService.toggleSaved(item, { desired })
+      if (result?.queued) {
+        setState((current) => ({ ...current, saved: desired }))
+        onToast?.(desired ? 'Bookmark imehifadhiwa kwenye foleni ya kifaa.' : 'Kuondoa bookmark kumehifadhiwa kwenye foleni ya kifaa.')
+        return
+      }
+      if (typeof result?.saved !== 'boolean' || result.saved !== desired) {
+        throw new Error('Server haikuthibitisha mabadiliko ya bookmark.')
+      }
+      setState((current) => ({ ...current, saved: result.saved }))
+      onToast?.(result.saved ? 'Kimehifadhiwa kwenye Zilizohifadhiwa' : 'Kimeondolewa kwenye Zilizohifadhiwa')
+    } catch (error) {
+      onToast?.(error?.message || 'Bookmark haikubadilika. Jaribu tena.')
     } finally {
       setBusy('')
     }
@@ -485,13 +519,13 @@ export function PostMenuPanel({ item, onToast, onHidden, onOpenProfile }) {
           <button
             type="button"
             className="psh-menu__row"
-            onClick={async () => {
-              await feedService.toggleSaved(item)
-              onToast?.('Kimehifadhiwa kwenye Zilizohifadhiwa')
-            }}
+            disabled={busy === 'saved'}
+            onClick={toggleSave}
           >
             <span className="psh-menu__icon"><IconTag size={18} /></span>
-            <span className="psh-menu__text"><span className="psh-menu__label">Hifadhi</span></span>
+            <span className="psh-menu__text">
+              <span className="psh-menu__label">{state.saved ? 'Ondoa kwenye Zilizohifadhiwa' : 'Hifadhi'}</span>
+            </span>
           </button>
         </li>
         <li>
@@ -550,6 +584,8 @@ export function LivePanel({ item, onToast, onChanged, onOpenProfile }) {
       await fn()
       onToast?.(msg)
       onChanged?.()
+    } catch (error) {
+      onToast?.(error?.message || 'Kitendo cha Live hakikufanikiwa. Jaribu tena.')
     } finally {
       setBusy(null)
     }

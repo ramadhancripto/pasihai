@@ -2,6 +2,8 @@
 
 **Pasihai** ni jukwaa la kijamii lenye mawasiliano kwanza (communication-first social platform).
 
+> **Android debug delivery (2026-12-12):** See [the build and verification notes](docs/ANDROID_DELIVERY_2026-12-12.md). Use mock mode for this package. The older hosted setup steps below are historical, not production rollout instructions; do not apply SQL to a hosted database without a separately approved migration plan.
+
 > **Hali ya sasa (2026-10-11):** Supabase backend integration imekamilika. Migrations, RLS policies, na repositories zote zimetengenezwa. App inaweza kuendeshwa kwenye `mock` mode (data ya ndani) au `live` mode (Supabase).
 
 ---

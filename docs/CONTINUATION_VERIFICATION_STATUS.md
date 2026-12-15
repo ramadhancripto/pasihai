@@ -241,3 +241,48 @@ No secrets were logged or exposed. Production Supabase configuration, migrations
 - Local checks passed: offline browser target safety (17 assertions), offline-resource persistence, live repository error-propagation contract (65 checks), live-updates controller (19/19), notification contract (11/11), and smoke suite (790/790).
 - `npm run build` passed with 421 modules transformed. Lazy page chunks were emitted, but the actual entry bundle was **1,103.27 kB minified / 319.40 kB gzip** and Vite reported the >500 kB chunk warning plus mixed static/dynamic-import warnings. This Windows build did **not** reproduce the earlier 288.11 kB entry measurement recorded above; treat that earlier measurement as a separate checkpoint, not current build evidence.
 - `test:profile-ui` was blocked before browser startup because `PASIHAI_UI_TEST_URL` was not configured to an explicitly mock-mode app. The real-network offline-browser test and authorized two-account test were not run. No hosted credentials, Supabase writes, migration applications, deployments, or Android device tests were used.
+
+## Contract-hardening continuation (2026-12-12 → 2026-12-13, Windows)
+
+Local/source work only. No hosted Supabase request, migration application, deployment, account creation, commit or push was performed. These are source contracts and local test runs, not proof of hosted behaviour.
+
+### Service/UI ↔ live repository contract fixes
+
+- Private-channel media/publishing (`supabaseContentRepository.js`): list reads (`getGlobalMedia`, `getMediaRequest`, `getPublishing`) now propagate RPC failures through a `rpcFailure` helper instead of returning empty/null defaults; `requestMediaDistribution` and `setGlobalMedia` fail closed with `LIVE_NOT_IMPLEMENTED` because migrations 074/075 persist no request/feature state; `setPublishing` propagates errors and requires `ok`. `CommunitySettings.jsx` now toasts real failures for publishing, media-approval and distribution-request actions.
+- Community governance (`supabaseSpacesRepository.js`):
+  - `reviewJoinRequest` resolves `'approved' | 'rejected'` explicitly. Previously `'rejected'` was truthy and **approved** the member.
+  - `resolveDispute` maps `'resolved' | 'dismissed'` to the RPC's `'uphold' | 'dismiss'`, rejects invalid statuses and returns the mock-contract shape.
+  - `logAudit` accepts the service/mock call `(spaceId, action, detail)`; it also reports `logged: false` because the 076 RPC stores no audit row.
+  - `setEmergency` accepts the UI patch object, derives the single RPC boolean from `lockdown`/`postingPaused`, fails `announcement-unsupported` instead of pretending to save, and the service writes the same snapshot into the community config the Home/Manage UI reads.
+  - List RPCs return `{ ok, <key>: [...] }`; `listAudit`, `listChannelBlocks`, `listChannelFollowers`, `listCommunityVersions`, `listDisputes` and `listFeaturedPosts` now extract the array (`rpcList`) instead of returning the wrapper (which crashed `.map/.length`).
+  - Write RPCs returning `{ ok }` now map to the `{ changed, ... }` shapes the service/UI check: `setEngagement`, `setTeamPermissions`, `setTeamRole` (row-confirmed), `transferOwnership`, `updateCommunityIdentity` (purpose/tagline → description), `saveCommunityDraft` (`saved`), `publishCommunityConfig`/`restoreCommunityVersion` (`changed` + read-back version), `clearCommunityDraft` (`cleared`), `fileDispute` (`filed` + id). `setFeaturedPost` fails closed (placeholder RPC); `setSpaceRules`/`setFeaturedGroup` merge `private_config` instead of replacing it.
+- Learning hub: `ChannelLearning` now receives the channel id from `ChannelPage`, `spacesService.getChannelLearning(spaceId)` passes it to live `getLearning`, which sends `p_space`, extracts `data.learning`, maps DB fields to the UI contract and fails explicitly without a channel id. The component uses `useAsyncResult` with an error state and retry.
+- `getChannelLearning` still normalizes live `{ items }` and mock arrays before `.map`.
+
+### Code-review triage (diff review, medium effort)
+
+Fixed confirmed findings:
+
+- Live poll voting called `vote_on_poll`, which exists only in `supabase/fixes/poll_vote_atomic_PROPOSED.sql` (not in `supabase/migrations`). A missing RPC is now reported as an explicit unavailable error; other failures still propagate.
+- `addPost` poll+file guard was unreachable because the file branch overwrote `kind`; the conflict is now rejected before the media kind is applied.
+- Mock `votePoll` now increments/decrements option counts and total, so a mock vote no longer visibly reverts after refresh.
+- `Gundua` follow/unfollow errors are caught and toasted instead of producing an unhandled rejection.
+- `multiPeerRelay`'s "no next hop" store now passes `fromNodeId`, so authenticated messages are not discarded as `untrusted_sender` on retry.
+- `findUserByUsername` and `searchUsers` queried a non-existent `profiles.handle` column; both now use `username` and build `@username` handles. `updateProfile` no longer writes the undeployed `profiles.location` column (the UI already disables location in live mode); the review-only proposal remains in `supabase/fixes/`.
+- Chat search tracks a request sequence so a slower earlier response cannot overwrite a newer query.
+- `getFriends` keeps a placeholder entry when a counterpart profile is hidden/deleted instead of silently dropping the friendship.
+
+### Tests added/extended (source contracts; no backend request)
+
+- `test:private-media-contract` (17 checks) — new.
+- `test:space-governance-contract` (53 checks) — new.
+- `test:identity-search-contract` (17 checks) — extended: no `handle` column, mention search by username, no `location` write, friend fallback.
+- `test:poll-live-contract` (25 checks) — extended: missing-RPC handling, no null success, poll+file rejection, mock count adjustment.
+- `test:profile-live-contract` (16 checks) — updated: location is not written before the proposed column is deployed.
+
+### Verification at this checkpoint
+
+- Focused contract batch: 24 suites pass (config 18, auth 24, profile 16, poll 25, space-requests 10, space-audit 5, private-media 17, space-governance 53, live-session 10, home-search 13, content-action 7, identity-search 17, chat-search 9, feed-preferences 5, native-transport 25, offline-desired-state, sync-auth 4, sync-priority 3, offline-engine-status, notification 11/11, live-read-error 65, live-updates, offline-resource-persistence, offline-browser-target 17).
+- Live-method coverage: 239 app-invoked methods, 0 without a live implementation (static).
+- Smoke: 790/790. Production build: success (known >500 kB chunk warning).
+- No APK/device run, no hosted two-account run, no Realtime delivery test was performed in this pass.

@@ -1,10 +1,8 @@
 
 import { generateUUID } from './transmissionProtocol.js'
-import { getBluetoothTransport } from './bluetoothTransport.js'
-import { getWiFiDirectTransport } from './wifiDirectTransport.js'
+import { getBluetoothTransport, getWiFiDirectTransport } from './transportInterfaces.js'
 import { getRoutingEngine } from './routingEngine.js'
-import { isDeviceTrusted, getTrustLevel, addTrustedDevice, updateDeviceLastSeen, isDeviceBlocked } from './deviceIdentity.js'
-import { createMessageEnvelope, DELIVERY_STATES, TRANSPORT_TYPES, PRIORITY } from './transmissionProtocol.js'
+import { initializeDeviceIdentity, isDeviceTrusted, getTrustLevel, addTrustedDevice, updateDeviceLastSeen, isDeviceBlocked } from './deviceIdentity.js'
 import { outboxManager } from './outboxManager.js'
 
 /**
@@ -34,6 +32,9 @@ const RELAY_MESSAGE_TYPES = {
 class MultiPeerRelayEngine {
   constructor() {
     this.nodeId = null
+    this.deviceKeys = null
+    this.initialized = false
+    this.receivedMessageIds = new Set()
     this.relayEnabled = false
     this.maxHops = MAX_HOPS
     this.messageTTL = MESSAGE_TTL_MS
@@ -58,11 +59,15 @@ class MultiPeerRelayEngine {
   /**
    * Initialize the relay engine
    */
-  async initialize() {
-    this.nodeId = (await import('./deviceIdentity.js')).then(m => m.initializeDeviceIdentity()).then(dk => dk.deviceId)
+  async initialize(deviceKeys = null) {
+    if (this.initialized) return true
+    this.deviceKeys = deviceKeys || await initializeDeviceIdentity()
+    this.nodeId = this.deviceKeys?.deviceId || null
+    if (!this.nodeId) throw new Error('Relay identity haikuweza kuthibitishwa; relay imebaki imezimwa.')
     this.running = true
+    this.initialized = true
     this.startCleanupInterval()
-    console.log('[MultiPeerRelay] Engine initialized for node:', this.nodeId)
+    console.log('[MultiPeerRelay] Engine initialized for node identity.')
     return true
   }
 
@@ -106,6 +111,12 @@ class MultiPeerRelayEngine {
     if (!this.canRelay()) {
       return { accepted: false, reason: 'relay_disabled' }
     }
+    if (!envelope?.messageId || !envelope?.senderId || !envelope?.recipientId || !envelope?.payload || !envelope?.delivery) {
+      return { accepted: false, reason: 'invalid_envelope' }
+    }
+    if (!fromNodeId || !(await isDeviceTrusted(fromNodeId))) {
+      return { accepted: false, reason: 'untrusted_sender' }
+    }
 
     // Check if we're the destination
     if (envelope.recipientId === this.nodeId) {
@@ -126,10 +137,10 @@ class MultiPeerRelayEngine {
       return { accepted: false, reason: 'duplicate' }
     }
 
-    // Check if we're blocked by sender or recipient
-    if (isDeviceBlocked(envelope.senderId) || isDeviceBlocked(envelope.recipientId)) {
-      return { accepted: false, reason: 'blocked' }
-    }
+    // Check if we're blocked by sender or recipient. These lookups are async; do not treat their Promises as booleans.
+    const senderBlocked = await isDeviceBlocked(envelope.senderId)
+    const recipientBlocked = await isDeviceBlocked(envelope.recipientId)
+    if (senderBlocked || recipientBlocked) return { accepted: false, reason: 'blocked' }
 
     // Check storage capacity
     if (this.getStorageUsedMB() >= this.storageLimitMB) {
@@ -142,12 +153,12 @@ class MultiPeerRelayEngine {
     // Determine next hop
     const nextHop = await this.determineNextHop(envelope)
     if (!nextHop) {
-      // Store for later forwarding
-      return await this.storeForLater(envelope)
+      // Store for later forwarding; the retry gate re-checks this sender.
+      return await this.storeForLater(envelope, fromNodeId)
     }
 
     // Forward to next hop
-    return await this.forwardToNextHop(envelope, nextHop)
+    return await this.forwardToNextHop(envelope, nextHop, fromNodeId)
   }
 
   /**
@@ -160,8 +171,10 @@ class MultiPeerRelayEngine {
     const cachedPath = this.pathCache.get(envelope.recipientId)
     if (cachedPath && Date.now() - cachedPath.timestamp < 300000) { // 5 min cache
       // Verify next hop is still available
-      const transport = this.getTransportToNode(cachedPath.nextHop)
-      if (transport && transport.isAvailable()) {
+      const transport = await this.getTransportToNode(cachedPath.nextHop)
+      if (transport?.isSupported?.()
+        && transport?.isTransportReady?.() === true
+        && transport?.isConnected?.()) {
         return cachedPath.nextHop
       }
     }
@@ -191,20 +204,24 @@ class MultiPeerRelayEngine {
   /**
    * Get available transport to a specific node
    */
-  getTransportToNode(nodeId) {
-    // Check available transports to this node
-    // This would check what transports are available to reach a specific node
-    // For now, return the best available transport
-    return {
-      type: 'bluetooth', // or wifi_direct, etc.
-      isAvailable: () => true
+  async getTransportToNode(type) {
+    try {
+      const transport = type === 'bluetooth'
+        ? await getBluetoothTransport()
+        : type === 'wifi_direct'
+          ? await getWiFiDirectTransport()
+          : null
+      if (!transport?.isSupported?.() || transport.isTransportReady?.() !== true || !transport.isConnected?.()) return null
+      return transport
+    } catch {
+      return null
     }
   }
 
   /**
    * Forward message to next hop
    */
-  async forwardToNextHop(envelope, nextHop) {
+  async forwardToNextHop(envelope, nextHop, fromNodeId = null) {
     const messageId = envelope.messageId
     const forwardId = `fwd_${generateUUID()}`
 
@@ -235,14 +252,12 @@ class MultiPeerRelayEngine {
         this.forwardingQueue.delete(envelope.messageId)
         return { accepted: true, forwarded: true, nextHop }
       } else {
-        // Store for retry
-        await this.storeForLater(envelope)
-        return { accepted: true, stored: true }
+        // The queue is memory-only today; report that it is not durable.
+        return { ...(await this.storeForLater(envelope, fromNodeId)), error: 'transport_not_confirmed' }
       }
     } catch (error) {
       console.error('[MultiPeerRelay] Forward failed:', error)
-      await this.storeForLater(envelope)
-      return { accepted: true, stored: true, error: error.message }
+      return { ...(await this.storeForLater(envelope, fromNodeId)), error: error.message }
     }
   }
 
@@ -264,7 +279,7 @@ class MultiPeerRelayEngine {
     }
 
     // Send via appropriate transport
-    const transport = this.getTransport(route.type)
+    const transport = await this.getTransport(route.type)
     if (!transport) {
       throw new Error(`Transport ${route.type} not available`)
     }
@@ -277,20 +292,44 @@ class MultiPeerRelayEngine {
       }
     }
 
-    return await transport.send(envelope)
+    return await transport.send(envelopeWithRoute)
   }
 
   /**
    * Get transport instance by type
    */
-  getTransport(type) {
+  async getTransport(type) {
     switch (type) {
-      case 'bluetooth':
-        return import('./bluetoothTransport.js').then(m => m.getBluetoothTransport())
-      case 'wifi_direct':
-        return import('./wifiDirectTransport.js').then(m => m.getWiFiDirectTransport())
+      case 'bluetooth': {
+        const adapter = await getBluetoothTransport()
+        return {
+          type,
+          isAvailable: () => adapter.isSupported()
+            && adapter.isTransportReady?.() === true
+            && adapter.isConnected(),
+          send: (env) => adapter.sendMessage(env),
+        }
+      }
+      case 'wifi_direct': {
+        const adapter = await getWiFiDirectTransport()
+        return {
+          type,
+          isAvailable: () => adapter.isSupported()
+            && adapter.isTransportReady?.() === true
+            && adapter.isConnected(),
+          send: (env) => adapter.sendMessage(env),
+        }
+      }
       case 'internet':
-        return Promise.resolve({ send: (env) => this.sendViaInternet(envelope) })
+        return {
+          type,
+          isAvailable: () => false,
+          send: async () => {
+            const error = new Error('Internet relay route haijaunganishwa; tumia chatService kwa ujumbe wa mtandaoni.')
+            error.code = 'LIVE_NOT_IMPLEMENTED'
+            throw error
+          },
+        }
       default:
         return null
     }
@@ -299,67 +338,58 @@ class MultiPeerRelayEngine {
   /**
    * Store message for later forwarding
    */
-  async storeForLater(envelope) {
+  async storeForLater(envelope, fromNodeId = null) {
     const messageId = envelope.messageId
     const sizeMB = JSON.stringify(envelope).length / (1024 * 1024)
 
-    // Check storage limit
-    if (this.getStorageUsedMB() + (JSON.stringify(envelope).length / (1024 * 1024)) > this.storageLimitMB) {
+    // The store-and-forward map is ephemeral. Do not exceed its configured in-memory cap.
+    if (this.getStorageUsedMB() + sizeMB > this.storageLimitMB) {
       await this.cleanupOldestMessages()
+      if (this.getStorageUsedMB() + sizeMB > this.storageLimitMB) {
+        return { accepted: false, storedInMemory: false, durable: false, reason: 'storage_full' }
+      }
     }
 
     this.storedMessages.set(envelope.messageId, {
       envelope,
+      fromNodeId,
       storedAt: Date.now(),
       retryCount: 0,
-      lastAttempt: Date.now()
+      lastAttempt: Date.now(),
     })
 
     this.relayStats.messagesStored++
     this.updateStorageStats()
 
-    return { accepted: true, stored: true }
+    return { accepted: false, storedInMemory: true, durable: false, reason: 'persistent_relay_queue_unavailable' }
   }
 
   /**
    * Deliver message locally (we are the destination)
    */
   async deliverLocally(envelope) {
-    // Deliver to local application
-    if (this.onMessageReceived) {
-      try {
-        await this.onMessageReceived(envelope)
-      } catch (error) {
-        console.error('[MultiPeerRelay] Local delivery error:', error)
-      }
+    if (typeof this.onMessageReceived !== 'function') {
+      return { accepted: false, delivered: false, reason: 'local_handler_unavailable' }
+    }
+    try {
+      await this.onMessageReceived(envelope)
+    } catch (error) {
+      console.error('[MultiPeerRelay] Local delivery error:', error)
+      return { accepted: false, delivered: false, reason: 'local_delivery_failed' }
     }
 
-    // Send delivery acknowledgement back to sender
-    await this.sendDeliveryAck(envelope)
-
     this.relayStats.messagesDelivered++
-    return { accepted: true, delivered: true }
+    const acknowledgement = await this.sendDeliveryAck(envelope)
+    return { accepted: true, deliveredToLocal: true, acknowledged: acknowledgement.acknowledged }
   }
 
-  /**
-   * Send delivery acknowledgement back through the path
-   */
+  /** No end-to-end acknowledgement route is implemented; never simulate one. */
   async sendDeliveryAck(envelope) {
-    const ackEnvelope = createMessageEnvelope({
-      type: 'delivery_ack',
-      originalMessageId: envelope.messageId,
-      deliveredAt: new Date().toISOString(),
-      deliveredTo: this.nodeId
-    }, {
-      contentType: 'delivery_ack',
-      priority: PRIORITY.P0,
-      senderId: this.nodeId,
-      recipientId: envelope.senderId
-    })
-
-    // Send ack back through the path (would need path tracking)
-    // For now, just log
-    console.log('[MultiPeerRelay] Delivery ACK for:', envelope.messageId)
+    return {
+      acknowledged: false,
+      reason: 'acknowledgement_route_unavailable',
+      messageId: envelope?.messageId || null,
+    }
   }
 
   /**
@@ -376,11 +406,9 @@ class MultiPeerRelayEngine {
       if (envelope.metadata.expiresAt && new Date(envelope.metadata.expiresAt).getTime() < Date.now()) {
         this.storedMessages.delete(envelope.messageId)
         cleaned++
-        this.relayStats.messagesExpired++
       } else if (age > this.messageTTL) {
         this.storedMessages.delete(envelope.messageId)
         cleaned++
-        this.relayStats.messagesExpired++
       }
     }
 
@@ -439,38 +467,45 @@ class MultiPeerRelayEngine {
    * Retry forwarding stored messages
    */
   async retryStoredMessages() {
+    if (!this.canRelay()) return 0
     const now = Date.now()
-    const toRetry = []
+    const due = [...this.storedMessages.entries()]
+      .filter(([, stored]) => now - stored.lastAttempt > 60000 && stored.retryCount < 3)
+    let retried = 0
 
-    for (const [messageId, stored] of this.storedMessages.entries()) {
-      const envelope = stored.envelope
-      if (now - stored.lastAttempt > 60000 && stored.retryCount < 3) { // retry after 1 minute, max 3 times
-        toRetry.push(envelope)
+    for (const [messageId, stored] of due) {
+      this.storedMessages.delete(messageId)
+      try {
+        const result = await this.processRelayMessage(stored.envelope, stored.fromNodeId)
+        if (result?.storedInMemory || !result?.accepted) {
+          const retained = this.storedMessages.get(messageId) || stored
+          this.storedMessages.set(messageId, {
+            ...retained,
+            envelope: stored.envelope,
+            fromNodeId: stored.fromNodeId,
+            retryCount: stored.retryCount + 1,
+            lastAttempt: now,
+          })
+        }
+        retried++
+      } catch {
+        this.storedMessages.set(messageId, { ...stored, retryCount: stored.retryCount + 1, lastAttempt: now })
       }
     }
-
-    for (const envelope of toRetry) {
-      await this.processRelayMessage(envelope, this.nodeId)
-    }
+    this.updateStorageStats()
+    return retried
   }
 
   /**
    * Handle incoming message from another node
    */
-  async handleIncomingMessage(envelope, fromNodeId) {
-    // Verify message integrity
-    const verified = await verifyMessageIntegrity(envelope)
-    if (!verified.valid) {
-      return { accepted: false, reason: 'integrity_check_failed' }
+  async handleIncomingMessage(envelope) {
+    if (!envelope || typeof envelope !== 'object' || !envelope.messageId || !envelope.payload) {
+      return { accepted: false, reason: 'invalid_envelope' }
     }
-
-    // Check if we've seen this message
-    if (this.storedMessages.has(envelope.messageId) || this.receivedMessageIds.has(envelope.messageId)) {
-      return { accepted: false, reason: 'duplicate' }
-    }
-
-    // Process as relay message
-    return await this.processRelayMessage(envelope, fromNodeId)
+    // The current protocol has no sender-signature verifier for peer envelopes.
+    // Reject instead of treating a payload hash or claimed sender ID as identity proof.
+    return { accepted: false, reason: 'secure_identity_verification_unavailable' }
   }
 
   /**

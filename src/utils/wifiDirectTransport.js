@@ -98,6 +98,14 @@ class WiFiDirectTransport {
             (navigator.wifi && navigator.wifi.direct) !== undefined)
   }
 
+  isSupported() {
+    return WiFiDirectTransport.isSupported()
+  }
+
+  setMessageHandler(handler) { this.onMessage = handler }
+  setDisconnectHandler(handler) { this.onDisconnect = handler }
+  setErrorHandler(handler) { this.onError = handler }
+
   /**
    * Get current transport state
    */

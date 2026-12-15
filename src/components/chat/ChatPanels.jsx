@@ -8,7 +8,7 @@
 // ndani ya Sheet ileile (panel mechanism MOJA).
 // ══════════════════════════════════════════════════════════════
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import useAsyncData from '../../hooks/useAsyncData.js'
 import { formatMb } from '../../utils/format.js'
@@ -496,7 +496,7 @@ export function RequestsPanel({ onToast }) {
    4) CHAT SEARCH — mazungumzo · ujumbe · watu (si Gundua)
    ══════════════════════════════════════════════════════════════ */
 
-export function SearchBody({ query, setQuery, results, onOpenConversation, onStart, onToast }) {
+export function SearchBody({ query, setQuery, results, loading = false, error = null, onOpenConversation, onStart, onToast }) {
   return (
     <div className="psh-panelstack">
       <label className="psh-chat__search" style={{ cursor: 'text' }}>
@@ -518,8 +518,10 @@ export function SearchBody({ query, setQuery, results, onOpenConversation, onSta
           kwenye Gundua — si hapa.
         </p>
       ) : null}
+      {query && loading ? <p className="psh-note" role="status">Inatafuta kwenye Chat…</p> : null}
+      {query && error ? <p className="psh-note" role="alert">{error.message || 'Utafutaji wa Chat haukupatikana. Jaribu tena.'}</p> : null}
 
-      {query && results ? (
+      {query && results && !loading && !error ? (
         <>
           <div className="psh-chat-section">
             <span className="psh-chat-section__title">Mazungumzo ({results.conversations.length})</span>
@@ -595,10 +597,34 @@ export function SearchBody({ query, setQuery, results, onOpenConversation, onSta
 export function SearchPanel({ onOpenConversation, onStart, onToast }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
+  /* Typing fires a request per keystroke; only the newest response may win. */
+  const requestSeq = useRef(0)
 
-  const run = async (q) => {
-    setQuery(q)
-    setResults(q.trim() ? await chatService.search(q) : null)
+  const run = async (value) => {
+    setQuery(value)
+    const term = value.trim()
+    const seq = ++requestSeq.current
+    if (!term) {
+      setResults(null)
+      setError(null)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      const next = await chatService.search(term)
+      if (seq === requestSeq.current) setResults(next)
+    } catch (cause) {
+      if (seq === requestSeq.current) {
+        setResults(null)
+        setError(cause)
+      }
+    } finally {
+      if (seq === requestSeq.current) setLoading(false)
+    }
   }
 
   return (
@@ -606,6 +632,8 @@ export function SearchPanel({ onOpenConversation, onStart, onToast }) {
       query={query}
       setQuery={run}
       results={results}
+      loading={loading}
+      error={error}
       onOpenConversation={onOpenConversation}
       onStart={onStart}
       onToast={onToast}

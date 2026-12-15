@@ -59,16 +59,18 @@ export function mapSupabasePost(row) {
       }
     : undefined
 
-  // Poll kutoka poll_question
+  // Poll options IDs/counts hutoka kwenye rows halisi za poll_options.
+  const pollOptions = Array.isArray(row.poll_options)
+    ? [...row.poll_options]
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || String(a.id).localeCompare(String(b.id)))
+      .map((option) => ({ id: option.id, label: option.label, votes: Number(option.votes_count) || 0 }))
+    : []
   const poll = row.poll_question
     ? {
         question: row.poll_question,
-        options: (row.media_meta?.pollOptions || []).map((label, i) => ({
-          id: `o${i + 1}`,
-          label,
-          votes: 0,
-        })),
-        total: 0,
+        options: pollOptions,
+        total: pollOptions.reduce((sum, option) => sum + option.votes, 0),
+        unavailable: pollOptions.length === 0,
       }
     : undefined
 

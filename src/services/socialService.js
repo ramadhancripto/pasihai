@@ -80,11 +80,12 @@ async function getActorName(userId) {
 export async function sendFriendRequest(targetUserId) {
   const user = await requireUser('Omba urafiki')
   // Angalia kama tayari kuna ombi au urafiki
-  const { data: existing } = await supabase
+  const { data: existing, error: readError } = await supabase
     .from('friendships')
     .select('id, status')
     .or(`and(requester_id.eq.${user.id},addressee_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},addressee_id.eq.${user.id})`)
     .maybeSingle()
+  if (readError) throw new Error(`Ombi halikuweza kuhakikiwa: ${readError.message}`)
 
   if (existing) {
     if (existing.status === 'accepted') throw new Error('Tayari ni marafiki')
@@ -106,9 +107,9 @@ export async function sendFriendRequest(targetUserId) {
     `${actorName} ametuma ombi la urafiki`,
     `${actorName} anataka kuwa rafiki yako`
   )
-  // Note: notification persistence failure does not block the friend request
-  // The caller can inspect notifResult.success / notifResult.error if desired.
-  return { sent: true }
+  // Relationship success is distinct from notification delivery; return both
+  // outcomes so the caller can report the partial failure accurately.
+  return { sent: true, notification: notifResult }
 }
 
 /**
@@ -146,9 +147,12 @@ export async function followUser(targetUserId) {
 
   // 069: notification ('follow' au 'follow_request') inaundwa na trigger ya server.
   // Hali halisi inasomwa kutoka DB: akaunti binafsi → ombi linasubiri, si "following".
-  const { data: row } = await supabase
+  const { data: row, error: readError } = await supabase
     .from('follows').select('status').eq('follower_id', user.id).eq('followee_id', targetUserId).maybeSingle()
-  const state = row?.status === 'accepted' ? 'following' : row?.status === 'pending' ? 'requested' : 'error'
+  if (readError) throw new Error(`Ufuatiliaji uliandikwa lakini hali haikuthibitishwa: ${readError.message}`)
+  if (!row) throw new Error('Ufuatiliaji uliandikwa lakini server haikurudisha hali yake.')
+  const state = row.status === 'accepted' ? 'following' : row.status === 'pending' ? 'requested' : 'error'
+  if (state === 'error') throw new Error('Server haikuthibitisha hali ya ufuatiliaji.')
   return { following: state === 'following', state }
 }
 
@@ -184,12 +188,16 @@ export async function connectUser(targetUserId) {
  */
 export async function acceptFriendRequest(friendshipId, requesterId) {
   const user = await requireUser('Kubali urafiki')
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from('friendships')
     .update({ status: 'accepted' })
     .eq('id', friendshipId)
     .eq('addressee_id', user.id)
+    .eq('status', 'pending')
+    .select('id')
+    .maybeSingle()
   if (error) throw new Error(`Kubali kulishindikana: ${error.message}`)
+  if (!changed) throw new Error('Ombi halipo au limeshughulikiwa tayari.')
 
   // Notification kwa mtumaji wa ombi.
   // NB: the notifications.type CHECK constraint allows 'friend_accept',
@@ -204,7 +212,7 @@ export async function acceptFriendRequest(friendshipId, requesterId) {
     `${actorName} amekubali ombi lako la urafiki`,
     null
   )
-  // Note: notification persistence failure does not block the friend acceptance.
-  // The caller can inspect notifResult.success / notifResult.error if desired.
-  return { accepted: true }
+  // Relationship success is distinct from notification delivery; return both
+  // outcomes so callers do not claim the notification was delivered.
+  return { accepted: true, notification: notifResult }
 }

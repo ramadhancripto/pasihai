@@ -126,6 +126,15 @@ test('6.2: authService.js ina getSession method', () => {
   assert(auth.includes('async getSession('), 'authService.js haina getSession method')
 })
 
+test('6.3: getSession errors propagate instead of becoming signed-out', () => {
+  const auth = readFileSync(join(ROOT, 'src/services/authService.js'), 'utf8')
+  const method = auth.slice(auth.indexOf('async getSession('), auth.indexOf('onAuthStateChange('))
+  assert(/if \(error\)[\s\S]*throw failure/.test(method), 'getSession huficha error ya Supabase')
+  assert(/catch \(error\)[\s\S]*throw error/.test(method), 'getSession huficha exception ya network/storage')
+  const context = readFileSync(join(ROOT, 'src/lib/AuthContext.jsx'), 'utf8')
+  assert(/setSessionError\(err\?\.message[\s\S]*?retrySession/.test(context), 'AuthContext haionyeshi kosa la session na retry')
+})
+
 /* ── Test 7: Logout ─────────────────────────────────────── */
 console.log('\n── 7. Logout ──')
 test('7.1: authService.js ina signOut method', () => {
@@ -167,10 +176,12 @@ test('9.2: Migrations zina RLS policies kwa profiles', () => {
 
 /* ── Test 10: No fake user fallback ─────────────────────── */
 console.log('\n── 10. No fake user fallback ──')
-test('10.1: authService.getCurrentUser inarudisha null kwa mock mode', () => {
+test('10.1: authService.getCurrentUser returns null only for mock mode and exposes live errors', () => {
   const auth = readFileSync(join(ROOT, 'src/services/authService.js'), 'utf8')
-  assert(auth.includes('if (!isSupabaseLive || !supabase)') && auth.includes('return null'),
-    'authService.getCurrentUser hairudishi null kwa mock mode')
+  const method = auth.slice(auth.indexOf('async getCurrentUser()'), auth.indexOf('async getSession()'))
+  assert(method.includes('if (!isSupabaseLive) return null'), 'getCurrentUser must remain empty in mock mode')
+  assert(method.includes("if (!supabase) throw"), 'live mode must not silently report a missing client as signed out')
+  assert(method.includes('throw new Error(formatAuthError(error))'), 'live auth read errors must propagate')
 })
 
 test('10.2: AuthGate ina Auth gate inayorudisha Login kwa live mode', () => {

@@ -986,15 +986,22 @@ export function ShareNearbyBody({ view, onShare, onToast }) {
 
 export function ShareNearbyPanel({ onToast }) {
   const [items, setItems] = useState(null)
-  const initial = useAsyncData(() => systemService.getShareNearby(), [])
-  const view = items ? { ...initial, items } : initial
+  const initial = useAsyncResult(() => systemService.getShareNearby(), [])
+  const view = initial.data ? { ...initial.data, items: items || initial.data.items } : null
 
   const onShare = async (id) => {
-    const res = await systemService.shareNearby(id)
-    setItems(res.items)
-    onToast?.('Inashirikiwa kwa kifaa cha karibu — hakuna data ya internet inayotumika')
+    try {
+      const res = await systemService.shareNearby(id)
+      if (!Array.isArray(res?.items)) throw new Error('Server haikuthibitisha uwasilishaji wa Nearby.')
+      setItems(res.items)
+      onToast?.('Content imewasilishwa kwa peer iliyothibitishwa.')
+    } catch (error) {
+      onToast?.(error?.message || 'Uwasilishaji wa Nearby haukufanikiwa.')
+    }
   }
 
+  if (initial.loading && !view) return <p className="psh-note" role="status">Inapakia Nearby…</p>
+  if (initial.error && !view) return <div className="psh-note" role="alert">{initial.error.message} <button type="button" onClick={initial.reload}>Jaribu tena</button></div>
   return <ShareNearbyBody view={view} onShare={onShare} onToast={onToast} />
 }
 

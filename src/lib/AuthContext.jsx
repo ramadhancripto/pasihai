@@ -19,6 +19,8 @@ const AuthContext = createContext({
   session: null,
   loading: true,
   isAuthenticated: false,
+  sessionError: null,
+  retrySession: () => {},
   signIn: async () => {},
   signUp: async () => {},
   signOut: async () => {},
@@ -29,7 +31,14 @@ const AuthContext = createContext({
 export function AuthProvider({ children }) {
   const [{ session, authEvent }, setAuthState] = useState({ session: null, authEvent: null })
   const [loading, setLoading] = useState(isSupabaseLive)
+  const [sessionError, setSessionError] = useState(null)
+  const [sessionAttempt, setSessionAttempt] = useState(0)
   const logoutAttempt = useRef(null)
+  const retrySession = useCallback(() => {
+    setSessionError(null)
+    setLoading(true)
+    setSessionAttempt((attempt) => attempt + 1)
+  }, [])
   const user = session?.user || null
 
   useEffect(() => {
@@ -47,6 +56,7 @@ export function AuthProvider({ children }) {
           logoutAttempt.current.signedOut = true
           return
         }
+        setSessionError(null)
         setAuthState((previous) => ({
           session: newSession,
           // Refresh, USER_UPDATED, and focus events must not dismiss recovery.
@@ -61,7 +71,9 @@ export function AuthProvider({ children }) {
     authService.getSession().then((currentSession) => {
       if (mounted && !receivedEvent) setAuthState({ session: currentSession, authEvent: null })
     }).catch((err) => {
-      console.error('[AuthContext] Init error:', err)
+      if (mounted && !receivedEvent) {
+        setSessionError(err?.message || 'Hali ya kikao haikuweza kuthibitishwa.')
+      }
     }).finally(() => {
       if (mounted) setLoading(false)
     })
@@ -70,7 +82,25 @@ export function AuthProvider({ children }) {
       mounted = false
       unsubscribe()
     }
-  }, [])
+  }, [sessionAttempt])
+
+  useEffect(() => {
+    const ownerId = session?.user?.id
+    if (!isSupabaseLive || !ownerId) return undefined
+    let active = true
+    let engine = null
+    import('../utils/syncEngine.js').then(({ syncEngine }) => {
+      if (!active) return
+      engine = syncEngine
+      engine.start()
+    }).catch((error) => {
+      if (active) console.error('[AuthContext] Offline sync could not start:', error)
+    })
+    return () => {
+      active = false
+      engine?.stop()
+    }
+  }, [session?.user?.id])
 
   // Sign in
   const signIn = useCallback(async (email, password) => {
@@ -139,6 +169,8 @@ export function AuthProvider({ children }) {
     loading,
     isAuthenticated: !!user,
     authEvent,
+    sessionError,
+    retrySession,
     signIn,
     signUp,
     signOut,

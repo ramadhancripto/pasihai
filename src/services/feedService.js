@@ -26,6 +26,7 @@ import { validatePostMediaFile, PostMediaConfigurationError } from '../utils/pos
 import { StatusConfigurationError, validateStatusDraft } from '../utils/statusMedia.js'
 import { evaluateSensitiveContent } from '../config/groupGovernance.js'
 import { isRestrictedPost } from '../data/privateChannelRuntime.js'
+import { applyFeedPreferences } from '../utils/feedPreferences.js'
 
 /* ── Uzito wa uhusiano (deterministic mock relevance) ─────── */
 const RELATIONSHIP_WEIGHT = {
@@ -159,6 +160,7 @@ export const feedService = {
       vocabulary,
       entities,
       currentUserId: currentUser?.id,
+      prefs: currentUser?.prefs || {},
       followed: new Set(followedIds),
     }
   },
@@ -209,7 +211,7 @@ export const feedService = {
         return true
       })
       .filter((i) => !state.hidden.includes(i.id))
-    return { joined: this.enrichFeedItems(all, state), followed: state.followed }
+    return { joined: this.enrichFeedItems(all, state), followed: state.followed, prefs: state.prefs }
   },
 
   async getFeed({ tab = 'mchanganyiko', filter = 'all' } = {}) {
@@ -235,14 +237,15 @@ export const feedService = {
     } else {
       snapshot = await this.loadHomeItems()
     }
-    const { joined, followed } = snapshot
+    const { joined, followed, prefs = {} } = snapshot
     const rule = TAB_RULES[tab] ?? TAB_RULES.mchanganyiko
     const byTab = joined.filter((item) => item.entity && rule(item, { followed }))
-    const selected = filter === 'all' ? byTab : byTab.filter((item) => item.filters.includes(filter))
+    const preferred = applyFeedPreferences(byTab, prefs, tab, (items) => orderFor(tab, items))
+    const selected = filter === 'all' ? preferred : preferred.filter((item) => item.filters.includes(filter))
 
     return {
-      items: orderFor(tab, selected),
-      total: byTab.length,
+      items: selected,
+      total: preferred.length,
       shown: selected.length,
       offline,
       tab,
@@ -286,7 +289,8 @@ export const feedService = {
         await spacesRepository.assertPrivateInteract(options.spaceId, 'reaction')
       }
     }
-    return contentRepository.toggleLike(itemId)
+    const result = await contentRepository.toggleLike(itemId, options)
+    return typeof result === 'boolean' ? { liked: result } : result
   },
 
   async repost(itemId) {
@@ -302,7 +306,8 @@ export const feedService = {
   },
 
   async toggleSaved(item, options) {
-    return contentRepository.toggleSaved(item, options)
+    const result = await contentRepository.toggleSaved(item, options)
+    return typeof result === 'boolean' ? { saved: result } : result
   },
 
   /** Machapisho yangu (pamoja na vikao vyangu vya Live) — halisi */
@@ -418,9 +423,18 @@ export const feedService = {
     }
 
     if (kind === 'poll') {
+      const pollQuestion = String(draft.pollQuestion ?? draft.text ?? '').trim()
+      const pollOptions = (Array.isArray(draft.pollOptions) ? draft.pollOptions : draft.options || [])
+        .map((label) => String(label || '').trim())
+        .filter(Boolean)
+      if (!pollQuestion || pollOptions.length < 2 || pollOptions.length > 10 || pollOptions.some((label) => label.length > 200)) {
+        throw new ValidationError('Kura inahitaji swali na chaguo 2–10, kila moja lisilozidi herufi 200.')
+      }
+      payload.pollQuestion = pollQuestion
+      payload.pollOptions = pollOptions
       payload.poll = {
-        question: draft.text || 'Swali langu',
-        options: (draft.options || []).filter(Boolean).map((label, i) => ({ id: `o${i + 1}`, label, votes: 0 })),
+        question: pollQuestion,
+        options: pollOptions.map((label, i) => ({ id: `o${i + 1}`, label, votes: 0 })),
         total: 0,
       }
       payload.filters = ['polls', 'posts']

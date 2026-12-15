@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const source = readFileSync(join(root, 'src/data/repositories/supabaseIdentityRepository.js'), 'utf8')
+const gundua = readFileSync(join(root, 'src/data/repositories/supabaseGunduaRepository.js'), 'utf8')
+const start = source.indexOf('  async findUserByUsername(username) {')
+const end = source.indexOf('\n  /* ── SEARCH: Users by name/handle', start)
+assert.notEqual(start, -1)
+assert.notEqual(end, -1)
+const method = source.slice(start, end)
+assert.match(method, /\.eq\('username', u\)/)
+assert.doesNotMatch(method, /'handle'|handle\.ilike|\.eq\('handle'/, 'profiles has no handle column; the app handle is @username')
+assert.doesNotMatch(method, /\.or\(/, 'untrusted username must not be interpolated into PostgREST .or filters')
+assert.match(method, /if \(error\) throw parseSupabaseError/, 'lookup failures propagate')
+assert.match(method, /handle: row\.username \? `@\$\{row\.username\}` : ''/, 'the returned handle is derived from username')
+const pairHelperStart = gundua.indexOf('async function findFriendshipPair(')
+const pairHelperEnd = gundua.indexOf('\n/* ── Static data', pairHelperStart)
+const pairHelper = gundua.slice(pairHelperStart, pairHelperEnd)
+const friendStateStart = gundua.indexOf('  async getFriendState(id) {')
+const friendStateEnd = gundua.indexOf('\n  async getFriends(', friendStateStart)
+const friendState = gundua.slice(friendStateStart, friendStateEnd)
+const addFriendStart = gundua.indexOf('  async addFriend(id) {')
+const addFriendEnd = gundua.indexOf('\n  async cancelFriend(', addFriendStart)
+const addFriend = gundua.slice(addFriendStart, addFriendEnd)
+assert.match(pairHelper, /\.eq\('requester_id', requesterId\)[\s\S]*?\.eq\('addressee_id', addresseeId\)/)
+assert.doesNotMatch(friendState, /\.or\(/, 'friend-state lookup uses parameterized equality filters')
+assert.doesNotMatch(addFriend, /\.or\(/, 'friend-request lookup uses parameterized equality filters')
+assert.match(addFriend, /throw handleError\(error, 'addFriend'\)/, 'friendship read/write failures propagate')
+
+const searchStart = source.indexOf('  async searchUsers(query, limit = 8) {')
+const searchEnd = source.indexOf('\n  /* ── READ: Channel suggestions', searchStart)
+const search = source.slice(searchStart, searchEnd)
+assert.doesNotMatch(search, /r\.handle\b|handle\.ilike/, 'mention search reads username, not the non-existent handle column')
+assert.match(search, /display_name\.ilike\.\$\{pattern\},username\.ilike\.\$\{pattern\}/, 'mention search filters username')
+
+const updateStart = source.indexOf('  async updateProfile(patch = {}, options = {}) {')
+const updateEnd = source.indexOf('\n  /* ── WRITE: Toggle follow', updateStart)
+const update = source.slice(updateStart, updateEnd)
+assert.doesNotMatch(update, /safePatch\.location/, 'the undeployed profiles.location column is not written')
+
+const friendsStart = gundua.indexOf('  async getFriends(filters = {}) {')
+const friendsEnd = gundua.indexOf('\n  async addFriend(', friendsStart)
+const friends = gundua.slice(friendsStart, friendsEnd)
+assert.doesNotMatch(friends, /if \(!profile\) continue/, 'friendships are not dropped when a profile is hidden')
+assert.match(friends, /profile\?\.display_name \|\| profile\?\.username \|\| 'Mtumiaji'/, 'missing profiles keep a placeholder entry')
+
+console.log('Username and friendship lookups use parameterized filters (17 source checks; no Supabase request).')

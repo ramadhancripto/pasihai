@@ -138,6 +138,8 @@ export function EntityBody({
   onOpenMap,
   onJoinLive,
   joinedLive,
+  joinedLiveState = 'ready',
+  joinedLiveError,
   data, kind, onAdd, onAccept, onDecline, onChat, onFollow, onJoin, onOpenProfile, onGoChat, onToast, joined, following,
 }) {
   if (!data) return null
@@ -359,21 +361,33 @@ export function EntityBody({
         ) : null}
 
         {kind === 'live' || kind === 'room' ? (
-          <button
-            type="button"
-            className={`psh-gu-btn ${joined ? 'psh-gu-btn--ghost' : 'psh-gu-btn--primary'}`}
-            onClick={() => onJoinLive?.(data)}
-          >
-            {joined ? (
-              <>
-                <IconCheck size={16} /> Umekwisha jiunga
-              </>
-            ) : kind === 'room' ? (
-              'Sikiliza Sasa'
-            ) : (
-              'Jiunge na Kikao'
-            )}
-          </button>
+          joinedLiveState === 'unavailable' ? (
+            <p className="psh-gu-empty" role="status">
+              Kujiunga na kikao hakupatikani: server haina ufuatiliaji wa washiriki au streaming iliyounganishwa.
+            </p>
+          ) : (
+            <>
+              {joinedLiveState === 'error' ? (
+                <p className="psh-gu-empty" role="alert">{joinedLiveError?.message || 'Hali ya kujiunga haikupatikana.'}</p>
+              ) : null}
+              <button
+                type="button"
+                className={`psh-gu-btn ${joined ? 'psh-gu-btn--ghost' : 'psh-gu-btn--primary'}`}
+                onClick={() => onJoinLive?.(data)}
+                disabled={joinedLiveState === 'loading'}
+              >
+                {joined ? (
+                  <>
+                    <IconCheck size={16} /> Umekwisha jiunga
+                  </>
+                ) : kind === 'room' ? (
+                  'Sikiliza Sasa'
+                ) : (
+                  'Jiunge na Kikao'
+                )}
+              </button>
+            </>
+          )
         ) : null}
 
         {kind !== 'live' && kind !== 'room' && !isBiz ? (

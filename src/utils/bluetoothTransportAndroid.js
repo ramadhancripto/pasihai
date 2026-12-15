@@ -18,9 +18,14 @@ export const BLUETOOTH_STATES = {
 };
 
 let pluginInstance = null;
+let adapterInstance = null;
+let currentState = 'disconnected';
 let messageHandler = null;
 let disconnectHandler = null;
 let errorHandler = null;
+const eventHandlers = new Map();
+const registeredEvents = new Set();
+const nativeListenerHandles = [];
 
 /**
  * Get the native Bluetooth plugin
@@ -36,7 +41,7 @@ function getPlugin() {
  * Check if Bluetooth is supported on this platform
  */
 export function isSupported() {
-  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && Boolean(getPlugin());
 }
 
 /**
@@ -46,7 +51,8 @@ export async function getState() {
   const plugin = getPlugin();
   if (!plugin) return 'unsupported';
   const result = await plugin.getState();
-  return result.state;
+  currentState = result?.state || currentState;
+  return currentState;
 }
 
 /**
@@ -56,7 +62,9 @@ export async function initialize() {
   const plugin = getPlugin();
   if (!plugin) throw new Error('Bluetooth plugin not available on this platform');
   const result = await plugin.initialize();
-  return result.initialized;
+  currentState = result?.initialized ? 'disconnected' : 'error';
+  await getState().catch(() => {});
+  return Boolean(result?.initialized);
 }
 
 /**
@@ -84,8 +92,16 @@ export async function stopScan() {
 export async function connect(deviceId) {
   const plugin = getPlugin();
   if (!plugin) throw new Error('Bluetooth plugin not available');
-  const result = await plugin.connect({ deviceId });
-  return result;
+  if (!deviceId) throw new Error('Bluetooth deviceId is required.')
+  currentState = 'connecting'
+  try {
+    const result = await plugin.connect({ deviceId });
+    currentState = result?.state || 'connected'
+    return result;
+  } catch (error) {
+    currentState = 'disconnected'
+    throw error
+  }
 }
 
 /**
@@ -95,6 +111,7 @@ export async function disconnect() {
   const plugin = getPlugin();
   if (!plugin) return;
   await plugin.disconnect();
+  currentState = 'disconnected';
 }
 
 /**
@@ -111,30 +128,25 @@ export async function sendMessage(messageJson, messageId) {
  * Set message handler
  */
 export function setMessageHandler(handler) {
-  const plugin = getPlugin();
-  if (!plugin) return;
   messageHandler = handler;
-  plugin.setMessageHandler();
+  ensureNativeListener('bluetoothMessageReceived');
 }
 
 /**
  * Set disconnect handler
  */
 export function setDisconnectHandler(handler) {
-  const plugin = getPlugin();
-  if (!plugin) return;
   disconnectHandler = handler;
-  plugin.setDisconnectHandler();
+  ensureNativeListener('bluetoothDisconnected');
 }
 
 /**
  * Set error handler
  */
 export function setErrorHandler(handler) {
-  const plugin = getPlugin();
-  if (!plugin) return;
   errorHandler = handler;
-  plugin.setErrorHandler();
+  ensureNativeListener('bluetoothError');
+  ensureNativeListener('bluetoothConnectionFailed');
 }
 
 /**
@@ -144,43 +156,84 @@ export async function getConnectionInfo() {
   const plugin = getPlugin();
   if (!plugin) return { supported: false };
   const result = await plugin.getConnectionInfo();
+  if (result?.state) currentState = result.state;
+  else if (result?.connected) currentState = 'connected';
   return result;
 }
 
 // Event listeners (set up by native plugin)
-export function addListener(eventName, handler) {
-  if (!Capacitor.isNativePlatform()) return;
-  const plugin = getPlugin();
-  if (!plugin) return;
+function dispatchEvent(eventName, data) {
+  if (eventName === 'bluetoothConnected') currentState = 'connected';
+  if (eventName === 'bluetoothPaired') currentState = 'paired';
+  if (eventName === 'bluetoothDisconnected' || eventName === 'bluetoothConnectionFailed') currentState = 'disconnected';
+  if (eventName === 'bluetoothStateChanged' && data?.state) currentState = data.state;
+  if (eventName === 'bluetoothMessageReceived') messageHandler?.(data);
+  if (eventName === 'bluetoothDisconnected') disconnectHandler?.(data);
+  if (eventName === 'bluetoothError' || eventName === 'bluetoothConnectionFailed') errorHandler?.(data);
+  for (const callback of eventHandlers.get(eventName) || []) callback(data);
+}
 
-  plugin.addListener(eventName, (data) => {
-    switch (eventName) {
-      case 'bluetoothDeviceFound':
-        break;
-      case 'bluetoothMessageReceived':
-        if (messageHandler) messageHandler(data);
-        break;
-      case 'bluetoothDisconnected':
-        if (disconnectHandler) disconnectHandler(data);
-        break;
-      case 'bluetoothError':
-        if (errorHandler) errorHandler(data);
-        break;
-      case 'bluetoothPaired':
-      case 'bluetoothConnected':
-      case 'bluetoothConnectionFailed':
-      case 'bluetoothStateChanged':
-        break;
-    }
-    handler(data);
-  });
+function ensureNativeListener(eventName) {
+  if (registeredEvents.has(eventName)) return;
+  const plugin = getPlugin();
+  if (!plugin?.addListener) return;
+  registeredEvents.add(eventName);
+  Promise.resolve(plugin.addListener(eventName, (data) => dispatchEvent(eventName, data)))
+    .then((handle) => { if (handle) nativeListenerHandles.push(handle) })
+    .catch((error) => errorHandler?.(error));
+}
+
+export function addListener(eventName, handler) {
+  if (!isSupported() || typeof handler !== 'function') return () => {};
+  const handlers = eventHandlers.get(eventName) || new Set();
+  handlers.add(handler);
+  eventHandlers.set(eventName, handlers);
+  ensureNativeListener(eventName);
+  return () => handlers.delete(handler);
 }
 
 export function removeAllListeners() {
-  if (!Capacitor.isNativePlatform()) return;
   const plugin = getPlugin();
   if (!plugin) return;
-  plugin.removeAllListeners();
+  for (const handle of nativeListenerHandles) Promise.resolve(handle.remove?.()).catch(() => {});
+  nativeListenerHandles.length = 0;
+  registeredEvents.clear();
+  eventHandlers.clear();
+  messageHandler = null;
+  disconnectHandler = null;
+  errorHandler = null;
+  plugin.removeAllListeners?.();
+}
+
+export function getBluetoothTransport() {
+  if (adapterInstance) return adapterInstance;
+  adapterInstance = {
+    isSupported,
+    // Java plugin currently lacks a verified deviceIdentity/key handshake.
+    isTransportReady: () => false,
+    isConnected: () => currentState === 'connected' || currentState === 'paired',
+    getState,
+    initialize,
+    scanForDevices,
+    stopScan,
+    connect: (device) => connect(typeof device === 'string' ? device : device?.deviceId || device?.id || device?.address),
+    disconnect,
+    sendMessage: (envelope) => {
+      const payload = typeof envelope === 'string' ? envelope : JSON.stringify(envelope);
+      const messageId = typeof envelope === 'object' && envelope ? envelope.messageId || envelope.id : undefined;
+      return sendMessage(payload, messageId);
+    },
+    getConnectionInfo,
+    setMessageHandler,
+    setDisconnectHandler,
+    setErrorHandler,
+    onMessage: setMessageHandler,
+    onDisconnect: setDisconnectHandler,
+    onError: setErrorHandler,
+    removeAllListeners,
+    async destroy() { removeAllListeners(); await disconnect(); },
+  };
+  return adapterInstance;
 }
 
 export default {
@@ -198,5 +251,6 @@ export default {
   getConnectionInfo,
   addListener,
   removeAllListeners,
+  getBluetoothTransport,
   BLUETOOTH_STATES
 };

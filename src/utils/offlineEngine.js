@@ -2,8 +2,7 @@
 import { generateUUID } from './transmissionProtocol.js'
 import { getRoutingEngine } from './routingEngine.js'
 import { getMultiPeerRelay } from './multiPeerRelay.js'
-import { getBluetoothTransport } from './bluetoothTransport.js'
-import { getWiFiDirectTransport } from './wifiDirectTransport.js'
+import { getBluetoothTransport, getWiFiDirectTransport } from './transportInterfaces.js'
 import { outboxManager } from './outboxManager.js'
 import { contentCache } from './contentCache.js'
 import { contentSharingIndex } from './contentSharingIndex.js'
@@ -22,6 +21,7 @@ export class OfflineEngine {
   constructor() {
     this.initialized = false
     this.running = false
+    this.deviceKeys = null
     this.components = {
       database: null,
       outbox: null,
@@ -34,6 +34,7 @@ export class OfflineEngine {
       wifiDirect: null
     }
     this.eventHandlers = new Map()
+    this.transportErrors = {}
     this.initialized = false
   }
 
@@ -49,6 +50,7 @@ export class OfflineEngine {
       // Initialize core components
       this.components.database = await import('./localDatabase.js').then(m => m.localDb)
       await this.components.database.open()
+      this.deviceKeys = await import('./deviceIdentity.js').then(m => m.initializeDeviceIdentity())
 
       this.components.outbox = await import('./outboxManager.js').then(m => m.outboxManager)
       this.components.sync = await import('./syncEngine.js').then(m => m.syncEngine)
@@ -57,19 +59,58 @@ export class OfflineEngine {
       this.components.routing = await import('./routingEngine.js').then(m => m.getRoutingEngine())
       this.components.relay = await import('./multiPeerRelay.js').then(m => m.getMultiPeerRelay())
 
-      // Initialize transports
-      const bluetoothTransport = await import('./bluetoothTransport.js').then(m => m.getBluetoothTransport())
-      const wifiDirectTransport = await import('./wifiDirectTransport.js').then(m => m.getWiFiDirectTransport())
-
+      // Select platform-specific adapters; browser transports must never stand in for Android plugins.
+      const bluetoothTransport = await getBluetoothTransport()
+      const wifiDirectTransport = await getWiFiDirectTransport()
       this.components.bluetooth = bluetoothTransport
       this.components.wifiDirect = wifiDirectTransport
 
+      const receive = (source) => async (payload, packet) => {
+        let envelope = packet || payload
+        if (typeof envelope?.payload === 'string') {
+          try { envelope = JSON.parse(envelope.payload) } catch { /* keep packet for the validation below */ }
+        }
+        if (!envelope || typeof envelope !== 'object' || !envelope.messageId || !envelope.payload) {
+          throw new Error(`${source} returned a message without a valid PasiHai envelope.`)
+        }
+        await this.handleIncomingMessage(envelope)
+      }
+      const attach = (transport, source) => {
+        const onMessage = transport.setMessageHandler || transport.onMessage
+        if (typeof onMessage === 'function') {
+          onMessage.call(transport, (payload, packet) => {
+            receive(source)(payload, packet).catch((error) => this.emit('transport_error', { source, error }))
+          })
+        }
+        const onDisconnect = transport.setDisconnectHandler || transport.onDisconnect
+        if (typeof onDisconnect === 'function') onDisconnect.call(transport, (event) => this.emit('transport_disconnected', { source, event }))
+        const onError = transport.setErrorHandler || transport.onError
+        if (typeof onError === 'function') onError.call(transport, (error) => this.emit('transport_error', { source, error }))
+      }
+      this.transportErrors = {}
+      for (const [name, transport] of [['bluetooth', bluetoothTransport], ['wifi_direct', wifiDirectTransport]]) {
+        try {
+          if (!transport.isSupported()) continue
+          if (typeof transport.isTransportReady === 'function' && !transport.isTransportReady()) {
+            this.transportErrors[name] = 'Secure device-identity handshake is not implemented; transport remains disabled.'
+            continue
+          }
+          await transport.initialize()
+          attach(transport, name)
+        } catch (error) {
+          this.transportErrors[name] = error?.message || 'Transport initialization failed.'
+          this.emit('transport_error', { source: name, error })
+        }
+      }
+
       // Initialize components
-      await this.components.relay.initialize()
+      await this.components.relay.initialize(this.deviceKeys)
       this.components.routing.registerTransport('bluetooth', {
         type: 'bluetooth',
         send: (envelope) => this.components.bluetooth.sendMessage(envelope),
-        isAvailable: () => bluetoothTransport.isSupported() && bluetoothTransport.isConnected(),
+        isAvailable: () => bluetoothTransport.isSupported()
+          && bluetoothTransport.isTransportReady?.() === true
+          && bluetoothTransport.isConnected(),
         getAvailability: () => bluetoothTransport.getConnectionInfo(),
         maxPayload: 512,
         supportedTypes: ['message'],
@@ -82,10 +123,12 @@ export class OfflineEngine {
       this.components.routing.registerTransport('wifi_direct', {
         type: 'wifi_direct',
         send: (envelope) => this.components.wifiDirect.sendMessage(envelope),
-        isAvailable: () => this.components.wifiDirect.isSupported() && this.components.wifiDirect.isConnected(),
+        isAvailable: () => wifiDirectTransport.isSupported()
+          && wifiDirectTransport.isTransportReady?.() === true
+          && wifiDirectTransport.isConnected(),
         getAvailability: () => this.components.wifiDirect.getConnectionInfo(),
         maxPayload: 64 * 1024,
-        supportedTypes: ['message', 'file'],
+        supportedTypes: ['message'],
         priority: 8,
         costPerByte: 0,
         latency: 50,
@@ -95,8 +138,8 @@ export class OfflineEngine {
       this.components.routing.registerTransport('internet', {
         type: 'internet',
         send: (envelope) => this.sendViaInternet(envelope),
-        isAvailable: () => navigator.onLine,
-        getAvailability: () => ({ available: navigator.onLine }),
+        isAvailable: () => typeof navigator !== 'undefined' && navigator.onLine !== false,
+        getAvailability: () => ({ available: typeof navigator !== 'undefined' && navigator.onLine !== false }),
         maxPayload: 50 * 1024 * 1024,
         supportedTypes: ['message', 'post', 'image', 'video', 'audio', 'file'],
         priority: 10,
@@ -104,9 +147,6 @@ export class OfflineEngine {
         latency: 100,
         reliability: 0.99
       })
-
-      // Initialize relay
-      await this.components.relay.initialize()
 
       // Set up message handler for relay
       this.components.relay.onMessageReceived(this.handleIncomingMessage.bind(this))
@@ -212,7 +252,7 @@ export class OfflineEngine {
       content: content,
       contentType: options.contentType || 'message'
     }, {
-      senderId: options.senderId,
+      senderId: options.senderId || this.getNodeId(),
       recipientId: recipientId,
       contentType: options.contentType || 'message',
       priority: options.priority || PRIORITY.P1,
@@ -239,19 +279,19 @@ export class OfflineEngine {
   /**
    * Toggle like
    */
-  async toggleLike(postId) {
-    return await import('./offlineActions.js').then(m => m.offlineActions.toggleLike(postId))
+  async toggleLike(postId, desired) {
+    return await import('./offlineActions.js').then(m => m.offlineActions.toggleLike(postId, desired))
   }
 
   /**
-   * Toggle saved/bookmark
+   * Set saved/bookmark state to an explicit desired value.
    */
-  async toggleSaved(item) {
-    return await import('./offlineActions.js').then(m => m.offlineActions.toggleSaved(item))
+  async toggleSaved(item, desired) {
+    return await import('./offlineActions.js').then(m => m.offlineActions.toggleSaved(item, desired))
   }
 
   /**
-   * Toggle follow
+   * Set follow state to an explicit desired value.
    */
   async toggleFollow(userId, on) {
     return await import('./offlineActions.js').then(m => m.offlineActions.toggleFollow(userId, on))
@@ -281,49 +321,32 @@ export class OfflineEngine {
   /**
    * Cache a received message
    */
-  async cacheMessage(envelope) {
-    // Store in local database
-    await this.storeMessage(envelope)
-
-    // Update content cache
-    if (envelope.payload.content) {
-      await import('./contentCache.js').then(m => m.contentCache.cachePost(envelope.payload))
-    }
-
-    // Update sharing index
-    await import('./contentSharingIndex.js').then(m => m.contentSharingIndex.add(envelope.payload, {
-      origin: 'relay',
-      expiry: envelope.metadata.expiresAt
-    }))
+  async cacheMessage() {
+    const error = new Error('P2P inbox persistence and secure identity-to-chat mapping are not implemented; no peer message was accepted.')
+    error.code = 'LIVE_NOT_IMPLEMENTED'
+    throw error
   }
 
   /**
    * Send delivery acknowledgement
    */
   async sendDeliveryAck(envelope) {
-    const ackEnvelope = createMessageEnvelope({
-      type: 'delivery_ack',
-      originalMessageId: envelope.messageId,
-      deliveredAt: new Date().toISOString(),
-      deliveredTo: this.getNodeId()
-    }, {
-      contentType: 'delivery_ack',
-      priority: PRIORITY.P0,
-      senderId: this.getNodeId(),
-      recipientId: envelope.senderId
-    })
-
-    // Send ack back through the path
-    // For now, just log
-    console.log('[OfflineEngine] Delivery ACK for:', envelope.messageId)
+    // Native BLE/Wi-Fi adapters provide link-level acknowledgements. There is
+    // no persisted application-level receipt route yet, so never claim one.
+    return {
+      messageId: envelope?.messageId || null,
+      acknowledged: false,
+      reason: 'application_receipt_route_unavailable',
+    }
   }
 
   /**
    * Get node ID
    */
   getNodeId() {
-    // This would come from device identity
-    return 'local_node' // placeholder
+    const id = this.deviceKeys?.deviceId
+    if (!id) throw new Error('Utambulisho wa kifaa haujapakiwa.')
+    return id
   }
 
   /**
@@ -353,7 +376,12 @@ export class OfflineEngine {
   /**
    * Get engine status
    */
-  getStatus() {
+  async getStatus() {
+    const [sync, relay, routing] = await Promise.all([
+      this.components.sync?.getStatus?.() ?? null,
+      this.components.relay?.getStats?.() ?? null,
+      this.components.routing?.getStats?.() ?? null,
+    ])
     return {
       initialized: this.initialized,
       running: this.running,
@@ -366,13 +394,12 @@ export class OfflineEngine {
         routing: !!this.components.routing,
         relay: !!this.components.relay,
         bluetooth: !!this.components.bluetooth,
-        wifiDirect: !!this.components.wifiDirect
+        wifiDirect: !!this.components.wifiDirect,
       },
-      sync: this.components.sync.getStatus ? this.components.sync.getStatus() : null,
-      relay: this.components.relay.getStats ? this.components.relay.getStats() : null,
-      routing: this.components.routing && this.components.routing.getStats
-        ? this.components.routing.getStats()
-        : null
+      transportErrors: { ...this.transportErrors },
+      sync,
+      relay,
+      routing,
     }
   }
 

@@ -102,37 +102,38 @@ function detectConnection() {
 function detectTransports() {
   const conn = detectConnection()
   const hasInternet = conn.state !== 'OFFLINE'
-  // Web Bluetooth: available in Chrome/Edge on Android, limited
-  const hasBluetooth = typeof navigator !== 'undefined' && !!navigator.bluetooth
-  // WebNFC: available on some Android Chrome
-  const hasNFC = typeof NDEFReader !== 'undefined'
-  // Wi-Fi Direct: NO web API — requires native module
-  const hasWiFiDirect = false
-  // Local WiFi detection: inferred from connection type
-  const hasLocalWiFi = hasInternet && (conn.type === 'wifi' || conn.effectiveType === '4g')
+  const bluetoothApiPresent = typeof navigator !== 'undefined' && !!navigator.bluetooth
+  const onWifiNetwork = hasInternet && conn.type === 'wifi'
+  const nativePlatform = typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.() === true
 
   return TRANSPORTS.map((t) => {
     let available = false
+    let supported = false
     let reason = ''
     switch (t.id) {
       case 'internet':
         available = hasInternet
+        supported = true
         reason = hasInternet ? '' : 'Hakuna mtandao'
         break
       case 'wifi':
-        available = hasLocalWiFi
-        reason = hasLocalWiFi ? '' : 'Wi-Fi ya karibu haijagunduliwa'
+        supported = onWifiNetwork
+        reason = onWifiNetwork
+          ? 'Wi-Fi imeunganishwa, lakini hakuna peer ya karibu iliyothibitishwa.'
+          : 'Wi-Fi haijaunganishwa; kifaa kingine cha karibu hakijathibitishwa.'
         break
       case 'wifiDirect':
-        available = hasWiFiDirect
-        reason = hasWiFiDirect ? '' : 'Wi-Fi Direct inahitaji module ya simu (Android/iOS)'
+        supported = nativePlatform
+        reason = 'Wi-Fi Direct inahitaji utambulisho wa peer na muunganisho uliothibitishwa.'
         break
       case 'bluetooth':
-        available = hasBluetooth
-        reason = hasBluetooth ? '' : 'Bluetooth LE inahitaji simu yenye Chrome au Edge'
+        supported = bluetoothApiPresent || nativePlatform
+        reason = bluetoothApiPresent
+          ? 'Bluetooth API ipo, lakini hakuna scan/muunganisho wa peer uliothibitishwa.'
+          : 'Bluetooth LE haipatikani kwenye platform hii.'
         break
     }
-    return { ...t, available, reason, automatic: true }
+    return { ...t, available, supported, reason, automatic: t.id === 'internet' && available }
   })
 }
 
@@ -710,21 +711,11 @@ export const supabaseSystemRepository = {
     }
   },
 
-  async shareNearby(id) {
-    const userId = await getUserId()
-    if (!userId || !supabase) return []
-
-    try {
-      await supabase
-        .from('local_shares')
-        .update({ status: 'completed', updated_at: new Date().toISOString() })
-        .eq('id', id)
-        .eq('user_id', userId)
-    } catch (err) {
-      handleError(err, 'shareNearby')
-    }
-
-    return this.getLocalContent()
+  async shareNearby() {
+    throw Object.assign(
+      new Error('Uwasilishaji wa Nearby haupatikani: hakuna transport iliyothibitisha peer na upokeaji wa content.'),
+      { code: 'LIVE_NOT_IMPLEMENTED' },
+    )
   },
 
   async getDeliveryOptions() {

@@ -115,12 +115,15 @@ public class PasihaiBluetoothPlugin extends Plugin {
     private ScanCallback scanCallback;
     private AdvertiseCallback advertiseCallback;
     private BluetoothGattCallback gattCallback;
+    // P2P is disabled until deviceIdentity keys are wired into and verified by this plugin.
+    private boolean secureSessionVerified = false;
 
     // Reconnection
     private int reconnectAttempts = 0;
     private Runnable reconnectRunnable;
 
     // Message handling
+    private PluginCall connectCall;
     private PluginCall messageHandlerCall;
     private PluginCall disconnectHandlerCall;
     private PluginCall errorHandlerCall;
@@ -278,7 +281,19 @@ public class PasihaiBluetoothPlugin extends Plugin {
             call.reject("deviceId required");
             return;
         }
+        if (!secureSessionVerified || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
+            call.reject("Secure PasiHai device identity is not configured; Bluetooth connection is blocked.");
+            return;
+        }
 
+        if (currentState == STATE_CONNECTED) {
+            JSObject result = new JSObject();
+            result.put("connected", true);
+            result.put("deviceId", connectedDevice != null ? connectedDevice.getAddress() : deviceId);
+            result.put("deviceName", connectedDevice != null ? connectedDevice.getName() : null);
+            call.resolve(result);
+            return;
+        }
         if (currentState == STATE_CONNECTING) {
             call.reject("Already connecting");
             return;
@@ -292,6 +307,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
         currentState = STATE_CONNECTING;
         connectedDevice = device;
+        connectCall = call;
 
         mainHandler.postDelayed(() -> {
             if (currentState != STATE_CONNECTED) {
@@ -328,10 +344,18 @@ public class PasihaiBluetoothPlugin extends Plugin {
         pendingMessages.clear();
         currentState = STATE_DISCONNECTED;
         reconnectAttempts = 0;
+        if (connectCall != null) {
+            connectCall.reject("Bluetooth disconnected before connection completed.");
+            connectCall = null;
+        }
     }
 
     @PluginMethod
     public void sendMessage(PluginCall call) {
+        if (!secureSessionVerified) {
+            call.reject("Secure PasiHai peer verification is unavailable; Bluetooth message was not sent.");
+            return;
+        }
         if (currentState != STATE_CONNECTED || bluetoothGatt == null) {
             call.reject("Not connected");
             return;
@@ -487,10 +511,13 @@ public class PasihaiBluetoothPlugin extends Plugin {
             public void onServicesDiscovered(BluetoothGatt gatt, int status) {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     setupCharacteristics(gatt);
+                    if (!secureSessionVerified || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
+                        notifyConnectionFailed("Secure PasiHai device identity is not configured; refusing Bluetooth pairing.");
+                        disconnect();
+                        return;
+                    }
+                    currentState = STATE_CONNECTING;
                     exchangeDeviceInfo();
-                    currentState = STATE_CONNECTED;
-                    reconnectAttempts = 0;
-                    notifyConnectionSuccess();
                 }
             }
 
@@ -600,6 +627,12 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     private void handleHandshake(JSObject packet) {
         String deviceId = packet.getString("deviceId");
+        if (!secureSessionVerified || packet.getString("publicKey") == null || packet.getString("publicKey").isEmpty()
+            || packet.getString("signingPublicKey") == null || packet.getString("signingPublicKey").isEmpty()) {
+            notifyConnectionFailed("Secure PasiHai peer identity is missing or unverified.");
+            disconnect();
+            return;
+        }
         if (isDeviceBlocked(deviceId)) {
             sendError("Device blocked");
             return;
@@ -623,6 +656,12 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     private void handleHandshakeResponse(JSObject packet) {
         String deviceId = packet.getString("deviceId");
+        if (!secureSessionVerified || packet.getString("publicKey") == null || packet.getString("publicKey").isEmpty()
+            || packet.getString("signingPublicKey") == null || packet.getString("signingPublicKey").isEmpty()) {
+            notifyConnectionFailed("Secure PasiHai peer identity is missing or unverified.");
+            disconnect();
+            return;
+        }
         addTrustedDevice(deviceId, packet.getString("deviceName"),
             packet.getString("publicKey"), packet.getString("signingPublicKey"), 1);
         updateDeviceLastSeen(deviceId);
@@ -761,19 +800,24 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     private void notifyConnectionSuccess() {
-        if (disconnectHandlerCall != null) {
-            disconnectHandlerCall.resolve(new JSObject().put("connected", true));
-            disconnectHandlerCall = null;
+        JSObject connection = new JSObject()
+            .put("connected", true)
+            .put("deviceId", connectedDevice != null ? connectedDevice.getAddress() : null)
+            .put("deviceName", connectedDevice != null ? connectedDevice.getName() : null);
+        if (connectCall != null) {
+            connectCall.resolve(connection);
+            connectCall = null;
         }
-        notifyListeners("bluetoothConnected", new JSObject()
-            .put("deviceId", connectedDevice.getAddress())
-            .put("deviceName", connectedDevice.getName()));
+        if (connectedDevice != null) {
+            notifyListeners("bluetoothConnected", connection);
+        }
     }
 
     private void notifyConnectionFailed(String error) {
-        if (disconnectHandlerCall != null) {
-            disconnectHandlerCall.reject(error);
-            disconnectHandlerCall = null;
+        currentState = STATE_DISCONNECTED;
+        if (connectCall != null) {
+            connectCall.reject(error);
+            connectCall = null;
         }
         notifyListeners("bluetoothConnectionFailed", new JSObject().put("error", error));
     }

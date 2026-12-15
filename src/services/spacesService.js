@@ -1146,9 +1146,12 @@ export const spacesService = {
   },
 
   /* Mafunzo halisi (warsha/replays Mafunzo/Elimu) */
-  async getChannelLearning() {
-    const rows = await spacesRepository.getLearning()
-    return rows.map((r) => ({
+  async getChannelLearning(spaceId = null) {
+    const rows = await spacesRepository.getLearning(spaceId)
+    /* Mock hurejesha array; live hurejesha { items }. Bila kuunganisha shape
+       .map() ingeanguka kwenye live (rows.map is not a function). */
+    const list = Array.isArray(rows) ? rows : Array.isArray(rows?.items) ? rows.items : []
+    return list.map((r) => ({
       id: r.id,
       title: r.title,
       host: r.host,
@@ -1330,10 +1333,17 @@ export const spacesService = {
     if (!acc.canManage && acc.role !== 'Moderator') return { changed: false, reason: 'denied' }
     const gate = await this._privatePostGate(spaceId, postId, 'edit', userId)
     if (!gate.ok) return { changed: false, reason: gate.reason }
-    const res = contentRepository.setPostStatus(spaceId, postId, decision)
-    if (!res.changed) return { changed: false, reason: 'not-found' }
-    spacesRepository.logAudit(spaceId, 'ukaguzi', `Chapisho ${postId} → ${decision}`)
-    return { changed: true, status: decision, label: POST_STATUS_LABEL[decision] }
+    const res = await contentRepository.setPostStatus(spaceId, postId, decision)
+    if (!res?.changed) return { changed: false, reason: res?.reason || 'not-found' }
+    let auditLogged = false
+    try {
+      const audit = await spacesRepository.logAudit(spaceId, 'ukaguzi', `Chapisho ${postId} → ${decision}`)
+      auditLogged = audit?.ok !== false && audit?.logged !== false
+    } catch {
+      // The status write already succeeded; report the partial success honestly.
+      auditLogged = false
+    }
+    return { changed: true, status: decision, label: POST_STATUS_LABEL[decision], auditLogged }
   },
   /* ── C2: vitendo vya usimamizi wa machapisho (ruhusa + ukaguzi) ── */
   async setWorkspacePostStatus(spaceId, postId, status, userId = null) {
@@ -1345,8 +1355,8 @@ export const spacesService = {
     if (!allowed) return { changed: false, reason: 'denied' }
     const gate = await this._privatePostGate(spaceId, postId, status === 'published' ? 'edit' : 'delete', userId)
     if (!gate.ok) return { changed: false, reason: gate.reason }
-    const res = contentRepository.setPostStatus(spaceId, postId, status)
-    if (!res.changed) return { changed: false, reason: 'not-found' }
+    const res = await contentRepository.setPostStatus(spaceId, postId, status)
+    if (!res?.changed) return { changed: false, reason: res?.reason || 'not-found' }
     return { changed: true, status, label: POST_STATUS_LABEL[status] || status }
   },
 
@@ -1356,10 +1366,10 @@ export const spacesService = {
     try {
       const cfg = await spacesRepository.getPrivateConfig?.(spaceId)
       if (cfg?.config) {
-        const res = contentRepository.setPostSchedule(spaceId, postId, String(scheduledFor))
+        const res = await contentRepository.setPostSchedule(spaceId, postId, String(scheduledFor))
         return {
           changed: false,
-          reason: res.reason || 'schedule_unsupported',
+          reason: res?.reason || 'schedule_unsupported',
           worker: false,
           automatic: false,
           note: 'Hakuna worker. Chapisho lililoratibiwa halichapishwi kiotomatiki.',
@@ -1382,8 +1392,8 @@ export const spacesService = {
     } catch {
       scheduleNote = null
     }
-    const res = contentRepository.setPostSchedule(spaceId, postId, String(scheduledFor))
-    if (!res.changed) return { changed: false, reason: 'not-found' }
+    const res = await contentRepository.setPostSchedule(spaceId, postId, String(scheduledFor))
+    if (!res?.changed) return { changed: false, reason: res?.reason || 'not-found' }
     return {
       changed: true,
       status: 'scheduled',
@@ -1401,8 +1411,8 @@ export const spacesService = {
     if (!perms.includes('publish:posts')) return { changed: false, reason: 'denied' }
     const gate = await this._privatePostGate(spaceId, postId, 'edit', userId)
     if (!gate.ok) return { changed: false, reason: gate.reason }
-    const res = contentRepository.duplicatePost(spaceId, postId)
-    if (!res.changed) return { changed: false, reason: res.reason || 'not-found' }
+    const res = await contentRepository.duplicatePost(spaceId, postId)
+    if (!res?.changed) return { changed: false, reason: res?.reason || 'not-found' }
     return { changed: true, id: res.item.id, status: 'draft', label: POST_STATUS_LABEL.draft }
   },
 
@@ -1757,7 +1767,9 @@ export const spacesService = {
     const space = await this._spaceAny(spaceId)
     if (!space) return { state: 'missing', items: [] }
     const canReview = space.membership?.owned === true || (space.team || []).some((t) => t.userId === 'me' && ['Owner', 'Admin'].includes(t.role))
-    return { state: 'ok', canReview, items: spacesRepository.listJoinRequests(spaceId) }
+    const items = await spacesRepository.listJoinRequests(spaceId)
+    if (!Array.isArray(items)) throw new Error('Orodha ya maombi haikuthibitishwa na server.')
+    return { state: 'ok', canReview, items }
   },
 
   async reviewJoinRequest(spaceId, userId, decision) {
@@ -1838,7 +1850,16 @@ export const spacesService = {
     return spacesRepository.transferOwnership(spaceId, newOwnerId)
   },
   async setEmergency(spaceId, patch) {
-    return spacesRepository.setEmergency(spaceId, patch)
+    const res = await spacesRepository.setEmergency(spaceId, patch)
+    if (!res?.changed) return res
+    /* CommunityHome na CommunityManage husoma config.emergency (config ya
+       jumuiya), wakati RPC ya live huandika jedwali la community_emergency.
+       Andika snapshot ile ile kwenye config ili hali isomeke baada ya reload. */
+    const saved = await this.setCommunityConfig(spaceId, { emergency: res.emergency })
+    if (!saved?.changed) {
+      throw new Error('Dharura imewekwa lakini hali ya jumuiya haikuthibitishwa. Pakia upya.')
+    }
+    return res
   },
   async getEmergency(spaceId) {
     const cfg = await this.getCommunityConfig(spaceId)
