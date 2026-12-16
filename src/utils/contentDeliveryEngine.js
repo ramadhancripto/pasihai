@@ -72,6 +72,7 @@ class ContentDeliveryEngine {
 
     // Start processing queue
     this.startProcessing()
+    this.initialized = true
 
     console.log('[ContentDeliveryEngine] Initialized')
     return true
@@ -163,13 +164,14 @@ class ContentDeliveryEngine {
     const recipients = []
 
     // Get author's social graph
-    const socialGraph = await this.getSocialGraph(content.authorId)
+    const socialGraph = await this.getSocialGraph(authorId)
 
     // Direct followers (explicit interest)
     for (const follower of socialGraph.followers) {
-      if (!isDeviceBlocked(follower.userId) && !isDeviceBlocked(content.authorId)) {
+      const uid = follower.userId ?? follower.follower_id
+      if (uid && !isDeviceBlocked(uid) && !isDeviceBlocked(authorId)) {
         recipients.push({
-          userId: follower.userId,
+          userId: uid,
           interestType: 'EXPLICIT_FOLLOW',
           interestWeight: INTEREST_WEIGHTS.EXPLICIT_FOLLOW,
           relationship: 'follower'
@@ -179,9 +181,10 @@ class ContentDeliveryEngine {
 
     // Friends (mutual follows - strong interest)
     for (const friend of socialGraph.friends) {
-      if (!isDeviceBlocked(friend.userId) && !isDeviceBlocked(content.authorId)) {
+      const uid = friend.userId ?? friend.user_id
+      if (uid && !isDeviceBlocked(uid) && !isDeviceBlocked(authorId)) {
         recipients.push({
-          userId: friend.userId,
+          userId: uid,
           interestType: 'STRONG_INTERACTION',
           interestWeight: INTEREST_WEIGHTS.STRONG_INTERACTION,
           relationship: 'friend'
@@ -546,23 +549,27 @@ class ContentDeliveryEngine {
   }
 
   /**
-   * Check if user is online
+   * Check if user has a recent device_discovery heartbeat (within 5 min).
+   * Note: profiles has no last_seen column in current migrations.
    */
   async isUserOnline(userId) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
-      const { data } = await supabase
-        .from('profiles')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !userId) return false
+      const { data, error } = await supabase
+        .from('device_discovery')
         .select('last_seen')
         .eq('user_id', userId)
-        .single()
+        .order('last_seen', { ascending: false })
+        .limit(1)
+        .maybeSingle()
 
-      if (!data) return false
+      if (error || !data?.last_seen) return false
 
       const lastSeen = new Date(data.last_seen).getTime()
       const fiveMinutesAgo = Date.now() - 5 * 60 * 1000
 
-      return data.last_seen > fiveMinutesAgo
+      return Number.isFinite(lastSeen) && lastSeen > fiveMinutesAgo
     } catch {
       return false
     }
@@ -573,7 +580,8 @@ class ContentDeliveryEngine {
    */
   async getSocialGraph(userId) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !userId) return { followers: [], friends: [] }
 
       // Get followers
       const { data: followers } = await supabase
@@ -599,7 +607,8 @@ class ContentDeliveryEngine {
    */
   async getGroupMembers(groupId) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !groupId) return []
       const { data } = await supabase
         .from('chat_participants')
         .select('user_id, role, status')
@@ -616,7 +625,8 @@ class ContentDeliveryEngine {
    */
   async getCommunityMembers(communityId) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !communityId) return []
       const { data } = await supabase
         .from('space_members')
         .select('user_id, role, status')
@@ -633,7 +643,8 @@ class ContentDeliveryEngine {
    */
   async getChannelFollowers(channelId) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !channelId) return []
       const { data } = await supabase
         .from('follows')
         .select('follower_id, profiles!follower_id(username, display_name, avatar_tone)')
@@ -673,7 +684,8 @@ class ContentDeliveryEngine {
    */
   async getInteractionScore(userId1, userId2) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !userId1 || !userId2) return 0
       const { data } = await supabase.rpc('get_interaction_score', {
         p_user1: userId1,
         p_user2: userId2
@@ -685,18 +697,22 @@ class ContentDeliveryEngine {
   }
 
   /**
-   * Get content type preference for user
+   * Get content type preference for user (reads profiles.prefs.contentTypePreferences;
+   * avoids querying non-existent user_content_preferences table until migrated).
    */
   async getContentTypePreference(userId, contentType) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !userId || !contentType) return 0.5
       const { data } = await supabase
-        .from('user_content_preferences')
-        .select('preference_score')
+        .from('profiles')
+        .select('prefs')
         .eq('user_id', userId)
-        .eq('content_type', contentType)
-        .single()
-      return data?.preference_score || 0.5
+        .maybeSingle()
+      const score = data?.prefs?.contentTypePreferences?.[contentType]
+      return typeof score === 'number' && Number.isFinite(score)
+        ? Math.max(0, Math.min(1, score))
+        : 0.5
     } catch {
       return 0.5
     }
@@ -707,7 +723,8 @@ class ContentDeliveryEngine {
    */
   async getRelationshipStrength(userId1, userId2) {
     try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
+      const { supabase } = await import('../lib/supabaseClient.js')
+      if (!supabase || !userId1 || !userId2) return 0
       const { data } = await supabase.rpc('get_relationship_strength', {
         p_user1: userId1,
         p_user2: userId2
@@ -724,16 +741,13 @@ class ContentDeliveryEngine {
   calculateContentQuality(content) {
     let score = 0.5 // Base score
 
-    // Has media
+    // Has media (counted once)
     if (content.mediaUrl || content.media) score += 0.1
 
     // Has substantial text
     const textLength = (content.text || '').length
     if (textLength > 100) score += 0.1
     else if (textLength > 50) score += 0.05
-
-    // Has media
-    if (content.mediaUrl || content.media) score += 0.1
 
     // Has hashtags/topics
     if (content.hashtags && content.hashtags.length > 0) score += 0.05
@@ -759,76 +773,10 @@ class ContentDeliveryEngine {
   }
 
   /**
-   * Check if user is online
-   */
-  async isUserOnline(userId) {
-    try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
-      const { data } = await supabase
-        .from('profiles')
-        .select('last_seen')
-        .eq('user_id', userId)
-        .single()
-
-      if (!data) return false
-
-      const lastSeen = new Date(data.last_seen).getTime()
-      const fiveMinutesAgo = Date.now() - 5 * 60 * 1000
-
-      return data.last_seen > fiveMinutesAgo
-    } catch {
-      return false
-    }
-  }
-
-  /**
-   * Get user's content type preference
-   */
-  async getContentTypePreference(userId, contentType) {
-    try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
-      const { data } = await supabase
-        .from('user_content_preferences')
-        .select('preference_score')
-        .eq('user_id', userId)
-        .eq('content_type', contentType)
-        .single()
-      return data?.preference_score || 0.5
-    } catch {
-      return 0.5
-    }
-  }
-
-  /**
-   * Get relationship strength
-   */
-  async getRelationshipStrength(userId1, userId2) {
-    try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
-      const { data } = await supabase.rpc('get_relationship_strength', {
-        p_user1: userId1,
-        p_user2: userId2
-      })
-      return data || 0
-    } catch {
-      return 0
-    }
-  }
-
-  /**
-   * Calculate interaction score
+   * Calculate interaction score (alias delegating to getInteractionScore)
    */
   async calculateInteractionScore(userId1, userId2) {
-    try {
-      const { supabase } = await import('../../lib/supabaseClient.js')
-      const { data } = await supabase.rpc('get_interaction_score', {
-        p_user1: userId1,
-        p_user2: userId2
-      })
-      return data || 0
-    } catch {
-      return 0
-    }
+    return this.getInteractionScore(userId1, userId2)
   }
 
   /**
@@ -839,9 +787,9 @@ class ContentDeliveryEngine {
       if (typeof localStorage !== 'undefined') {
         const stored = localStorage.getItem('pasihai_user_interests')
         if (stored) {
-          const interests = JSON.parse(stored)
-          for (const [userId, interests] of Object.entries(interests)) {
-            this.userInterests.set(userId, interests)
+          const parsed = JSON.parse(stored)
+          for (const [userId, profile] of Object.entries(parsed)) {
+            this.userInterests.set(userId, profile)
           }
         }
       }
@@ -855,6 +803,7 @@ class ContentDeliveryEngine {
    */
   async saveUserInterests() {
     try {
+      if (typeof localStorage === 'undefined') return
       const interests = Object.fromEntries(this.userInterests)
       localStorage.setItem('pasihai_user_interests', JSON.stringify(interests))
     } catch (e) {

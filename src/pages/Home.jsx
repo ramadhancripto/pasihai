@@ -79,6 +79,36 @@ function PendingPosts({ version, onSynced }) {
             <strong>{a.status === STATUS.FAILED ? 'Haijasawazishwa' : 'Inasubiri kusawazishwa'}</strong>
             <p>{a.payload.draft.text}</p>
             {a.status === STATUS.FAILED && a.lastError && <small>{a.lastError}</small>}
+            {a.status === STATUS.FAILED && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="psh-btn psh-btn--sm"
+                  onClick={async () => {
+                    try {
+                      await outboxManager.retryAction(a.id)
+                      const { syncEngine } = await import('../utils/syncEngine.js')
+                      await syncEngine.processQueue()
+                      setRevision((n) => n + 1)
+                    } catch {
+                      setRevision((n) => n + 1)
+                    }
+                  }}
+                >
+                  Jaribu tena
+                </button>
+                <button
+                  type="button"
+                  className="psh-btn psh-btn--sm"
+                  onClick={async () => {
+                    await outboxManager.remove?.(a.id).catch(() => outboxManager.markCancelled?.(a.id))
+                    setRevision((n) => n + 1)
+                  }}
+                >
+                  Ondoa
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

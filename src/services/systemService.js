@@ -96,7 +96,7 @@ export const systemService = {
     return {
       scenario,
       connection: { ...connection, label: connection.label || STATE_LABEL[connection.state] },
-      dataSaved: { total: brief.total, unit: brief.unit, cache: brief.cache },
+      dataSaved: { total: brief.total, unit: brief.unit || 'MB', cache: brief.cache },
       relay: { localMesh, internetRelay },
       transports,
       queue: summarizeQueue(queue),
@@ -115,8 +115,22 @@ export const systemService = {
   },
 
   /* ── Relay (sera: ujumbe mfupi pekee · ≤5 MB/siku) ──────── */
+  async getHaiPoints() {
+    if (!systemRepository.getHaiPoints) {
+      return { balance: 0, rate: 5, unit: 'MB per point', transactions: [] }
+    }
+    return systemRepository.getHaiPoints()
+  },
+
+  async getMBBalance() {
+    if (!systemRepository.getMBBalance) {
+      return { relay: 0, saved: 0, mesh: 0, total: 0, dailyRelayUsed: 0, dailyRelayLimit: 3 }
+    }
+    return systemRepository.getMBBalance()
+  },
+
   async getRelay() {
-    const [policy, localMesh, internetRelay, messages, choices, transports, connection, dataSaved] =
+    const [policy, localMesh, internetRelay, messages, choices, transports, connection, dataSaved, haiPoints] =
       await Promise.all([
         systemRepository.getRelayPolicy(),
         systemRepository.getLocalMesh(),
@@ -126,12 +140,14 @@ export const systemService = {
         systemRepository.getTransports(),
         systemRepository.getConnection(),
         systemRepository.getDataSaved('today'),
+        this.getHaiPoints().catch(() => null),
       ])
 
     return {
       policy,
       localMesh,
       internetRelay,
+      haiPoints,
       messages: [...messages].sort((a, b) => a.priority - b.priority),
       choices,
       transports,

@@ -28,6 +28,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -289,13 +290,13 @@ public class PasihaiWifiDirectPlugin extends Plugin {
             }
             if (scanCall != null) {
                 JSObject result = new JSObject();
-                List<JSObject> deviceList = new ArrayList<>();
+                JSArray deviceList = new JSArray();
                 for (WifiP2pDevice device : discoveredDevices) {
                     JSObject d = new JSObject();
                     d.put("id", device.deviceAddress);
                     d.put("name", device.deviceName);
                     d.put("status", getDeviceStatus(device.status));
-                    deviceList.add(d);
+                    deviceList.put(d);
                 }
                 result.put("devices", deviceList);
                 scanCall.resolve(result);

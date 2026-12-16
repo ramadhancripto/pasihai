@@ -46,7 +46,7 @@ const MESSAGE_TYPES = {
   ERROR: 'error',
   FILE_START: 'file_start',
   CHUNK_DATA: 'chunk_data',
-  CHUNK_ACK: 'chunk_ack_file',
+  FILE_CHUNK_ACK: 'chunk_ack_file',
   FILE_COMPLETE: 'file_complete',
   FILE_RESUME: 'file_resume',
   FILE_ACK: 'file_ack'
@@ -90,12 +90,12 @@ class WiFiDirectTransport {
   }
 
   /**
-   * Check if Wi-Fi Direct is supported on this platform
+   * Check if Wi-Fi Direct is supported on this platform.
+   * No standard browser Wi-Fi Direct API exists; native platforms use
+   * wifiDirectTransportAndroid.js / wifiDirectTransportIOS.js via Capacitor.
    */
   static isSupported() {
-    return typeof navigator !== 'undefined' &&
-           (navigator.wifiDirect !== undefined ||
-            (navigator.wifi && navigator.wifi.direct) !== undefined)
+    return false
   }
 
   isSupported() {
@@ -124,89 +124,29 @@ class WiFiDirectTransport {
    * Initialize Wi-Fi Direct transport
    */
   async initialize() {
-    if (!WiFiDirectTransport.isSupported()) {
-      console.warn('[WiFiDirectTransport] Wi-Fi Direct not supported - platform-specific implementation needed')
-      return true
-    }
-
-    try {
-      // Request device with PasiHai service
-      // This is a placeholder - actual implementation would use platform-specific APIs
-      // Web Wi-Fi Direct API is not standardized yet, so this is a placeholder
-      // that would need platform-specific implementation
-
-      this.state = 'disconnected'
-      console.log('[WiFiDirectTransport] Initialized (placeholder)')
-      return true
-    } catch (error) {
-      this.state = 'error'
-      throw error
-    }
+    this.state = 'error'
+    const error = new Error('Wi-Fi Direct is not supported in a web browser; use the native Android/iOS transport.')
+    error.code = 'UNSUPPORTED_TRANSPORT'
+    throw error
   }
 
   /**
    * Scan for nearby PasiHai devices
    */
-  async scanForDevices(timeoutMs = 20000) {
-    if (!WiFiDirectTransport.isSupported()) {
-      throw new Error('Wi-Fi Direct not supported')
-    }
-
-    return new Promise((resolve, reject) => {
-      const devices = new Map()
-      const scanTimeout = setTimeout(() => {
-        stopScan()
-        resolve(Array.from(devices.values()))
-      }, timeoutMs)
-
-      const stopScan = () => {
-        clearTimeout(scanTimeout)
-        // Platform-specific stop scan
-      }
-
-      // This is a placeholder - actual implementation would use
-      // platform-specific Wi-Fi Direct APIs
-      console.warn('[WiFiDirectTransport] Scan not implemented - platform-specific implementation needed')
-      stopScan()
-      resolve(Array.from(devices.values()))
-    })
+  async scanForDevices() {
+    const error = new Error('Wi-Fi Direct scan is not supported in a web browser; use the native Android/iOS transport.')
+    error.code = 'UNSUPPORTED_TRANSPORT'
+    throw error
   }
 
   /**
    * Connect to a specific device
    */
-  async connect(device) {
-    if (this.state === 'connected' && this.peer === device) {
-      return true
-    }
-
-    if (this.state === 'connecting') {
-      throw new Error('Already connecting')
-    }
-
-    if (isDeviceBlocked(device.id)) {
-      throw new Error('Device is blocked')
-    }
-
-    this.state = 'connecting'
-    this.peer = device
-
-    try {
-      // Platform-specific connection logic would go here
-      // This is a placeholder for the actual implementation
-      this.state = 'connected'
-      this.peer = device
-
-      // Perform handshake
-      await this.performHandshake()
-
-      this.reconnectAttempts = 0
-      this.startHeartbeat()
-      return true
-    } catch (error) {
-      this.state = 'disconnected'
-      throw error
-    }
+  async connect() {
+    this.state = 'disconnected'
+    const error = new Error('Wi-Fi Direct connection is not supported in a web browser; use the native Android/iOS transport.')
+    error.code = 'UNSUPPORTED_TRANSPORT'
+    throw error
   }
 
   /**

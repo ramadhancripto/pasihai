@@ -1158,14 +1158,15 @@ export const supabaseChatRepository = {
       .select('user_id, role, status, permissions, joined_at')
       .eq('conversation_id', convId)
       .order('joined_at', { ascending: true })
-    if (error) { handleError(error, 'getGroupMembers'); return [] }
+    if (error) throw parseSupabaseError(error, 'getGroupMembers')
     const ids = [...new Set((data || []).map((r) => r.user_id))]
     let names = {}
     if (ids.length) {
-      const { data: rows } = await supabase
+      const { data: rows, error: profileErr } = await supabase
         .from('profiles')
         .select('user_id, username, display_name')
         .in('user_id', ids)
+      if (profileErr) throw parseSupabaseError(profileErr, 'getGroupMembers.profiles')
       names = Object.fromEntries((rows || []).map((pr) => [pr.user_id, pr.display_name || pr.username || null]))
     }
     return (data || []).map((r) => ({
@@ -1371,7 +1372,41 @@ export const supabaseChatRepository = {
 
   /* ── WRITE: Create media message ──────────────────────────── */
   async createMediaMessage(convId, media = {}) {
-    return this.sendMessage(convId, { kind: media.type || 'image', text: media.caption || '' }, media.url, media.type)
+    if (media?.file) {
+      return this.attachMedia(convId, { file: media.file, text: media.caption || media.text || '' })
+    }
+    const allowedTypes = new Set(['image', 'video', 'audio', 'file'])
+    const mediaType = media?.type || media?.mediaType || 'image'
+    const mediaUrl = typeof media?.url === 'string' ? media.url.trim() : ''
+    if (!convId) throw new ValidationError('Mazungumzo hayajachaguliwa.')
+    if (!allowedTypes.has(mediaType)) throw new ValidationError('Aina ya media haikubaliki.')
+    if (!mediaUrl) throw new ValidationError('URL ya media au faili inahitajika.')
+    const { user } = await requireUser('Kutuma media')
+    const { data: participation, error: pErr } = await supabase
+      .from('chat_participants')
+      .select('user_id')
+      .eq('conversation_id', convId)
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .maybeSingle()
+    if (pErr) throw parseSupabaseError(pErr, 'createMediaMessage.membership')
+    if (!participation) throw new Error('Huna ruhusa ya kutuma kwenye mazungumzo haya.')
+    const caption = String(media.caption ?? media.text ?? '').trim()
+    const { data: message, error } = await supabase
+      .from('chat_messages')
+      .insert({
+        conversation_id: convId,
+        sender_id: user.id,
+        text: caption || null,
+        media_url: mediaUrl,
+        media_type: mediaType,
+      })
+      .select('id, text, sender_id, media_url, media_type, reply_to_id, created_at, client_id')
+      .single()
+    if (error) throw parseSupabaseError(error, 'createMediaMessage')
+    if (!message?.id) throw new Error('Server haikuthibitisha ujumbe wa media.')
+    const ui = toUiMessage(message, user.id)
+    return { ...ui, mediaPath: mediaUrl, mediaUrl: await this.resolveMediaUrl(mediaUrl) }
   },
 
   /* ── WRITE: Attach media ──────────────────────────────────── */
@@ -1399,7 +1434,10 @@ export const supabaseChatRepository = {
     if (pErr) throw new Error(`Ruhusa ya mazungumzo haijathibitishwa: ${pErr.message}`)
     if (!participation) throw new Error('Huna ruhusa ya kutuma kwenye mazungumzo haya.')
 
-    const path = `${convId}/${crypto.randomUUID()}.${details.extension}`
+    const uuid = typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : (await import('../../utils/transmissionProtocol.js')).generateUUID()
+    const path = `${convId}/${uuid}.${details.extension}`
     const { error: upErr } = await supabase.storage
       .from(CHAT_MEDIA_BUCKET)
       .upload(path, file, { contentType: details.mimeType, upsert: false })
@@ -1451,12 +1489,13 @@ export const supabaseChatRepository = {
     const digits = String(number).replace(/\D/g, '')
     if (!digits || !isSupabaseLive || !supabase) return []
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('profiles')
         .select('user_id, username, display_name, avatar_tone')
         .or(`username.ilike.%${digits}%,display_name.ilike.%${digits}%`)
         .is('deleted_at', null)
         .limit(5)
+      if (error) throw error
 
       return (data || []).map(p => ({
         accountId: p.user_id,
@@ -1465,8 +1504,7 @@ export const supabaseChatRepository = {
         avatarTone: p.avatar_tone || 'green',
       }))
     } catch (err) {
-      handleError(err, 'lookupNumber')
-      return []
+      throw parseSupabaseError(err, 'lookupNumber')
     }
   },
 

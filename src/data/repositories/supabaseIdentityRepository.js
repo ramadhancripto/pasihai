@@ -65,6 +65,8 @@ function mapProfileToEntity(row, relationship = null) {
     handle: `@${row.username}`,
     type: row.entity_type || 'person',
     avatarTone: row.avatar_tone || 'green',
+    avatarUrl: row.avatar_url || null,
+    coverUrl: row.cover_url || null,
     bio: row.bio || '',
     location: row.location || '',
     prefs: row.prefs && typeof row.prefs === 'object' ? row.prefs : {},
@@ -229,7 +231,7 @@ export const supabaseIdentityRepository = {
       const pattern = `%${term}%`
       const { data, error } = await supabase
         .from('profiles')
-        .select('user_id, display_name, username, avatar_url, user_type')
+        .select('user_id, display_name, username, avatar_url, entity_type')
         .or(`display_name.ilike.${pattern},username.ilike.${pattern}`)
         .is('deleted_at', null)
         .limit(limit)
@@ -241,7 +243,7 @@ export const supabaseIdentityRepository = {
         name: r.display_name || r.username || 'Mtumiaji',
         handle: r.username ? `@${r.username}` : '',
         avatarUrl: r.avatar_url || null,
-        type: r.user_type || 'person',
+        type: r.entity_type || 'person',
       }))
     } catch (err) {
       throw parseSupabaseError(err, 'searchUsers')
@@ -426,8 +428,9 @@ export const supabaseIdentityRepository = {
       if (uploadError) throw uploadError
 
       const { data: urlData } = supabase.storage.from('profile-media').getPublicUrl(path)
-      const url = urlData?.publicUrl
-      if (!url) throw new Error('URL haipatikani')
+      const baseUrl = urlData?.publicUrl
+      if (!baseUrl) throw new Error('URL haipatikani')
+      const url = `${baseUrl}?v=${Date.now()}`
       const profile = await this.updateProfile({ avatarUrl: url }, { expectedUserId: user.id })
       if (!profile) throw new ConflictError('Picha imepakiwa, lakini server haikuthibitisha sasisho la wasifu.')
       return { url }
@@ -445,7 +448,7 @@ export const supabaseIdentityRepository = {
     if (!isSupabaseLive || !supabase) throw new NetworkError('Upakiaji wa cover haupatikani.')
     const { user } = await requireCurrentSession('uploadCover')
     if (!file) throw new ValidationError('Chagua cover kwanza.')
-    if (file.size > 10 * 1024 * 1024) throw new ValidationError('Picha ni kubwa sana (max 10MB)')
+    if (file.size > 5 * 1024 * 1024) throw new ValidationError('Picha ni kubwa sana (max 5MB)')
     if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
       throw new ValidationError('Tumia picha ya JPEG, PNG, WebP au GIF.')
     }
@@ -459,8 +462,9 @@ export const supabaseIdentityRepository = {
       if (uploadError) throw uploadError
 
       const { data: urlData } = supabase.storage.from('profile-media').getPublicUrl(path)
-      const url = urlData?.publicUrl
-      if (!url) throw new Error('URL haipatikani')
+      const baseUrl = urlData?.publicUrl
+      if (!baseUrl) throw new Error('URL haipatikani')
+      const url = `${baseUrl}?v=${Date.now()}`
 
       const { data: profile, error: updateError } = await supabase
         .from('profiles')

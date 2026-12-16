@@ -10,7 +10,9 @@ Object.assign(process.env, {
   VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_comments_test',
 })
 let online = true
-Object.defineProperty(navigator, 'onLine', { get: () => online })
+if (!globalThis.navigator) Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: {} })
+Object.defineProperty(globalThis.navigator, 'onLine', { configurable: true, get: () => online })
+if (typeof globalThis.WebSocket === 'undefined') globalThis.WebSocket = class { static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3; close() {} }
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true, ws: false }, appType: 'custom' })
 try {

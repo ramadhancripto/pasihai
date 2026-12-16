@@ -14,6 +14,7 @@ import { useState } from 'react'
 
 import useAsyncData from '../../hooks/useAsyncData.js'
 import useAsyncResult from '../../hooks/useAsyncResult.js'
+import { isSupabaseLive } from '../../lib/supabaseClient.js'
 import { systemService } from '../../services/systemService.js'
 import { formatMb } from '../../utils/format.js'
 import { downloadStoredResource } from '../../utils/downloadStoredResource.js'
@@ -95,7 +96,15 @@ const STATE_TONE = {
 
 export function DataSavedBody({ view, scope, onScope, onToast }) {
   if (!view) return null
-  const { breakdown, impact, cache } = view
+  const breakdown = Array.isArray(view.breakdown) ? view.breakdown : []
+  const impact = Array.isArray(view.impact) ? view.impact : []
+  const cache = {
+    savedItems: view.cache?.savedItems ?? 0,
+    savedMb: view.cache?.savedMb ?? 0,
+    cachedItems: view.cache?.cachedItems ?? view.cache?.entries ?? 0,
+    cachedMb: view.cache?.cachedMb ?? view.cache?.sizeMb ?? 0,
+    note: view.cache?.note || '',
+  }
 
   return (
     <div className="psh-panelstack">
@@ -157,7 +166,9 @@ export function DataSavedBody({ view, scope, onScope, onToast }) {
 
       <p className="psh-panelstack__foot">
         <IconDatabase size={16} />
-        Namba hizi ni za majaribio. Uhasibu halisi wa bytes utakuja kupitia service ileile.
+        {isSupabaseLive
+          ? 'Namba hizi zinasomwa kutoka salio la seva (mb_balances) na hifadhi ya kifaa.'
+          : 'Namba hizi ni za majaribio (mock mode). Uhasibu halisi unasomwa ukiwa umeunganishwa na Supabase.'}
       </p>
     </div>
   )
@@ -165,9 +176,18 @@ export function DataSavedBody({ view, scope, onScope, onToast }) {
 
 export function DataSavedPanel({ onToast }) {
   const [scope, setScope] = useState('today')
-  const view = useAsyncData(() => systemService.getDataSaved(scope), [scope])
+  const result = useAsyncResult(() => systemService.getDataSaved(scope), [scope])
+  if (result.loading && !result.data) return <p role="status" className="psh-note">Inapakia takwimu za data…</p>
+  if (result.error) {
+    return (
+      <div className="psh-panelstack" role="alert">
+        <p className="psh-note">{result.error.message || 'Takwimu za data hazikupakiwa.'}</p>
+        <button type="button" className="psh-btn psh-btn--sm" onClick={result.reload}>Jaribu tena</button>
+      </div>
+    )
+  }
 
-  return <DataSavedBody view={view} scope={scope} onScope={setScope} onToast={onToast} />
+  return <DataSavedBody view={result.data} scope={scope} onScope={setScope} onToast={onToast} />
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -512,6 +532,40 @@ export function RelayBody({ view, onEnable, onLimit, onChoice, onRelayMessage, o
         ))}
       </ul>
 
+      {/* ── Hai Points (salio la seva · 1 pt = 5 MB) ───────── */}
+      {view.haiPoints ? (
+        <>
+          <h3 className="psh-panelstack__h">Hai Points</h3>
+          <ul className="psh-kv">
+            <li>
+              <span>Salio la sasa</span>
+              <strong>{view.haiPoints.balance ?? 0} pts</strong>
+            </li>
+            <li>
+              <span>Kiwango cha ubadilishaji</span>
+              <strong>1 pt = {view.haiPoints.rate ?? 5} MB</strong>
+            </li>
+            <li>
+              <span>Miamala iliyorekodiwa</span>
+              <strong>{view.haiPoints.transactions?.length ?? 0}</strong>
+            </li>
+          </ul>
+          {view.haiPoints.transactions?.length > 0 ? (
+            <ul className="psh-sys-break">
+              {view.haiPoints.transactions.slice(0, 5).map((tx) => (
+                <li key={tx.id}>
+                  <span className="psh-sys-break__text">
+                    <span className="psh-sys-break__label">{tx.kind || 'Muamala'}</span>
+                    <span className="psh-sys-break__hint">{tx.note || tx.at}</span>
+                  </span>
+                  <strong>{tx.amount >= 0 ? `+${tx.amount}` : tx.amount} pts</strong>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+
       {/* ── Ufafanuzi: Relay ≠ Data Saved ──────────────────── */}
       <h3 className="psh-panelstack__h">Relay Data Used ≠ Data Saved</h3>
       <ul className="psh-kv">
@@ -542,31 +596,52 @@ export function RelayBody({ view, onEnable, onLimit, onChoice, onRelayMessage, o
 
 export function RelayPanel({ onToast }) {
   const [view, setView] = useState(null)
-  const initial = useAsyncData(() => systemService.getRelay(), [])
-  const shown = view || initial
+  const initial = useAsyncResult(() => systemService.getRelay(), [])
+  const shown = view || initial.data
+  if (initial.loading && !shown) return <p role="status" className="psh-note">Inapakia mipangilio ya Relay…</p>
+  if (initial.error && !shown) {
+    return (
+      <div className="psh-panelstack" role="alert">
+        <p className="psh-note">{initial.error.message || 'Mipangilio ya Relay haikupakiwa.'}</p>
+        <button type="button" className="psh-btn psh-btn--sm" onClick={initial.reload}>Jaribu tena</button>
+      </div>
+    )
+  }
   if (!shown) return null
 
   const reload = async () => setView(await systemService.getRelay())
 
   const setEnable = async (on) => {
-    await systemService.setInternetRelayEnabled(on)
-    onToast?.(
-      on
-        ? 'Internet Relay imewashwa — ujumbe mfupi pekee, hadi kikomo ulichochagua'
-        : 'Internet Relay imezimwa',
-    )
-    await reload()
+    try {
+      await systemService.setInternetRelayEnabled(on)
+      onToast?.(
+        on
+          ? 'Internet Relay imewashwa — ujumbe mfupi pekee, hadi kikomo ulichochagua'
+          : 'Internet Relay imezimwa',
+      )
+      await reload()
+    } catch (error) {
+      onToast?.(error?.message || 'Imeshindikana kubadilisha hali ya Internet Relay.')
+    }
   }
 
   const setLimit = async (mb) => {
-    const res = await systemService.setRelayDailyLimit(mb)
-    onToast?.(res.ok ? res.message : `Imekataliwa: ${res.message}`)
-    await reload()
+    try {
+      const res = await systemService.setRelayDailyLimit(mb)
+      onToast?.(res.ok ? res.message : `Imekataliwa: ${res.message}`)
+      await reload()
+    } catch (error) {
+      onToast?.(error?.message || 'Imeshindikana kubadilisha kikomo cha Relay.')
+    }
   }
 
   const setChoice = async (id, on) => {
-    await systemService.setRelayChoice(id, on)
-    await reload()
+    try {
+      await systemService.setRelayChoice(id, on)
+      await reload()
+    } catch (error) {
+      onToast?.(error?.message || 'Imeshindikana kuhifadhi chaguo la Relay.')
+    }
   }
 
   const relayOne = async (m) => {

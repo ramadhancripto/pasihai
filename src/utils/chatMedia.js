@@ -62,7 +62,8 @@ export function validateChatMediaFile(file) {
     throw new ChatMediaValidationError('Chagua faili la kushirikisha.')
   }
 
-  const mimeType = typeof file.type === 'string' ? file.type.toLowerCase() : ''
+  const rawMime = typeof file.type === 'string' ? file.type.split(';')[0].trim().toLowerCase() : ''
+  const mimeType = rawMime
   const spec = CHAT_MEDIA_BY_MIME[mimeType]
   if (!spec) {
     throw new ChatMediaValidationError(

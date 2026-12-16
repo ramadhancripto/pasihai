@@ -4,7 +4,7 @@
 // Mapendeleo ya mkondo, Mapendeleo ya maudhui, Zilizohifadhiwa)
 // ══════════════════════════════════════════════════════════════
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../lib/AuthContext.jsx'
 import { isSupabaseLive } from '../lib/supabaseClient.js'
 import { accountService } from '../services/accountService.js'
@@ -145,6 +145,7 @@ export function NotificationsPanel({ onOpenProfile, onToast }) {
     try {
       await notificationService.markAllRead()
       setVersion((v) => v + 1)
+      window.dispatchEvent(new CustomEvent('pasihai-notifications-updated'))
       onToast?.('Taarifa zote zimewekwa kama zilizosomwa')
     } catch {
       onToast?.('Imeshindikana kuweka taarifa kama zilizosomwa. Jaribu tena.')
@@ -158,6 +159,7 @@ export function NotificationsPanel({ onOpenProfile, onToast }) {
       try {
         await notificationService.markRead(n.id)
         setVersion((v) => v + 1)
+        window.dispatchEvent(new CustomEvent('pasihai-notifications-updated'))
       } catch {
         onToast?.('Imeshindikana kuweka taarifa kama imesomwa.')
       }
@@ -451,7 +453,7 @@ export function FriendsConnections({ onToast }) {
   )
 }
 
-export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, onOpenSpace }) {
+export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, onOpenSpace, onOpenChat }) {
   // Wasifu unatoka kwa account service (service inajua 'me' vs entity nyingine).
   // Hooks zote ziko mbele ya early-return — mpangilio wa hooks hauvunjiki.
   const { signOut } = useAuth()
@@ -460,6 +462,8 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState({ name: '', bio: '', location: '' })
   const [busy, setBusy] = useState(null)
+  const avatarInputRef = useRef(null)
+  const coverInputRef = useRef(null)
 
   const user = useAsyncData(() => accountService.getProfile(userId), [userId, version])
   const vocab = useAsyncData(() => accountService.getEntityVocabulary(), [])
@@ -491,22 +495,84 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
         { key: 'members', label: 'Wanachama', value: user.members ?? null, hide: user.members == null },
       ].filter((s) => !s.hide)
 
+  const handleMediaPick = async (kind, event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      onToast?.('Picha ni kubwa sana (kikomo 5 MB).')
+      return
+    }
+    setBusy(kind)
+    try {
+      if (kind === 'avatar') await accountService.uploadAvatar(file)
+      else await accountService.uploadCover(file)
+      setVersion((v) => v + 1)
+      onInteract?.('me', kind === 'avatar' ? 'avatar-updated' : 'cover-updated')
+      onToast?.(kind === 'avatar' ? 'Picha ya wasifu imesasishwa' : 'Picha ya nyuma imesasishwa')
+    } catch (error) {
+      onToast?.(error?.message || 'Upakiaji wa picha umeshindikana. Jaribu tena.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const coverUrl = typeof user.coverUrl === 'string' && /^(https?:\/\/|data:image\/|blob:)/i.test(user.coverUrl)
+    ? user.coverUrl
+    : null
+
   return (
     <div className="psh-profile">
       <div className="psh-profile__hero">
-        <span className="psh-profile__cover" aria-hidden="true" />
+        <span
+          className="psh-profile__cover"
+          aria-hidden="true"
+          style={coverUrl ? { backgroundImage: `url("${coverUrl.replace(/"/g, '%22')}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}
+        />
         {isMe ? (
-          <button type="button" className="psh-profile__coverBtn" aria-label="Badilisha background">
-            <IconPhoto size={16} />
-          </button>
+          <>
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              style={{ display: 'none' }}
+              aria-label="Chagua picha ya nyuma"
+              onChange={(e) => handleMediaPick('cover', e)}
+            />
+            <button
+              type="button"
+              className="psh-profile__coverBtn"
+              aria-label="Badilisha background"
+              disabled={busy === 'cover'}
+              onClick={() => coverInputRef.current?.click()}
+            >
+              <IconPhoto size={16} />
+            </button>
+          </>
         ) : null}
         <div className="psh-profile__top">
           <div className="psh-profile__avatarWrap">
             <Avatar user={user} size={78} badge />
             {isMe ? (
-              <button type="button" className="psh-profile__avatarBtn" aria-label="Badilisha picha ya profaili">
-                <IconPhoto size={14} />
-              </button>
+              <>
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  style={{ display: 'none' }}
+                  aria-label="Chagua picha ya profaili"
+                  onChange={(e) => handleMediaPick('avatar', e)}
+                />
+                <button
+                  type="button"
+                  className="psh-profile__avatarBtn"
+                  aria-label="Badilisha picha ya profaili"
+                  disabled={busy === 'avatar'}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <IconPhoto size={14} />
+                </button>
+              </>
             ) : null}
           </div>
           <div className="psh-profile__meta">
@@ -538,13 +604,7 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
       {isMe ? <FollowRequestsSection onToast={onToast} /> : null}
       {isMe ? <PrivacySettingsSection onToast={onToast} /> : null}
 
-      {/* Kumbuka: mtumiaji wa kawaida anaweza kuwa na followers 0.
-          UI haionyeshi hii kama tatizo — inaonyesha aina mbalimbali za uhusiano. */}
-      {isMe && user.followers === 0 ? (
-        <p className="psh-profile__note">
-          <IconInfo size={16} />
-        </p>
-      ) : null}
+      {/* Kumbuka: mtumiaji wa kawaida anaweza kuwa na followers 0. */}
 
       {isMe && editing ? (
         <div className="psh-profile__edit">
@@ -667,15 +727,20 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
               busy={busy === 'relate'}
               onClick={async () => {
                 setBusy('relate')
-                const done = action?.done ?? 'Unafuatilia'
-                const wasDone = acted || myRel === done
-                const res = await feedService.toggleFollow(userId, !wasDone)
-                setBusy(null)
-                const out = followOutcome(res, user.name, `${done}:`)
-                if (out.ok) setActed(out.following)
-                setVersion((v) => v + 1)
-                if (out.ok) onInteract?.(userId, out.following ? 'follow' : 'unfollow')
-                onToast?.(out.message)
+                try {
+                  const done = action?.done ?? 'Unafuatilia'
+                  const wasDone = acted || myRel === done
+                  const res = await feedService.toggleFollow(userId, !wasDone)
+                  const out = followOutcome(res, user.name, `${done}:`)
+                  if (out.ok) setActed(out.following)
+                  setVersion((v) => v + 1)
+                  if (out.ok) onInteract?.(userId, out.following ? 'follow' : 'unfollow')
+                  onToast?.(out.message)
+                } catch (error) {
+                  onToast?.(error?.message || 'Imeshindikana kusasisha uhusiano.')
+                } finally {
+                  setBusy(null)
+                }
               }}
             />
             {action?.secondary ? (
@@ -684,10 +749,20 @@ export function ProfilePanel({ userId = 'me', onToast, onInteract, onOpenItem, o
                 loadingLabel="Inafungua…"
                 onClick={async () => {
                   setBusy('message')
-                  await chatService.startDirect(userId)
-                  setBusy(null)
-                  onInteract?.(userId, 'message')
-                  onToast?.(`Mazungumzo na ${user.name} yamefunguliwa kwenye Chat`)
+                  try {
+                    const res = await chatService.startDirect(userId)
+                    if (!res?.conversation?.id) {
+                      onToast?.('Mazungumzo hayakuweza kuanzishwa')
+                      return
+                    }
+                    onInteract?.(userId, 'message')
+                    onToast?.(`Mazungumzo na ${user.name} yamefunguliwa kwenye Chat`)
+                    onOpenChat?.(res.conversation.id)
+                  } catch (error) {
+                    onToast?.(error?.message || 'Mazungumzo hayakuweza kuanzishwa')
+                  } finally {
+                    setBusy(null)
+                  }
                 }}
               >
                 {action.secondary}
@@ -1541,7 +1616,7 @@ export function MorePanel({ viewMode, onOpenPanel, onViewMode, onToast, dataSave
           </span>
           <span className="psh-menu__text">
             <span className="psh-menu__label">Zilizohifadhiwa</span>
-            <span className="psh-menu__hint">3 vitu</span>
+            <span className="psh-menu__hint">Machapisho na maeneo uliyohifadhi</span>
           </span>
           <IconArrowRight size={18} />
         </button>
@@ -1666,9 +1741,9 @@ function ViewModeGlyph({ id }) {
 
 /* ── Mapendeleo ya mkondo ─────────────────────────────────── */
 
-export function FeedPrefsPanel({ onToast }) {
+export function FeedPrefsPanel({ onToast, onChanged }) {
   // Mapendeleo yanatoka kwa settings service; yaliyochaguliwa huhifadhiwa
-  // kwenye hali ya kikao (halisi — yanaonekana tena ukifungua paneli).
+  // kwenye hali ya kikao / profile prefs.
   const prefs = useAsyncData(() => settingsService.getFeedPreferences(), [])
   const stored = useAsyncData(() => settingsService.getUserPrefs(), [])
   const [sort, setSort] = useState(null)
@@ -1682,10 +1757,17 @@ export function FeedPrefsPanel({ onToast }) {
     prefs.show.map((s) => [s.id, showOverrides[s.id] ?? stored.feedShow?.[s.id] ?? s.on]),
   )
 
-  const persist = async (patch) => {
+  const persist = async (patch, successMessage) => {
     setBusy(true)
-    await settingsService.saveUserPrefs(patch)
-    setBusy(false)
+    try {
+      await settingsService.saveUserPrefs(patch)
+      onChanged?.()
+      if (successMessage) onToast?.(successMessage)
+    } catch (error) {
+      onToast?.(error?.message || 'Imeshindikana kuhifadhi mapendeleo.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -1701,8 +1783,7 @@ export function FeedPrefsPanel({ onToast }) {
               hint={s.desc}
               onSelect={() => {
                 setSort(s.id)
-                persist({ feedSort: s.id })
-                onToast?.(`Mpangilio: ${s.label}`)
+                persist({ feedSort: s.id }, `Mpangilio: ${s.label}`)
               }}
             />
           </li>
@@ -1717,9 +1798,9 @@ export function FeedPrefsPanel({ onToast }) {
             <Switch
               on={show[s.id]}
               onChange={(v) => {
+                const nextShow = { ...show, [s.id]: v }
                 setShowOverrides((prev) => ({ ...prev, [s.id]: v }))
-                persist({ feedShow: { ...(stored.feedShow || {}), [s.id]: v } })
-                onToast(`${s.label}: ${v ? 'imewashwa' : 'imezimwa'}`)
+                persist({ feedShow: nextShow }, `${s.label}: ${v ? 'imewashwa' : 'imezimwa'}`)
               }}
               label={s.label}
             />
@@ -1734,7 +1815,7 @@ export function FeedPrefsPanel({ onToast }) {
 
 const INTERESTS = ['Teknolojia', 'Elimu', 'Biashara', 'Burudani', 'Michezo', 'Habari', 'Jumuiya', 'Kupika', 'Sanaa', 'Kilimo']
 
-export function ContentPrefsPanel({ onToast }) {
+export function ContentPrefsPanel({ onToast, onChanged }) {
   const stored = useAsyncData(() => settingsService.getUserPrefs(), [])
   const [picked, setPicked] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -1752,6 +1833,7 @@ export function ContentPrefsPanel({ onToast }) {
     setBusy(true)
     try {
       await settingsService.saveUserPrefs({ contentInterests: chosen })
+      onChanged?.()
       onToast?.('Mapendeleo yamehifadhiwa - maslahi ' + chosen.length)
     } catch (error) {
       onToast?.(error?.message || 'Imeshindikana kuhifadhi mapendeleo.')

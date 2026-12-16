@@ -332,7 +332,10 @@ function MessageBubble({ m, group, onAction, onReplySwipe, onResolve, onReact, o
           <span className="psh-msg__reactions">
             {m.reactions.heart ? <>❤ {m.reactions.heart}</> : null}
             {m.reactions.like ? <>👍 {m.reactions.like}</> : null}
+            {m.reactions.laugh ? <>😂 {m.reactions.laugh}</> : null}
+            {m.reactions.fire ? <>🔥 {m.reactions.fire}</> : null}
             {m.reactions.clap ? <>👏 {m.reactions.clap}</> : null}
+            {m.reactions.sad ? <>😢 {m.reactions.sad}</> : null}
           </span>
         ) : null}
       </div>
@@ -597,13 +600,21 @@ export default function Thread({
             </div>
 
             <ul className="psh-msgact__reactions" aria-label="Itikia ujumbe">
-              {['❤', '👍', '😂', '🙏', '👏'].map((emoji) => (
-                <li key={emoji}>
+              {[
+                { emoji: '❤', key: 'heart', label: 'Penda' },
+                { emoji: '👍', key: 'like', label: 'Nzuri' },
+                { emoji: '😂', key: 'laugh', label: 'Kicheko' },
+                { emoji: '🔥', key: 'fire', label: 'Moto' },
+                { emoji: '👏', key: 'clap', label: 'Makofi' },
+                { emoji: '😢', key: 'sad', label: 'Huzuni' },
+              ].map(({ emoji, key, label }) => (
+                <li key={key}>
                   <button
                     type="button"
                     className="psh-msgact__reaction"
+                    aria-label={label}
                     onClick={() => {
-                      onReact(action.id, emoji === '❤' ? 'heart' : emoji === '👍' ? 'like' : 'clap')
+                      onReact(action.id, key)
                       setAction(null)
                     }}
                   >

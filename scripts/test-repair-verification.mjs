@@ -138,8 +138,8 @@ await test('getVisibilityModel returns 3 options', async () => {
   assert(model.some(m => m.id === 'public'), 'missing public')
 })
 
-await test('listMyRequests returns empty array', () => {
-  const reqs = ssr.listMyRequests()
+await test('listMyRequests returns empty array', async () => {
+  const reqs = await ssr.listMyRequests()
   assert(Array.isArray(reqs), 'not array')
 })
 

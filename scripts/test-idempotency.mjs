@@ -57,11 +57,11 @@ check('1.6: reportItem handler inapitisha idempotencyKey',
 
 // 1.7: toggleFollow handler inapitisha idempotencyKey
 check('1.7: toggleFollow handler inapitisha idempotencyKey',
-  syncEngineCode.includes('toggleFollow(userId, on, { idempotencyKey })'))
+  /toggleFollow\(userId,\s*on,\s*\{[^}]*idempotencyKey[^}]*\}\)/.test(syncEngineCode))
 
 // 1.8: updateProfile handler inapitisha idempotencyKey
 check('1.8: updateProfile handler inapitisha idempotencyKey',
-  syncEngineCode.includes('updateProfile(patch, { idempotencyKey })'))
+  /updateProfile\(patch,\s*\{[^}]*idempotencyKey[^}]*\}\)/.test(syncEngineCode))
 
 // ── Test 2: Code Review - Repository Methods ───────────────
 console.log('')
@@ -99,9 +99,13 @@ check('2.8: reportItem inatumia idempotency_key',
 check('2.9: toggleFollow inatumia idempotency_key',
   identityRepoCode.match(/async toggleFollow[\s\S]*?insertData\.idempotency_key = options\.idempotencyKey/))
 
-// 2.10: updateProfile haitumii idempotency_key (UPDATE ni idempotent)
+// 2.10: updateProfile haitumii idempotency_key (UPDATE ni idempotent kwa safu)
+const updateProfileBody = identityRepoCode.slice(
+  identityRepoCode.indexOf('async updateProfile('),
+  identityRepoCode.indexOf('async toggleFollow('),
+)
 check('2.10: updateProfile haitumii idempotency_key (UPDATE ni idempotent)',
-  identityRepoCode.match(/async updateProfile[\s\S]*?\/\/ UPDATE ni idempotent/))
+  updateProfileBody.includes('.update(') && !updateProfileBody.includes('idempotency_key'))
 
 // ── Test 3: Migration 016 Existence ────────────────────────
 console.log('')
@@ -176,7 +180,7 @@ check('4.7: toggleFollow(id, on, options = {})',
 
 // 4.8: updateProfile inapokea options parameter
 check('4.8: updateProfile(patch, options = {})',
-  identityRepoCode.includes('async updateProfile(patch, options = {})'))
+  /async updateProfile\(patch(?:\s*=\s*\{\})?,\s*options\s*=\s*\{\}\)/.test(identityRepoCode))
 
 // ── Test 5: Duplicate Handling Logic ───────────────────────
 console.log('')

@@ -179,7 +179,7 @@ export class OfflineEngine {
 
     // Set up periodic sync
     this.syncInterval = setInterval(() => {
-      if (navigator.onLine) {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
         this.components.sync.processQueue()
       }
     }, 30000)
@@ -197,8 +197,8 @@ export class OfflineEngine {
       clearInterval(this.syncInterval)
       this.syncInterval = null
     }
-    this.components.sync.stop()
-    this.components.relay.stop()
+    this.components.sync?.stop()
+    this.components.relay?.stop()
     console.log('[OfflineEngine] Stopped')
   }
 
@@ -357,6 +357,18 @@ export class OfflineEngine {
       this.eventHandlers.set(event, [])
     }
     this.eventHandlers.get(event).push(handler)
+    return () => this.off(event, handler)
+  }
+
+  /**
+   * Unregister event handler
+   */
+  off(event, handler) {
+    const handlers = this.eventHandlers.get(event)
+    if (!handlers) return
+    const next = handlers.filter((fn) => fn !== handler)
+    if (next.length) this.eventHandlers.set(event, next)
+    else this.eventHandlers.delete(event)
   }
 
   /**

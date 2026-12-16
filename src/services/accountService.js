@@ -84,6 +84,20 @@ export const accountService = {
     return identityRepository.updateProfile(patch)
   },
 
+  async uploadAvatar(file) {
+    if (!identityRepository.uploadAvatar) {
+      throw new Error('Upakiaji wa picha ya wasifu haupatikani kwenye hali hii.')
+    }
+    return identityRepository.uploadAvatar(file)
+  },
+
+  async uploadCover(file) {
+    if (!identityRepository.uploadCover) {
+      throw new Error('Upakiaji wa picha ya nyuma haupatikani kwenye hali hii.')
+    }
+    return identityRepository.uploadCover(file)
+  },
+
   /** Content yangu kwa tab ya wasifu: machapisho · kupenda · zilizohifadhiwa. */
   async getMyContent(kind = 'posts') {
     if (kind === 'liked') return feedService.listLikedItems()

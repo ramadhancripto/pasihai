@@ -17,9 +17,9 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     private let discoveryCharUUID = CBUUID(string: "a1b2c3d4-e5f6-7890-abcd-ef1234567893")
     private let deviceInfoCharUUID = CBUUID(string: "a1b2c3d4-e5f6-7890-abcd-ef1234567894")
 
-    // BLE Managers
-    private var centralManager: CBCentralManager!
-    private var peripheralManager: CBPeripheralManager!
+    // BLE Managers (lazily initialized on demand so iOS does not prompt at cold launch)
+    private var centralManager: CBCentralManager?
+    private var peripheralManager: CBPeripheralManager?
     private var discoveredPeripherals: [CBPeripheral] = []
     private var connectedPeripheral: CBPeripheral?
     private var messageCharacteristic: CBCharacteristic?
@@ -51,8 +51,17 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     private let reconnectDelayMs = 5000
 
     public override func load() {
-        centralManager = CBCentralManager(delegate: self, queue: nil)
-        peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
+        // Defer CoreBluetooth manager creation until initialize()/scanForDevices()
+        // to avoid triggering the iOS Bluetooth permission dialog on app launch.
+    }
+
+    private func ensureManagers() {
+        if centralManager == nil {
+            centralManager = CBCentralManager(delegate: self, queue: nil)
+        }
+        if peripheralManager == nil {
+            peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
+        }
     }
 
     // MARK: - CBCentralManagerDelegate
@@ -245,7 +254,8 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     }
 
     @objc func initialize(_ call: CAPPluginCall) {
-        if centralManager.state == .poweredOn {
+        ensureManagers()
+        if centralManager?.state == .poweredOn {
             call.resolve(["initialized": true])
         } else {
             call.reject("Bluetooth not available or disabled")
@@ -253,11 +263,16 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     }
 
     @objc func scanForDevices(_ call: CAPPluginCall) {
+        ensureManagers()
+        guard let central = centralManager, central.state == .poweredOn else {
+            call.reject("Bluetooth not available or disabled")
+            return
+        }
         let duration = call.getInt("duration") ?? 15000
         scanCall = call
         discoveredPeripherals.removeAll()
 
-        centralManager.scanForPeripherals(withServices: [pasihaiServiceUUID], options: [
+        central.scanForPeripherals(withServices: [pasihaiServiceUUID], options: [
             CBCentralManagerScanOptionAllowDuplicatesKey: false
         ])
 
@@ -277,15 +292,20 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     }
 
     @objc func stopScan(_ call: CAPPluginCall) {
-        centralManager.stopScan()
+        centralManager?.stopScan()
         scanCall?.resolve()
         scanCall = nil
-        if call != nil { call.resolve() }
+        call.resolve()
     }
 
     @objc func connect(_ call: CAPPluginCall) {
-        guard let deviceId = call.getString("deviceId") else {
-            call.reject("deviceId required")
+        guard let deviceId = call.getString("deviceId"), let uuid = UUID(uuidString: deviceId) else {
+            call.reject("Valid deviceId UUID required")
+            return
+        }
+        ensureManagers()
+        guard let central = centralManager else {
+            call.reject("Bluetooth manager unavailable")
             return
         }
 
@@ -297,14 +317,14 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
         connectCall = call
         updateState("connecting")
 
-        let peripherals = centralManager.retrievePeripherals(withIdentifiers: [UUID(uuidString: deviceId)!])
+        let peripherals = central.retrievePeripherals(withIdentifiers: [uuid])
         if let peripheral = peripherals.first {
-            centralManager.connect(peripheral, options: nil)
+            central.connect(peripheral, options: nil)
         } else {
             // Try to find in discovered
             for p in discoveredPeripherals {
                 if p.identifier.uuidString == deviceId {
-                    centralManager.connect(p, options: nil)
+                    central.connect(p, options: nil)
                     return
                 }
             }
@@ -377,14 +397,14 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     }
 
     private func stopScan() {
-        centralManager.stopScan()
+        centralManager?.stopScan()
         scanCall?.resolve()
         scanCall = nil
     }
 
     private func disconnect() {
         if let peripheral = connectedPeripheral {
-            centralManager.cancelPeripheralConnection(peripheral)
+            centralManager?.cancelPeripheralConnection(peripheral)
         }
         connectedPeripheral = nil
         messageCharacteristic = nil
@@ -586,7 +606,7 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
 
     private func handleDisconnect(reason: String) {
         if let peripheral = connectedPeripheral {
-            centralManager.cancelPeripheralConnection(peripheral)
+            centralManager?.cancelPeripheralConnection(peripheral)
         }
         connectedPeripheral = nil
         messageCharacteristic = nil
@@ -606,7 +626,7 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
         if reconnectAttempts < 3, let peripheral = connectedPeripheral {
             reconnectAttempts += 1
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(5 * reconnectAttempts)) { [weak self] in
-                self?.centralManager.connect(peripheral, options: nil)
+                self?.centralManager?.connect(peripheral, options: nil)
             }
         }
     }
@@ -630,31 +650,7 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
     private func updateDeviceLastSeen(_ deviceId: String) {}
     private func isDeviceBlocked(_ deviceId: String) -> Bool { return false }
 
-    // MARK: - Plugin Methods
-
-    @objc func setMessageHandler(_ call: CAPPluginCall) {
-        messageHandlerCall = call
-    }
-
-    @objc func setDisconnectHandler(_ call: CAPPluginCall) {
-        disconnectHandlerCall = call
-    }
-
-    @objc func setErrorHandler(_ call: CAPPluginCall) {
-        errorHandlerCall = call
-    }
-
-    @objc func getConnectionInfo(_ call: CAPPluginCall) {
-        call.resolve([
-            "state": currentState,
-            "deviceId": connectedPeripheral?.identifier.uuidString,
-            "deviceName": connectedPeripheral?.name,
-            "connected": currentState == "connected",
-            "supported": true
-        ])
-    }
-
-    // Advertising setup for peripheral mode
+    // Advertising setup for peripheral mode (duplicate @objc plugin method block removed)
     private func setupPeripheralServices() {
         let service = CBMutableService(type: pasihaiServiceUUID, primary: true)
 
@@ -679,14 +675,15 @@ public class PasihaiBluetoothPlugin: CAPPlugin, CBCentralManagerDelegate, CBPeri
                                                      permissions: [.writeable, .readable])
 
         service.characteristics = [messageChar, ackChar, discoveryChar, deviceInfoChar]
-        peripheralManager.add(service)
+        peripheralManager?.add(service)
     }
 
     private func startAdvertising() {
+        ensureManagers()
         let advertisementData: [String: Any] = [
             CBAdvertisementDataServiceUUIDsKey: [pasihaiServiceUUID],
             CBAdvertisementDataLocalNameKey: "PasiHai"
         ]
-        peripheralManager.startAdvertising(advertisementData)
+        peripheralManager?.startAdvertising(advertisementData)
     }
 }

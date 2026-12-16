@@ -22,6 +22,7 @@ import {
 import { AuthError, NetworkError, ValidationError } from '../utils/errors.js'
 import { requireCurrentSession } from '../lib/supabaseClient.js'
 import { metadata } from '../utils/localDatabase.js'
+import { storage } from '../utils/storage.js'
 import { validatePostMediaFile, PostMediaConfigurationError } from '../utils/postMedia.js'
 import { StatusConfigurationError, validateStatusDraft } from '../utils/statusMedia.js'
 import { evaluateSensitiveContent } from '../config/groupGovernance.js'
@@ -150,6 +151,11 @@ export const feedService = {
         : identityRepository.listUsers(),
       identityRepository.listFollowed(),
     ])
+    // Merge only explicitly saved mock prefs or unsynced live pending prefs;
+    // never inject un-saved DEFAULT_PREFS over the baseline feed order.
+    const savedLocalPrefs = REPOSITORY_MODE === 'supabase'
+      ? (currentUser?.id ? storage.get(`userPrefs:${currentUser.id}:pending`, null) : null)
+      : storage.get('userPrefs', null)
     const entities = new Map(directory.map((entity) => [entity.id, entity]))
     if (currentUser) entities.set(currentUser.id, currentUser)
     return {
@@ -160,7 +166,10 @@ export const feedService = {
       vocabulary,
       entities,
       currentUserId: currentUser?.id,
-      prefs: currentUser?.prefs || {},
+      prefs: {
+        ...(currentUser?.prefs || {}),
+        ...(savedLocalPrefs && typeof savedLocalPrefs === 'object' ? savedLocalPrefs : {}),
+      },
       followed: new Set(followedIds),
     }
   },
@@ -258,10 +267,8 @@ export const feedService = {
      content ya space pekee — haiingilii hesabu za mkondo wa Home (§7). */
   async getSpaceFeed({ spaceId, filter = 'all' } = {}) {
     if (!spaceId) return { items: [], total: 0, shown: 0, filter, spaceId }
-    const [raw, state] = await Promise.all([
-      contentRepository.listSpacePosts(spaceId),
-      this.loadFeedState(),
-    ])
+    const raw = await contentRepository.listSpacePosts(spaceId)
+    const state = await this.loadFeedState(raw.map((post) => post.userId))
     const visible = raw.filter((i) => !state.hidden.includes(i.id))
     const joined = this.enrichFeedItems(visible, state)
     const byFilter = filter === 'all' ? joined : joined.filter((i) => i.filters.includes(filter))

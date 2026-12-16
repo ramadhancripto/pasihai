@@ -69,8 +69,8 @@ function adaptLegacyNativeTransport(module) {
   return transport
 }
 
-async function loadTransport(path, factoryName) {
-  const module = await import(path)
+async function loadTransport(loader, factoryName) {
+  const module = await loader()
   if (typeof module[factoryName] === 'function') return module[factoryName]()
   return adaptLegacyNativeTransport(module)
 }
@@ -78,17 +78,17 @@ async function loadTransport(path, factoryName) {
 /** Get the platform-appropriate Bluetooth transport adapter. */
 export function getBluetoothTransport() {
   const platform = runtimePlatform()
-  if (platform === 'android') return loadTransport('./bluetoothTransportAndroid.js', 'getBluetoothTransport')
-  if (platform === 'ios') return loadTransport('./bluetoothTransportIOS.js', 'getBluetoothTransport')
-  return loadTransport('./bluetoothTransport.js', 'getBluetoothTransport')
+  if (platform === 'android') return loadTransport(() => import('./bluetoothTransportAndroid.js'), 'getBluetoothTransport')
+  if (platform === 'ios') return loadTransport(() => import('./bluetoothTransportIOS.js'), 'getBluetoothTransport')
+  return loadTransport(() => import('./bluetoothTransport.js'), 'getBluetoothTransport')
 }
 
 /** Get the platform-appropriate Wi-Fi Direct transport adapter. */
 export function getWiFiDirectTransport() {
   const platform = runtimePlatform()
-  if (platform === 'android') return loadTransport('./wifiDirectTransportAndroid.js', 'getWiFiDirectTransport')
-  if (platform === 'ios') return loadTransport('./wifiDirectTransportIOS.js', 'getWiFiDirectTransport')
-  return loadTransport('./wifiDirectTransport.js', 'getWiFiDirectTransport')
+  if (platform === 'android') return loadTransport(() => import('./wifiDirectTransportAndroid.js'), 'getWiFiDirectTransport')
+  if (platform === 'ios') return loadTransport(() => import('./wifiDirectTransportIOS.js'), 'getWiFiDirectTransport')
+  return loadTransport(() => import('./wifiDirectTransport.js'), 'getWiFiDirectTransport')
 }
 
 /**

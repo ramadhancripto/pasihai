@@ -104,6 +104,28 @@ export const mockIdentityRepository = {
     return { ...me, ...profilePatch }
   },
 
+  async uploadAvatar(file) {
+    if (!file) throw new Error('Chagua picha ya wasifu kwanza.')
+    if (file.size > 5 * 1024 * 1024) throw new Error('Picha ni kubwa sana (max 5MB)')
+    const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : ''
+    if (!url) throw new Error('Kivinjari hakiwezi kusoma picha hii.')
+    Object.assign(profilePatch, { avatarUrl: url })
+    return { url }
+  },
+
+  async uploadCover(file) {
+    if (!file) throw new Error('Chagua cover kwanza.')
+    if (file.size > 5 * 1024 * 1024) throw new Error('Picha ni kubwa sana (max 5MB)')
+    const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : ''
+    if (!url) throw new Error('Kivinjari hakiwezi kusoma picha hii.')
+    Object.assign(profilePatch, { coverUrl: url })
+    return { url }
+  },
+
   /* ── Kufuata (subscriptions) ────────────────────────────── */
 
   async listFollowed() {

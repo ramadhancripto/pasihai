@@ -166,7 +166,7 @@ class BluetoothTransport {
 
       const stopScan = () => {
         clearTimeout(scanTimeout)
-        if (navigator.bluetooth) {
+        if (typeof navigator !== 'undefined' && typeof navigator.bluetooth?.stopScan === 'function') {
           navigator.bluetooth.stopScan()
         }
       }

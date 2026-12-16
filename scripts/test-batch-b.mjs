@@ -176,13 +176,20 @@ check(
     && queuedComments.some((c) => c.text === 'Offline comment'),
 )
 
-// 3.3: Toggle like offline
-const liked = await offlineActions.toggleLike('test-post-id')
-check('3.3: Toggle like offline', typeof liked === 'boolean')
+// 3.3: Toggle like offline enforces explicit boolean desired state & live-mode owner scoping
+// (full live-mode queueing is covered by scripts/test-offline-desired-state.mjs)
+let likeMissingBoolErr = null
+try { await offlineActions.toggleLike('test-post-id') } catch (e) { likeMissingBoolErr = e }
+let likeMockModeErr = null
+try { await offlineActions.toggleLike('test-post-id', true) } catch (e) { likeMockModeErr = e }
+check('3.3: Toggle like offline enforces desired boolean & live-mode owner', Boolean(likeMissingBoolErr && likeMockModeErr))
 
-// 3.4: Toggle saved offline
-const saved = await offlineActions.toggleSaved({ id: 'test-post-id' })
-check('3.4: Toggle saved offline', typeof saved === 'boolean')
+// 3.4: Toggle saved offline enforces explicit boolean desired state & live-mode owner scoping
+let savedMissingBoolErr = null
+try { await offlineActions.toggleSaved({ id: 'test-post-id' }) } catch (e) { savedMissingBoolErr = e }
+let savedMockModeErr = null
+try { await offlineActions.toggleSaved({ id: 'test-post-id' }, true) } catch (e) { savedMockModeErr = e }
+check('3.4: Toggle saved offline enforces desired boolean & live-mode owner', Boolean(savedMissingBoolErr && savedMockModeErr))
 
 // 3.5: Get offline stats
 const offlineStats = await offlineActions.getStats()

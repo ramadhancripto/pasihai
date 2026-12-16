@@ -50,14 +50,18 @@ function stateFor(row, me) {
 }
 
 async function findPairRows(me, otherId) {
-  const { data, error } = await supabase
+  const selectPair = (requesterId, addresseeId) => supabase
     .from('friendships')
     .select('id, requester_id, addressee_id, status')
-    .or(
-      `and(requester_id.eq.${me},addressee_id.eq.${otherId}),and(requester_id.eq.${otherId},addressee_id.eq.${me})`,
-    )
-  if (error) throw parseSupabaseError(error, 'friendship.findPair')
-  return data || []
+    .eq('requester_id', requesterId)
+    .eq('addressee_id', addresseeId)
+  const [forward, reverse] = await Promise.all([
+    selectPair(me, otherId),
+    selectPair(otherId, me),
+  ])
+  if (forward.error) throw parseSupabaseError(forward.error, 'friendship.findPair')
+  if (reverse.error) throw parseSupabaseError(reverse.error, 'friendship.findPair')
+  return [...(forward.data || []), ...(reverse.data || [])]
 }
 
 export const supabaseFriendshipRepository = {
@@ -98,7 +102,8 @@ export const supabaseFriendshipRepository = {
     const sent = []
     for (const row of data || []) {
       const iAmRequester = row.requester_id === me
-      const other = iAmRequester ? row.addressee : row.requester
+      const otherId = iAmRequester ? row.addressee_id : row.requester_id
+      const other = (iAmRequester ? row.addressee : row.requester) || { user_id: otherId }
       if (row.status === 'accepted') {
         myFriends.push(toPerson(other, 'friend'))
       } else if (iAmRequester) {

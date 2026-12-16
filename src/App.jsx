@@ -11,6 +11,7 @@ import Sheet from './components/Sheet.jsx'
 import Home from './pages/Home.jsx'
 import PlaceholderPage from './pages/PlaceholderPage.jsx'
 import { useTheme } from './hooks/useTheme.js'
+import { isSupabaseLive } from './lib/supabaseClient.js'
 
 const Chat = lazy(() => import('./pages/Chat.jsx'))
 const Contacts = lazy(() => import('./pages/Contacts.jsx'))
@@ -68,12 +69,26 @@ class ChunkLoadBoundary extends Component {
     return { failed: true }
   }
 
+  componentDidUpdate(prevProps) {
+    if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ failed: false })
+    }
+  }
+
   render() {
     if (this.state.failed) {
       return (
         <section role="alert" className="psh-lazy-error">
           <p>Sehemu hii haikupakiwa. Angalia muunganisho kisha ujaribu tena.</p>
-          <button type="button" onClick={() => window.location.reload()}>Jaribu tena</button>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ failed: false })
+              window.location.reload()
+            }}
+          >
+            Jaribu tena
+          </button>
         </section>
       )
     }
@@ -103,8 +118,36 @@ function App() {
   const [openSpace, setOpenSpace] = useState(null)
   const [homeTab, setHomeTab] = useState('mchanganyiko')
   const [filter, setFilter] = useState('all')
-  const [viewMode, setViewMode] = useState('auto')
-  const [dataSaver, setDataSaver] = useState(true)
+  const [viewMode, setViewModeState] = useState(() => {
+    try {
+      return localStorage.getItem('pasihai:viewMode') || 'auto'
+    } catch {
+      return 'auto'
+    }
+  })
+  const [dataSaver, setDataSaverState] = useState(() => {
+    try {
+      const saved = localStorage.getItem('pasihai:dataSaver')
+      return saved === null ? true : saved === 'true'
+    } catch {
+      return true
+    }
+  })
+  const setViewMode = useCallback((next) => {
+    setViewModeState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next
+      try { localStorage.setItem('pasihai:viewMode', String(value)) } catch {}
+      return value
+    })
+  }, [])
+  const setDataSaver = useCallback((next) => {
+    setDataSaverState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : Boolean(next)
+      try { localStorage.setItem('pasihai:dataSaver', String(value)) } catch {}
+      return value
+    })
+  }, [])
+  const [unreadNotifications, setUnreadNotifications] = useState(0)
   const { isDark, toggle: toggleTheme } = useTheme()
   // Kila kitendo halisi (chapisha · penda · hifadhi · fuata) kinasasisha skrini.
   const [feedVersion, setFeedVersion] = useState(0)
@@ -161,11 +204,15 @@ function App() {
         return next
       })
 
-      /* Deep link: #/spaces/{id|slug} — fungua nafasi moja kwa moja
-         (kabla ya canonical rewrite inayokata sehemu ya pili). */
-      const deep = window.location.hash.match(/^#\/spaces\/([^/?#]+)/)
-      if (deep && nextRoute === 'spaces') {
-        const key = decodeURIComponent(deep[1])
+      /* Deep links: #/spaces/{id|slug}, #/chat/{id}, #/u/{username}, #/profile/{id}, #/post/{id} */
+      const rawHash = window.location.hash
+      const deepSpace = rawHash.match(/^#\/spaces\/([^/?#]+)/)
+      const deepChat = rawHash.match(/^#\/chat\/([^/?#]+)/)
+      const deepProfile = rawHash.match(/^#\/(?:u|profile)\/([^/?#]+)/)
+      const deepPost = rawHash.match(/^#\/post\/([^/?#]+)/)
+
+      if (deepSpace && nextRoute === 'spaces') {
+        const key = decodeURIComponent(deepSpace[1])
         ;(async () => {
           try {
             const { spacesService } = await import('./services/spacesService.js')
@@ -177,6 +224,25 @@ function App() {
             if (found) setOpenSpace({ type: found.type, id: found.id })
           } catch {
             /* deep link ni nyongeza — ukurasa wa orodha bado unafanya kazi */
+          }
+        })()
+      } else if (deepChat && nextRoute === 'chat') {
+        const convId = decodeURIComponent(deepChat[1])
+        try { sessionStorage.setItem('pasihai_open_group', convId) } catch {}
+        window.dispatchEvent(new CustomEvent('pasihai-open-group', { detail: { id: convId } }))
+      } else if (deepProfile) {
+        const key = decodeURIComponent(deepProfile[1])
+        openTop({ type: 'profile', payload: key })
+      } else if (deepPost) {
+        const postId = decodeURIComponent(deepPost[1])
+        ;(async () => {
+          try {
+            const { feedService } = await import('./services/feedService.js')
+            const feed = await feedService.getFeed({ tab: 'mchanganyiko', filter: 'all' })
+            const found = (feed?.items || []).find((item) => String(item.id) === postId)
+            if (found) openTop({ type: 'comments', payload: found })
+          } catch {
+            /* deep link falls back to Home feed */
           }
         })()
       }
@@ -197,6 +263,55 @@ function App() {
       window.removeEventListener('hashchange', syncRouteFromLocation)
       window.removeEventListener('popstate', syncRouteFromLocation)
     }
+  }, [openTop])
+
+  // Android native back button (dispatched by MainActivity.java OnBackPressedCallback
+  // and Capacitor-compatible 'backbutton' event): close Sheet stack before navigating home.
+  useEffect(() => {
+    const onNativeBack = (event) => {
+      if (stack.length > 0) {
+        event.preventDefault()
+        pop()
+        return
+      }
+      if (route !== 'home') {
+        event.preventDefault()
+        window.location.hash = '#/home'
+      }
+    }
+    window.addEventListener('pasihai-back', onNativeBack)
+    return () => window.removeEventListener('pasihai-back', onNativeBack)
+  }, [stack.length, route, pop])
+
+  // Unread notifications badge count (Header bell — live mode only, never fabricated in mock mode).
+  useEffect(() => {
+    if (!isSupabaseLive) return undefined
+    let active = true
+    let unsubscribe = () => {}
+    const loadCount = async () => {
+      try {
+        const { notificationService } = await import('./services/notificationService.js')
+        const count = await notificationService.countUnread()
+        if (active) setUnreadNotifications(Number.isFinite(count) ? count : 0)
+      } catch {
+        /* keep previous badge count if offline/unauthenticated */
+      }
+    }
+    import('./services/notificationService.js')
+      .then(({ notificationService }) => {
+        if (!active) return
+        unsubscribe = notificationService.subscribe(() => { loadCount() })
+        loadCount()
+      })
+      .catch(() => {})
+    window.addEventListener('online', loadCount)
+    window.addEventListener('pasihai-notifications-updated', loadCount)
+    return () => {
+      active = false
+      unsubscribe()
+      window.removeEventListener('online', loadCount)
+      window.removeEventListener('pasihai-notifications-updated', loadCount)
+    }
   }, [])
 
   // Hifadhi tab ya sasa kama inavyofanya kazi sasa: anza route mpya juu.
@@ -205,6 +320,8 @@ function App() {
   }, [route])
 
   useEffect(() => {
+    // In live mode AuthContext owns the auth-scoped syncEngine start/stop lifecycle.
+    if (isSupabaseLive) return undefined
     let active = true
     let engine = null
     import('./utils/syncEngine.js')
@@ -245,7 +362,6 @@ function App() {
   /* ── Maudhui ya kila panel ────────────────────────────── */
   const panelDef = useMemo(() => {
     if (!top) return null
-    const ctx = { push, payload: top.payload, toast: toastIt }
 
     switch (top.type) {
       case 'notifications':
@@ -269,6 +385,14 @@ function App() {
               userId={userId}
               onToast={toastIt}
               onInteract={() => refreshFeed()}
+              onOpenChat={(convId) => {
+                closeAll()
+                if (convId) {
+                  try { sessionStorage.setItem('pasihai_open_group', convId) } catch {}
+                  window.dispatchEvent(new CustomEvent('pasihai-open-group', { detail: { id: convId } }))
+                }
+                navigateTo('chat')
+              }}
               onOpenItem={(item) => push({ type: 'comments', payload: item })}
               onOpenSpace={(space) => {
                 closeAll()
@@ -400,7 +524,11 @@ function App() {
               onToast={toastIt}
               dataSaver={dataSaver}
               setDataSaver={setDataSaver}
-              onRefresh={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              onRefresh={() => {
+                refreshFeed()
+                closeAll()
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
               isDark={isDark}
               onToggleTheme={toggleTheme}
             />
@@ -418,14 +546,14 @@ function App() {
           title: 'Mapendeleo ya mkondo',
           subtitle: 'Jinsi mkondo unavyopangwa',
           back: true,
-          body: <FeedPrefsPanel onToast={toastIt} />,
+          body: <FeedPrefsPanel onToast={toastIt} onChanged={refreshFeed} />,
         }
       case 'contentprefs':
         return {
           title: 'Mapendeleo ya maudhui',
           subtitle: 'Maslahi unayopenda kuona',
           back: true,
-          body: <ContentPrefsPanel onToast={toastIt} />,
+          body: <ContentPrefsPanel onToast={toastIt} onChanged={refreshFeed} />,
         }
       case 'saved':
         return {
@@ -642,10 +770,21 @@ function App() {
             <GroupInfoBody
               conv={{ id: top.payload?.groupId, title: top.payload?.name, kind: 'group' }}
               convId={top.payload?.groupId}
-              onOpen={(id) => closeAll()}
+              onOpen={(id) => {
+                const targetId = id || top.payload?.groupId
+                closeAll()
+                if (targetId) {
+                  try { sessionStorage.setItem('pasihai_open_group', targetId) } catch {}
+                  navigateTo('chat')
+                  window.dispatchEvent(new CustomEvent('pasihai-open-group', { detail: { id: targetId } }))
+                }
+              }}
               onToast={toastIt}
-              onRefresh={() => {}}
-              onLeft={() => closeAll()}
+              onRefresh={refreshFeed}
+              onLeft={() => {
+                closeAll()
+                refreshFeed()
+              }}
             />
           ),
         }
@@ -689,6 +828,10 @@ function App() {
     top,
     viewMode,
     dataSaver,
+    isDark,
+    toggleTheme,
+    setViewMode,
+    setDataSaver,
     push,
     pop,
     toastIt,
@@ -706,7 +849,7 @@ function App() {
 
   if (guide) {
     return (
-      <ChunkLoadBoundary>
+      <ChunkLoadBoundary resetKey="guide">
         <Suspense fallback={<LazyLoadingState label="Inapakia mwongozo…" />}>
           <StyleGuide onHome={() => goGuide(false)} />
         </Suspense>
@@ -736,12 +879,13 @@ function App() {
             zIndex: 1000,
           }}
         >
-          ⚠️ Huo mtandaoni — vitendo vipya vitasubiri hadi upate mtandao
+          ⚠️ Haupo mtandaoni — vitendo vipya vitasubiri hadi upate mtandao
         </div>
       )}
 
       {route === 'home' || route === 'spaces' ? (
         <Header
+          notificationCount={unreadNotifications}
           onNotifications={() => openTop({ type: 'notifications' })}
           onAccount={() => openTop({ type: 'profile', payload: 'me' })}
           onSystem={() => openTop({ type: 'system' })}
@@ -750,7 +894,7 @@ function App() {
       ) : null}
 
       <main className={`psh-main ${route === 'chat' ? 'psh-main--wide' : ''} ${route !== 'home' && route !== 'spaces' ? 'psh-main--nohead' : ''}`} id="main">
-        <ChunkLoadBoundary>
+        <ChunkLoadBoundary resetKey={route}>
           <Suspense fallback={<LazyLoadingState label="Inapakia ukurasa…" />}>
         {visitedRoutes.has('home') ? (
           <div className="psh-route" data-route="home" hidden={route !== 'home'}>
@@ -877,7 +1021,7 @@ function App() {
         subtitle={panelDef?.subtitle}
         size={top?.type === 'statusviewer' || top?.type === 'statuspreview' ? 'full' : 'md'}
       >
-        <ChunkLoadBoundary>
+        <ChunkLoadBoundary resetKey={`${top?.type || 'none'}:${stack.length}`}>
           <Suspense fallback={<LazyLoadingState label="Inapakia paneli…" />}>
             {panelDef?.body}
           </Suspense>

@@ -65,7 +65,17 @@ export function EntityBadge({ type, size = 16 }) {
 
 /* ── Avatar ───────────────────────────────────────────────── */
 
+function safeImageUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return null
+  const trimmed = url.trim()
+  if (/^(https?:\/\/|data:image\/|blob:)/i.test(trimmed)) return trimmed
+  return null
+}
+
 export function Avatar({ user, size = 40, shape = 'square', badge = true, className = '' }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  const photoUrl = safeImageUrl(user?.avatarUrl)
+  useEffect(() => { setImgFailed(false) }, [photoUrl])
   if (!user) return null
   const tone = user.avatarTone || 'green'
   const dim = typeof size === 'number' ? `${size}px` : size
@@ -76,6 +86,15 @@ export function Avatar({ user, size = 40, shape = 'square', badge = true, classN
       aria-hidden="true"
     >
       <span className="psh-avatar__initials">{initials(user.name)}</span>
+      {photoUrl && !imgFailed ? (
+        <img
+          className="psh-avatar__photo"
+          src={photoUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+        />
+      ) : null}
       {badge && user.type && user.type !== 'friend' && user.type !== 'you' ? (
         <EntityBadge type={user.type} size={Math.max(15, Math.round(toNum(dim) * 0.4))} />
       ) : null}

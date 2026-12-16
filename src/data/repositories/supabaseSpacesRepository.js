@@ -553,7 +553,7 @@ export const supabaseSpacesRepository = {
       .eq('user_id', user.id)
       .eq('status', 'pending')
       .in('spaces.visibility', ['public', 'listed'])
-      .order('created_at', { ascending: false })
+      .order('joined_at', { ascending: false })
     if (error) throw parseSupabaseError(error, 'listMyRequests')
     return [...new Set((data || []).map((row) => row.space_id).filter(Boolean))]
   },
@@ -1088,17 +1088,17 @@ export const supabaseSpacesRepository = {
     try {
       const { data, error } = await supabase
         .from('space_members')
-        .select('user_id, created_at, profiles!inner(user_id, username, display_name, avatar_tone)')
+        .select('user_id, joined_at, profiles!inner(user_id, username, display_name, avatar_tone)')
         .eq('space_id', spaceId)
         .eq('status', 'pending')
-        .order('created_at', { ascending: false })
+        .order('joined_at', { ascending: false })
       if (error) throw error
       return (data || []).map(r => ({
         userId: r.user_id,
         name: r.profiles?.display_name || r.profiles?.username || '',
         handle: `@${r.profiles?.username || ''}`,
         avatarTone: r.profiles?.avatar_tone || 'green',
-        requestedAt: r.created_at,
+        requestedAt: r.joined_at,
       }))
     } catch (err) {
       throw handleError(err, 'listJoinRequests')

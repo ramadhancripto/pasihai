@@ -227,7 +227,7 @@ export const supabaseSystemRepository = {
   async getDataSaved(scope = 'today') {
     const userId = await getUserId()
     if (!userId || !supabase) {
-      return { scope, total: 0, breakdown: [], used: { internet: '0 MB', avoided: '0 MB' } }
+      return { scope, total: 0, breakdown: [], impact: [], used: { internet: '0 MB', avoided: '0 MB' } }
     }
 
     try {
@@ -239,15 +239,24 @@ export const supabaseSystemRepository = {
 
       if (error) throw error
 
+      const savedMb = round2(data?.saved_mb || 0)
+      const relayMb = round2(data?.relay_mb || 0)
+      const meshMb = round2(data?.mesh_mb || 0)
+      const cacheMb = round2(Math.max(0, savedMb - meshMb))
       return {
         scope,
-        total: round2(data?.saved_mb || 0),
+        total: savedMb,
         breakdown: [
-          { id: 'relay', label: 'Internet Relay', mb: round2(data?.relay_mb || 0), hint: 'Ujumbe uliopitishwa kwa relay' },
-          { id: 'mesh', label: 'Local Mesh', mb: round2(data?.mesh_mb || 0), hint: 'Faili zilizopeanwa kifaa kwa kifaa — bila internet' },
-          { id: 'cache', label: 'Cache', mb: round2((data?.saved_mb || 0) * 0.3), hint: 'Maudhui yaliyohifadhiwa kwenye kifaa' },
+          { id: 'mesh', label: 'Local Mesh', mb: meshMb, hint: 'Faili zilizopeanwa kifaa kwa kifaa — bila internet' },
+          { id: 'cache', label: 'Cache & mengine', mb: cacheMb, hint: 'Maudhui yaliyoepusha matumizi ya internet' },
+          { id: 'relay', label: 'Relay Data Used', mb: relayMb, hint: 'Data ya internet iliyotumika kupitisha ujumbe (si saved)' },
         ],
-        used: { internet: `${round2(data?.relay_mb || 0)} MB`, avoided: `${round2(data?.saved_mb || 0)} MB` },
+        impact: [
+          { id: 'used', label: 'Data ya internet iliyotumika (relay)', value: `${relayMb} MB` },
+          { id: 'mesh', label: 'Data iliyoepushwa kupitia Local Mesh', value: `${meshMb} MB` },
+          { id: 'avoided', label: 'Jumla ya data iliyoepushwa', value: `${savedMb} MB` },
+        ],
+        used: { internet: `${relayMb} MB`, avoided: `${savedMb} MB` },
       }
     } catch (err) {
       handleError(err, 'getDataSaved')
@@ -256,13 +265,33 @@ export const supabaseSystemRepository = {
   },
 
   async getCache() {
-    // Browser cache estimation (approximate)
-    if (typeof caches === 'undefined') return { entries: 0, sizeMb: 0 }
+    let savedItems = 0
+    let savedMb = 0
     try {
-      const keys = await caches.keys()
-      return { entries: keys.length, sizeMb: 0, note: 'Ukubwa halisi unahitaji Cache API estimation' }
-    } catch {
-      return { entries: 0, sizeMb: 0 }
+      const downloads = await offlineResourceRepository.listDownloaded()
+      savedItems = downloads.length
+      savedMb = round2(downloads.reduce((sum, item) => sum + (Number(item?.sizeBytes || item?.size || 0) / (1024 * 1024)), 0))
+    } catch { /* IndexedDB unavailable */ }
+    let cachedItems = 0
+    let cachedMb = 0
+    try {
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys()
+        cachedItems = keys.length
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function') {
+        const est = await navigator.storage.estimate()
+        if (Number.isFinite(est?.usage)) cachedMb = round2(est.usage / (1024 * 1024))
+      }
+    } catch { /* Cache/Storage API unavailable */ }
+    return {
+      entries: cachedItems,
+      sizeMb: cachedMb,
+      savedItems,
+      savedMb,
+      cachedItems,
+      cachedMb,
+      note: 'Hifadhi iliyopakuliwa kwa mkono na cache ya kifaa vinahesabiwa tofauti.',
     }
   },
 
@@ -636,7 +665,7 @@ export const supabaseSystemRepository = {
       const [queueResult, shareResult] = await Promise.all([
         supabase
           .from('relay_queue')
-          .select('state', { count: 'exact' })
+          .select('id, state, kind, created_at', { count: 'exact' })
           .eq('sender_id', userId),
         supabase
           .from('local_shares')
@@ -657,12 +686,12 @@ export const supabaseSystemRepository = {
           waiting,
           lastSync: new Date().toLocaleString('sw'),
         },
-        items: (queueResult.data || []).slice(0, 10).map((q) => ({
-          id: q.state,
-          kind: 'relay',
+        items: (queueResult.data || []).slice(0, 10).map((q, idx) => ({
+          id: q.id || `relay-${q.state}-${idx}`,
+          kind: q.kind || 'relay',
           label: `Relay: ${q.state}`,
-          detail: '',
-          at: '',
+          detail: q.kind || '',
+          at: q.created_at ? new Date(q.created_at).toLocaleString('sw') : '',
         })),
       }
     } catch (err) {

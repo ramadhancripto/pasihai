@@ -49,11 +49,11 @@ export async function sendMessage(recipientId, content, options = {}) {
   const offlineEngine = await import('./utils/offlineEngine.js')
     .then(m => m.getOfflineEngine())
 
-  return offlineEngine.sendMessage({
-    recipientId,
-    content,
+  return offlineEngine.send(recipientId, content, {
     contentType: options.contentType || 'message',
-    priority: options.priority || 1
+    priority: options.priority || 1,
+    ttl: options.ttl,
+    senderId: options.senderId,
   })
 }
 

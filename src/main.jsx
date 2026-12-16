@@ -45,6 +45,7 @@ import App from './App.jsx'
 import Splash from './components/Splash.jsx'
 import { AuthProvider } from './lib/AuthContext.jsx'
 import { AuthGate } from './lib/AuthGate.jsx'
+import { Capacitor } from '@capacitor/core'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -63,7 +64,7 @@ createRoot(document.getElementById('root')).render(
 // iliyokufa wakati server ilikuwa chini na kusababisha UKURASA MWEUPE
 // hata tab mpya. Kwenye dev, ondoa SW + cache zote za pasihai.
 // Kwenye production build, SW inasajiliwa kama kawaida (offline feature).
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !Capacitor.isNativePlatform()) {
   window.addEventListener('load', () => {
     if (import.meta.env.DEV) {
       navigator.serviceWorker

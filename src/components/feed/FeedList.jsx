@@ -162,7 +162,7 @@ export default function FeedList({
       onToast?.(out.message)
       refresh()
     } catch (e) {
-      onToast?.('Imeshindikana kufuata')
+      onToast?.(e?.message || 'Imeshindikana kufuata')
     }
   }
 
@@ -176,7 +176,7 @@ export default function FeedList({
         ? 'Ombi limetumwa, lakini taarifa kwa mpokeaji haikuthibitishwa.'
         : 'Ombi la urafiki limetumwa')
     } catch (e) {
-      onToast?.('Imeshindikana kutuma ombi')
+      onToast?.(e?.message || 'Imeshindikana kutuma ombi')
     }
   }
 
@@ -428,7 +428,7 @@ export default function FeedList({
           onLike={engagement?.reactions === false ? undefined : toggleLike}
           onComment={engagement?.comments === false ? undefined : (it) => onOpenPanel?.({ type: 'comments', payload: it })}
           onShare={engagement?.sharing === false ? undefined : (it) => onOpenPanel?.({ type: 'share', payload: it })}
-          onRepost={(it) => onToast?.('Repost — bado haijaunganishwa')}
+          onRepost={engagement?.sharing === false ? undefined : repost}
           onSave={toggleSave}
           onFollow={handleFollow}
           onFriendRequest={handleFriendRequest}
@@ -459,7 +459,10 @@ export default function FeedList({
           <button
             type="button"
             className="psh-btn psh-btn--primary psh-feed__endbtn"
-            onClick={() => onToast?.('Chat — fungua Chat kwenye urambazaji wa chini')}
+            onClick={() => {
+              if (onOpenChat) onOpenChat()
+              else window.location.hash = '#/chat'
+            }}
           >
             Fungua Chat
             <IconArrowRight size={16} />

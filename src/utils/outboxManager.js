@@ -174,6 +174,15 @@ export const outboxManager = {
   },
   
   /**
+   * Rudisha action iliyoshindwa kwenye foleni ya kusubiri (reset retries).
+   * @param {string} id - Action ID
+   * @returns {Promise<Object>}
+   */
+  async retryAction(id) {
+    return this.updateStatus(id, STATUS.PENDING, null, { resetRetries: true })
+  },
+
+  /**
    * Futa action kutoka queue.
    * @param {string} id - Action ID
    * @returns {Promise<void>}

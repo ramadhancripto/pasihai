@@ -1,6 +1,7 @@
 package com.pasihai.bluetooth;
 
 import android.Manifest;
+import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
@@ -17,9 +18,12 @@ import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
@@ -27,13 +31,16 @@ import android.os.Looper;
 import android.os.ParcelUuid;
 import android.util.Log;
 
+import androidx.activity.result.ActivityResult;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -139,10 +146,58 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     @PluginMethod
     public void isSupported(PluginCall call) {
-        boolean supported = bluetoothAdapter != null && getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE);
+        Context ctx = getContext();
+        BluetoothAdapter adapter = bluetoothAdapter;
+        if (adapter == null && ctx != null) {
+            BluetoothManager mgr = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            if (mgr != null) adapter = mgr.getAdapter();
+        }
+        boolean supported = ctx != null
+            && adapter != null
+            && ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE);
         JSObject result = new JSObject();
         result.put("supported", supported);
         call.resolve(result);
+    }
+
+    @PluginMethod
+    public void requestEnable(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Context unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            && ActivityCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestBluetoothPermissions(call);
+            return;
+        }
+        BluetoothManager mgr = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter adapter = mgr != null ? mgr.getAdapter() : bluetoothAdapter;
+        if (adapter == null) {
+            call.reject("Bluetooth is not supported on this device.");
+            return;
+        }
+        if (adapter.isEnabled()) {
+            call.resolve(new JSObject().put("enabled", true));
+            return;
+        }
+        // Always request explicit user/system consent; never attempt silent enable.
+        Intent enableIntent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
+        startActivityForResult(call, enableIntent, "bluetoothEnableCallback");
+    }
+
+    @ActivityCallback
+    private void bluetoothEnableCallback(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        boolean enabled = result != null && result.getResultCode() == Activity.RESULT_OK;
+        if (enabled && bluetoothAdapter == null && getContext() != null) {
+            BluetoothManager mgr = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+            if (mgr != null) bluetoothAdapter = mgr.getAdapter();
+        }
+        JSObject out = new JSObject();
+        out.put("enabled", enabled && (bluetoothAdapter == null || bluetoothAdapter.isEnabled()));
+        call.resolve(out);
     }
 
     @PluginMethod
@@ -160,13 +215,25 @@ public class PasihaiBluetoothPlugin extends Plugin {
         }
 
         try {
-            bluetoothManager = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context unavailable");
+                return;
+            }
+            bluetoothManager = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            if (bluetoothManager == null) {
+                call.reject("Bluetooth service unavailable");
+                return;
+            }
             bluetoothAdapter = bluetoothManager.getAdapter();
-            bleScanner = bluetoothAdapter.getBluetoothLeScanner();
-            bleAdvertiser = bluetoothAdapter.getBluetoothLeAdvertiser();
-
             if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled()) {
                 call.reject("Bluetooth not available or disabled");
+                return;
+            }
+            bleScanner = bluetoothAdapter.getBluetoothLeScanner();
+            bleAdvertiser = bluetoothAdapter.getBluetoothLeAdvertiser();
+            if (bleScanner == null) {
+                call.reject("Bluetooth LE scanner unavailable");
                 return;
             }
 
@@ -183,6 +250,17 @@ public class PasihaiBluetoothPlugin extends Plugin {
     public void scanForDevices(PluginCall call) {
         if (!checkBluetoothPermissions()) {
             requestBluetoothPermissions(call);
+            return;
+        }
+        if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled()) {
+            call.reject("Bluetooth not available or disabled");
+            return;
+        }
+        if (bleScanner == null) {
+            bleScanner = bluetoothAdapter.getBluetoothLeScanner();
+        }
+        if (bleScanner == null) {
+            call.reject("Bluetooth LE scanner unavailable");
             return;
         }
 
@@ -203,19 +281,33 @@ public class PasihaiBluetoothPlugin extends Plugin {
             .setReportDelay(0)
             .build();
 
-        final Map<String, JSObject> foundDevices = new HashMap<>();
+        final Map<String, JSObject> foundDevices = new ConcurrentHashMap<>();
         scanCallback = new ScanCallback() {
 
             @Override
             public void onScanResult(int callbackType, ScanResult result) {
+                if (result == null) return;
                 BluetoothDevice device = result.getDevice();
-                if (device == null || device.getName() == null) return;
+                if (device == null) return;
 
                 String deviceId = device.getAddress();
+                if (deviceId == null) return;
+                String name = null;
+                try {
+                    name = device.getName();
+                } catch (SecurityException ignored) {}
+                if (name == null || name.isEmpty()) {
+                    ScanRecord record = result.getScanRecord();
+                    if (record != null) name = record.getDeviceName();
+                }
+                if (name == null || name.isEmpty()) {
+                    name = "PasiHai Device";
+                }
+
                 if (!foundDevices.containsKey(deviceId)) {
                     JSObject deviceInfo = new JSObject();
                     deviceInfo.put("id", deviceId);
-                    deviceInfo.put("name", device.getName());
+                    deviceInfo.put("name", name);
                     deviceInfo.put("rssi", result.getRssi());
                     foundDevices.put(deviceId, deviceInfo);
 
@@ -233,6 +325,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
             @Override
             public void onScanFailed(int errorCode) {
                 Log.e(TAG, "Scan failed: " + errorCode);
+                isScanning = false;
                 JSObject error = new JSObject();
                 error.put("error", "Scan failed: " + errorCode);
                 notifyListeners("bluetoothScanError", error);
@@ -245,7 +338,11 @@ public class PasihaiBluetoothPlugin extends Plugin {
         mainHandler.postDelayed(() -> {
             stopScan();
             JSObject result = new JSObject();
-            result.put("devices", new ArrayList<>(foundDevices.values()));
+            JSArray deviceArray = new JSArray();
+            for (JSObject deviceInfo : foundDevices.values()) {
+                deviceArray.put(deviceInfo);
+            }
+            result.put("devices", deviceArray);
             call.resolve(result);
         }, duration);
     }
@@ -258,8 +355,13 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     private void stopScan() {
         if (isScanning && bleScanner != null && scanCallback != null) {
-            bleScanner.stopScan(scanCallback);
-            isScanning = false;
+            try {
+                bleScanner.stopScan(scanCallback);
+            } catch (Exception e) {
+                Log.w(TAG, "stopScan error", e);
+            } finally {
+                isScanning = false;
+            }
         }
     }
 
@@ -286,7 +388,12 @@ public class PasihaiBluetoothPlugin extends Plugin {
             return;
         }
 
-        if (currentState == STATE_CONNECTED) {
+        if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled()) {
+            call.reject("Bluetooth not available or disabled");
+            return;
+        }
+
+        if (STATE_CONNECTED.equals(currentState) || STATE_PAIRED.equals(currentState)) {
             JSObject result = new JSObject();
             result.put("connected", true);
             result.put("deviceId", connectedDevice != null ? connectedDevice.getAddress() : deviceId);
@@ -294,7 +401,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
             call.resolve(result);
             return;
         }
-        if (currentState == STATE_CONNECTING) {
+        if (STATE_CONNECTING.equals(currentState)) {
             call.reject("Already connecting");
             return;
         }
@@ -310,7 +417,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
         connectCall = call;
 
         mainHandler.postDelayed(() -> {
-            if (currentState != STATE_CONNECTED) {
+            if (STATE_CONNECTING.equals(currentState) && connectedDevice == device) {
                 currentState = STATE_DISCONNECTED;
                 reconnectAttempts = 0;
                 notifyConnectionFailed("Connection timeout");
@@ -356,7 +463,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
             call.reject("Secure PasiHai peer verification is unavailable; Bluetooth message was not sent.");
             return;
         }
-        if (currentState != STATE_CONNECTED || bluetoothGatt == null) {
+        if ((!STATE_CONNECTED.equals(currentState) && !STATE_PAIRED.equals(currentState)) || bluetoothGatt == null) {
             call.reject("Not connected");
             return;
         }
@@ -403,10 +510,9 @@ public class PasihaiBluetoothPlugin extends Plugin {
         }
 
         BluetoothGattCharacteristic characteristic = characteristics.get(MESSAGE_CHAR_UUID);
-        if (characteristic == null) {
-            pendingMessages.remove(messageId);
-            PluginCall pendingCall = callForMessage(messageId);
-            if (pendingCall != null) pendingCall.reject("Characteristic unavailable");
+        if (characteristic == null || bluetoothGatt == null) {
+            PendingMessage removed = pendingMessages.remove(messageId);
+            if (removed != null && removed.call != null) removed.call.reject("Characteristic unavailable");
             return;
         }
 
@@ -415,31 +521,28 @@ public class PasihaiBluetoothPlugin extends Plugin {
         boolean success = bluetoothGatt.writeCharacteristic(characteristic);
 
         if (!success) {
-            pendingMessages.remove(messageId);
-            PluginCall pendingCall = callForMessage(messageId);
-            if (pendingCall != null) pendingCall.reject("Write failed");
+            PendingMessage removed = pendingMessages.remove(messageId);
+            if (removed != null && removed.call != null) removed.call.reject("Write failed");
         } else {
             mainHandler.postDelayed(() -> sendChunks(messageId, chunks, index + 1), 50);
         }
     }
 
-    private PluginCall callForMessage(String messageId) {
-        PendingMessage pm = pendingMessages.get(messageId);
-        return pm != null ? pm.call : null;
-    }
-
     @PluginMethod
     public void setMessageHandler(PluginCall call) {
+        call.setKeepAlive(true);
         messageHandlerCall = call;
     }
 
     @PluginMethod
     public void setDisconnectHandler(PluginCall call) {
+        call.setKeepAlive(true);
         disconnectHandlerCall = call;
     }
 
     @PluginMethod
     public void setErrorHandler(PluginCall call) {
+        call.setKeepAlive(true);
         errorHandlerCall = call;
     }
 
@@ -735,6 +838,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     private void sendMessagePacket(JSObject packet) {
+        if (bluetoothGatt == null) return;
         BluetoothGattCharacteristic characteristic = characteristics.get(MESSAGE_CHAR_UUID);
         if (characteristic != null) {
             String json = packet.toString();
@@ -823,9 +927,16 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     // Identity helpers (would integrate with deviceIdentity module)
-    private String getDeviceId() {
-        return "device_" + getContext().getSharedPreferences("pasihai", Context.MODE_PRIVATE)
-            .getString("device_id", java.util.UUID.randomUUID().toString());
+    private synchronized String getDeviceId() {
+        Context ctx = getContext();
+        if (ctx == null) return "device_" + UUID.randomUUID().toString();
+        SharedPreferences prefs = ctx.getSharedPreferences("pasihai", Context.MODE_PRIVATE);
+        String id = prefs.getString("device_id", null);
+        if (id == null || id.isEmpty()) {
+            id = UUID.randomUUID().toString();
+            prefs.edit().putString("device_id", id).apply();
+        }
+        return "device_" + id;
     }
 
     private String getPublicKey() {

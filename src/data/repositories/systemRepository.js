@@ -392,6 +392,23 @@ export const mockSystemRepository = {
   async getDeliveryOptions() {
     return systemDeliveryOptions.map((o) => ({ ...o }))
   },
+
+  async getHaiPoints() {
+    return { balance: 0, rate: 5, unit: 'MB per point', transactions: [], source: 'mock' }
+  },
+
+  async getMBBalance() {
+    const relay = db().internetRelay
+    return {
+      relay: relay.usedMb || 0,
+      saved: systemDataSaved.today?.total || 0,
+      mesh: 0,
+      total: relay.limitMb || 0,
+      dailyRelayUsed: relay.usedMb || 0,
+      dailyRelayLimit: relay.limitMb || 3,
+      source: 'mock',
+    }
+  },
 }
 
 function countBy(items, state) {

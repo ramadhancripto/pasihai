@@ -270,8 +270,7 @@ export const supabaseGunduaRepository = {
         tone: 'green',
       }))
     } catch (err) {
-      handleError(err, 'publicGroupListings')
-      return []
+      throw handleError(err, 'publicGroupListings')
     }
   },
 
@@ -961,11 +960,6 @@ export const supabaseGunduaRepository = {
 
       if (error) throw error
 
-      const { data: { user } } = await supabase.auth.getUser()
-      const currentUserId = user?.id
-      const followedIds = await this._getFollowedIds(currentUserId)
-      const friendStates = await this._getFriendStates(currentUserId)
-
       return (data || []).map(s => ({
         id: s.id,
         kind: 'live',
@@ -1017,46 +1011,43 @@ export const supabaseGunduaRepository = {
   },
 
   async getJoinedConversation(id) {
-    if (!isSupabaseLive || !supabase) return null
+    if (!isSupabaseLive || !supabase || !id) return null
     try {
-      // For communities/channels, check if user is a member and get the associated group conversation
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return null
 
-      // First check if this space has a linked group conversation
-      const { data: space } = await supabase
+      // Groups in live mode live directly in chat_conversations (type = 'group').
+      const { data: directMembership, error: directErr } = await supabase
+        .from('chat_participants')
+        .select('conversation_id')
+        .eq('user_id', user.id)
+        .eq('conversation_id', id)
+        .maybeSingle()
+      if (directErr) throw directErr
+      if (directMembership) return directMembership.conversation_id
+
+      // For spaces (community/channel; spaces.type has no 'group'), inspect optional linked conversation id.
+      const { data: space, error: spaceErr } = await supabase
         .from('spaces')
         .select('type, private_config')
         .eq('id', id)
         .maybeSingle()
-
-      if (!space) return null
-
-      // For communities, check for linked groups
-      if (space.type === 'community') {
-        const { data: linkedGroup } = await supabase
-          .from('spaces')
-          .select('id')
-          .eq('type', 'group')
-          .contains('private_config', { parent_community_id: id })
+      if (spaceErr) throw spaceErr
+      const linkedId = space?.private_config?.linked_conversation_id || space?.private_config?.conversation_id
+      if (linkedId) {
+        const { data: membership, error: memberErr } = await supabase
+          .from('chat_participants')
+          .select('conversation_id')
+          .eq('user_id', user.id)
+          .eq('conversation_id', linkedId)
           .maybeSingle()
-
-        if (linkedGroup) {
-          // Check if user is member of the linked group
-          const { data: membership } = await supabase
-            .from('chat_participants')
-            .select('conversation_id')
-            .eq('user_id', user.id)
-            .eq('conversation_id', linkedGroup.id)
-            .maybeSingle()
-          if (membership) return membership.conversation_id
-        }
+        if (memberErr) throw memberErr
+        if (membership) return membership.conversation_id
       }
 
       return null
     } catch (err) {
-      handleError(err, 'getJoinedConversation')
-      return null
+      throw handleError(err, 'getJoinedConversation')
     }
   },
 

@@ -56,6 +56,19 @@ export async function getState() {
 }
 
 /**
+ * Prompt the user via Android system dialog (ACTION_REQUEST_ENABLE) to turn on Bluetooth.
+ * Never enables Bluetooth silently.
+ */
+export async function requestEnable() {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.requestEnable !== 'function') {
+    throw new Error('Bluetooth enable prompt not available on this platform');
+  }
+  const result = await plugin.requestEnable();
+  return Boolean(result?.enabled);
+}
+
+/**
  * Initialize Bluetooth transport
  */
 export async function initialize() {
@@ -213,6 +226,7 @@ export function getBluetoothTransport() {
     isTransportReady: () => false,
     isConnected: () => currentState === 'connected' || currentState === 'paired',
     getState,
+    requestEnable,
     initialize,
     scanForDevices,
     stopScan,
@@ -239,6 +253,7 @@ export function getBluetoothTransport() {
 export default {
   isSupported,
   getState,
+  requestEnable,
   initialize,
   scanForDevices,
   stopScan,

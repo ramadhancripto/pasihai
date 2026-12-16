@@ -373,7 +373,7 @@ export async function loadDeviceKeys(deviceId) {
       } else {
         // Fallback: reconstruct from JWK (extractable=true fallback)
         keyPair = {
-          publicKey: await crypto.subtle.importKey('jwk', stored.keyPair.publicKeyJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']),
+          publicKey: await crypto.subtle.importKey('jwk', stored.keyPair.publicKeyJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, []),
           privateKey: await crypto.subtle.importKey('jwk', stored.keyPair.privateKeyJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']),
           publicKeyJwk: stored.keyPair.publicKeyJwk
         }
@@ -388,7 +388,7 @@ export async function loadDeviceKeys(deviceId) {
       } else {
         signingKeyPair = {
           publicKey: await crypto.subtle.importKey('jwk', stored.signingKeyPair.publicKeyJwk, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }, true, ['verify']),
-          privateKey: await crypto.subtle.importKey('jwk', stored.signingKeyPair.privateKeyJwk, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }, true, ['sign', 'verify']),
+          privateKey: await crypto.subtle.importKey('jwk', stored.signingKeyPair.privateKeyJwk, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }, true, ['sign']),
           publicKeyJwk: stored.signingKeyPair.publicKeyJwk
         }
       }
@@ -396,13 +396,13 @@ export async function loadDeviceKeys(deviceId) {
       console.warn('[DeviceIdentity] Could not import keys from secure storage, using JWK fallback:', e)
       // Fallback to JWK import (for extractable keys)
       keyPair = {
-        publicKey: await crypto.subtle.importKey('jwk', stored.keyPair.publicKeyJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']),
+        publicKey: await crypto.subtle.importKey('jwk', stored.keyPair.publicKeyJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, []),
         privateKey: await crypto.subtle.importKey('jwk', stored.keyPair.privateKeyJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']),
         publicKeyJwk: stored.keyPair.publicKeyJwk
       }
       signingKeyPair = {
         publicKey: await crypto.subtle.importKey('jwk', stored.signingKeyPair.publicKeyJwk, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }, true, ['verify']),
-        privateKey: await crypto.subtle.importKey('jwk', stored.signingKeyPair.privateKeyJwk, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }, true, ['sign', 'verify']),
+        privateKey: await crypto.subtle.importKey('jwk', stored.signingKeyPair.privateKeyJwk, { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }, true, ['sign']),
         publicKeyJwk: stored.signingKeyPair.publicKeyJwk
       }
     }

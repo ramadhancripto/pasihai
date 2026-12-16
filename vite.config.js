@@ -34,11 +34,24 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: (id) => {
-          if (id.includes('node_modules')) {
-            if (id.includes('/services/')) return 'services'
-            if (id.includes('/repositories/')) return 'repositories'
-            if (id.includes('/components/') || id.includes('/data/')) return 'app-core'
+          const normalized = id.replace(/\\/g, '/')
+          if (normalized.includes('/node_modules/')) {
+            if (normalized.includes('/node_modules/react/') || normalized.includes('/node_modules/react-dom/') || normalized.includes('/node_modules/scheduler/')) {
+              return 'react-vendor'
+            }
+            if (normalized.includes('/node_modules/@supabase/')) {
+              return 'supabase-vendor'
+            }
+            if (normalized.includes('/node_modules/@capacitor/')) {
+              return 'capacitor-vendor'
+            }
+            if (normalized.includes('/node_modules/libphonenumber-js/')) {
+              return 'phone-vendor'
+            }
+            return undefined
           }
+          if (normalized.includes('/src/data/mock.js')) return 'mock-data'
+          return undefined
         },
       },
     },

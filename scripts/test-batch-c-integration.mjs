@@ -252,7 +252,7 @@ const info = localDb.getInfo()
 check('8.1: Database opens', info.isOpen === true)
 
 // 8.2: Database version is correct
-check('8.2: Database version is 3', info.version === 3)
+check('8.2: Database version is 4', info.version === 4)
 
 // 8.3: All tables exist
 const db = localDb.getDatabase()
