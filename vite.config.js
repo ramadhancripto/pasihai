@@ -1,4 +1,3 @@
-
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
@@ -31,6 +30,19 @@ function offlineShell() {
 // allowedHosts: true → inaruhusu host ya preview proxy
 export default defineConfig({
   plugins: [react(), offlineShell()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: (id) => {
+          if (id.includes('node_modules')) {
+            if (id.includes('/services/')) return 'services'
+            if (id.includes('/repositories/')) return 'repositories'
+            if (id.includes('/components/') || id.includes('/data/')) return 'app-core'
+          }
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PasiHai Android Download</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f2f5f3; --surface: #fff; --ink: #172721; --muted: #486055; --line: #baccc2; --accent: #006442; --button-text: #fff; }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #101a15; --surface: #182820; --ink: #ecf7f0; --muted: #b3ccbf; --line: #4a6054; --accent: #98ebbf; --button-text: #102619; } }
+    :root[data-theme="dark"] { --bg: #101a15; --surface: #182820; --ink: #ecf7f0; --muted: #b3ccbf; --line: #4a6054; --accent: #98ebbf; --button-text: #102619; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
+    main { max-width: 42rem; margin: clamp(1rem, 8vw, 5rem) auto; padding: 0 16px; }
+    section { padding: clamp(1.25rem, 5vw, 2.75rem); background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
+    h1 { margin: .3rem 0 1rem; line-height: 1.12; font-size: clamp(2rem, 7vw, 3rem); }
+    p { margin: 0 0 1rem; }
+    .label { color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .button { display: inline-block; border-radius: .6rem; padding: .8rem 1.2rem; background: var(--accent); color: var(--button-text); font-weight: 700; text-decoration: none; }
+    a { color: var(--accent); text-underline-offset: .18em; }
+    a:hover { text-decoration: underline; }
+    a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+    footer { margin-top: 1rem; color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <section aria-labelledby="title">
+      <p class="label">Debug test build · Android 6.0 or newer</p>
+      <h1 id="title">PasiHai for Android</h1>
+      <p>This debug-signed build runs in mock mode. It does not connect to hosted Supabase or support real accounts.</p>
+      <p><a class="button" href="./PasiHai-Android-debug.apk" download="PasiHai-Android-debug.apk">Download Android APK</a></p>
+      <p><a href="./PasiHai-source.zip" download>Download source ZIP</a> &middot; <a href="./SHA256SUMS.txt">Verify checksums</a></p>
+    </section>
+    <footer>Extract the delivery first and keep this page beside the APK and source ZIP. No public hosting is required.</footer>
+  </main>
+</body>
+</html>
