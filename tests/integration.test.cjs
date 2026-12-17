@@ -219,10 +219,25 @@ async function runTests() {
 
   await test('Device key storage and retrieval', async () => {
     const keys = await generateDeviceKeyPair();
-    await storeDeviceKeys(keys);
+    const stored = await storeDeviceKeys(keys);
+    assert.strictEqual(stored, true);
     const loaded = await loadDeviceKeys(keys.deviceId);
-    assert.ok(loaded);
+    assert.ok(loaded, 'loaded device keys should not be null');
     assert.strictEqual(loaded.deviceId, keys.deviceId);
+    assert.ok(loaded.keyPair?.privateKey, 'loaded ECDH private key missing');
+    assert.ok(loaded.signingKeyPair?.privateKey, 'loaded ECDSA private key missing');
+    // Confirm reloaded keys can actually sign and verify a challenge
+    const ch = generateHandshakeChallenge();
+    const sig = await signHandshakeChallenge(loaded, ch.challenge);
+    const verified = await verifyHandshakeChallenge(
+      { signingPublicKey: loaded.signingKeyPair.publicKeyJwk },
+      ch.challenge,
+      sig
+    );
+    assert.strictEqual(verified, true, 'reloaded signing key failed verification');
+    // Confirm challenge TTL is 5 minutes (not 5 hours)
+    const ttlMs = Date.parse(ch.expiresAt) - Date.parse(ch.timestamp);
+    assert.ok(ttlMs > 0 && ttlMs <= 5 * 60 * 1000 + 1000, `challenge TTL should be ~5 minutes, got ${ttlMs}`);
   });
 
   await test('Device public key export', async () => {
@@ -362,8 +377,19 @@ async function runTests() {
     assert.ok(Array.isArray(routes));
   });
 
+  console.log(`\nResults: ${passed} passed, ${failed} failed`);
+  if (failed > 0) {
+    console.error('\nFailed tests:');
+    for (const f of failures) {
+      console.error(`  - ${f.name}: ${f.error}`);
+    }
+    process.exit(1);
+  }
   console.log('\n=== All tests passed! ===');
   console.log('\n✅ All tests passed successfully!');
 }
 
-runTests().catch(console.error);
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -38,12 +38,17 @@ const DEVICE_KEY_ALGORITHM = { name: 'ECDH', namedCurve: 'P-256' }
 const SIGNATURE_ALGORITHM = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
 const ENCRYPTION_ALGORITHM = { name: 'AES-GCM', length: 256 }
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000 // 24 hours
-const CHALLENGE_TTL_MS = 5 * 60 * 60 * 1000 // 5 minutes
+const CHALLENGE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 const DEVICE_KEY_PREFIX = 'pasihai_device_key_'
 const SESSION_KEY_PREFIX_STORAGE = 'pasihai_session_'
 const IDB_DB_NAME = 'PasihaiSecureStorage'
 const IDB_STORE_NAME = 'deviceKeys'
 const IDB_VERSION = 1
+
+// Process-local fallback for non-extractable CryptoKey pairs when IndexedDB
+// is unavailable (e.g. minimal Node test environments). Private keys are never
+// exported to localStorage.
+const memoryCryptoKeys = new Map()
 
 // IndexedDB helper for secure storage
 // Falls back to localStorage when IndexedDB is not available (e.g., Node.js test environment)
@@ -284,18 +289,25 @@ export async function generateDeviceKeyPair() {
   }
 }
 
-// Store CryptoKey in IndexedDB (as extractable=false keys can be stored as CryptoKey objects)
+// Store CryptoKey in IndexedDB under a distinct `<deviceId>:<keyType>` key so
+// ECDH, ECDSA, and metadata records never overwrite each other.
 async function storeCryptoKeyPair(deviceId, keyType, keyPair) {
-  const handle = `${deviceId}_${keyType}_${Date.now()}`
-  // Store the actual CryptoKey objects in IndexedDB
-  // Note: Some browsers support storing CryptoKey objects directly in IndexedDB
+  const handle = `${deviceId}:${keyType}`
+  if (typeof indexedDB === 'undefined') {
+    memoryCryptoKeys.set(handle, {
+      publicKey: keyPair.publicKey,
+      privateKey: keyPair.privateKey,
+    })
+    return handle
+  }
   try {
     const db = await openSecureDB()
-    return new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const transaction = db.transaction(['deviceKeys'], 'readwrite')
       const store = transaction.objectStore('deviceKeys')
       const record = {
-        deviceId,
+        deviceId: handle,
+        ownerDeviceId: deviceId,
         keyType,
         publicKey: keyPair.publicKey,
         privateKey: keyPair.privateKey,
@@ -306,8 +318,12 @@ async function storeCryptoKeyPair(deviceId, keyType, keyPair) {
       request.onerror = () => reject(request.error)
     })
   } catch (e) {
-    // Fallback: store as handle string
-    console.warn('[DeviceIdentity] Could not store CryptoKey directly, using handle:', e)
+    // Keep non-extractable CryptoKey objects in process memory rather than dropping or exporting them.
+    memoryCryptoKeys.set(handle, {
+      publicKey: keyPair.publicKey,
+      privateKey: keyPair.privateKey,
+    })
+    console.warn('[DeviceIdentity] Could not store CryptoKey in IndexedDB, keeping in memory:', e)
     return handle
   }
 }
@@ -318,18 +334,25 @@ async function storeCryptoKeyPair(deviceId, keyType, keyPair) {
  * Public keys are stored as JWK
  */
 export async function storeDeviceKeys(deviceKeys) {
-  const storageKey = `${DEVICE_KEY_PREFIX}${deviceKeys.deviceId}`
+  let ecdhHandle = deviceKeys.keyPair?.handle
+  let ecdsaHandle = deviceKeys.signingKeyPair?.handle
+  if (deviceKeys.keyPair?.publicKey && deviceKeys.keyPair?.privateKey) {
+    ecdhHandle = await storeCryptoKeyPair(deviceKeys.deviceId, 'ecdh', deviceKeys.keyPair)
+  }
+  if (deviceKeys.signingKeyPair?.publicKey && deviceKeys.signingKeyPair?.privateKey) {
+    ecdsaHandle = await storeCryptoKeyPair(deviceKeys.deviceId, 'ecdsa', deviceKeys.signingKeyPair)
+  }
   // Store public keys as JWK, private keys as CryptoKey handles
   const data = {
     deviceId: deviceKeys.deviceId,
     keyPair: {
       publicKeyJwk: deviceKeys.keyPair.publicKeyJwk,
       // Private key is non-extractable, stored as handle
-      privateKeyHandle: deviceKeys.keyPair.handle
+      privateKeyHandle: ecdhHandle
     },
     signingKeyPair: {
       publicKeyJwk: deviceKeys.signingKeyPair.publicKeyJwk,
-      privateKeyHandle: deviceKeys.signingKeyPair.handle
+      privateKeyHandle: ecdsaHandle
     },
     createdAt: deviceKeys.createdAt,
     version: deviceKeys.version,
@@ -418,15 +441,19 @@ export async function loadDeviceKeys(deviceId) {
   }
 }
 
-// Helper to load CryptoKey pairs from IndexedDB
+// Helper to load CryptoKey pairs from IndexedDB (or process-local fallback when IDB is absent)
 async function loadCryptoKeyPair(deviceId, keyType) {
+  const handle = `${deviceId}:${keyType}`
+  if (typeof indexedDB === 'undefined') {
+    const cached = memoryCryptoKeys.get(handle)
+    return cached && cached.publicKey && cached.privateKey ? cached : null
+  }
   try {
     const db = await openSecureDB()
-    return new Promise((resolve, reject) => {
+    const fromDb = await new Promise((resolve, reject) => {
       const transaction = db.transaction(['deviceKeys'], 'readonly')
       const store = transaction.objectStore('deviceKeys')
-      const index = store.index('deviceId')
-      const request = index.get([deviceId, keyType]) // Assuming compound index
+      const request = store.get(handle)
       request.onsuccess = () => {
         const result = request.result
         if (result && result.publicKey && result.privateKey) {
@@ -440,9 +467,12 @@ async function loadCryptoKeyPair(deviceId, keyType) {
       }
       request.onerror = () => reject(request.error)
     })
+    if (fromDb) return fromDb
+    const cached = memoryCryptoKeys.get(handle)
+    return cached && cached.publicKey && cached.privateKey ? cached : null
   } catch (e) {
-    console.warn('[DeviceIdentity] Could not load CryptoKey from IndexedDB:', e)
-    return null
+    const cached = memoryCryptoKeys.get(handle)
+    return cached && cached.publicKey && cached.privateKey ? cached : null
   }
 }
 
@@ -460,12 +490,10 @@ export async function initializeDeviceIdentity() {
       const store = transaction.objectStore(IDB_STORE_NAME)
       const request = store.getAll()
       request.onsuccess = () => {
-        const records = request.result
-        if (records.length > 0) {
-          resolve(records[0].deviceId)
-        } else {
-          resolve(null)
-        }
+        const records = (request.result || []).filter(
+          (r) => r && r.deviceId && !r.keyType && !String(r.deviceId).includes(':')
+        )
+        resolve(records.length > 0 ? records[0].deviceId : null)
       }
       request.onerror = () => reject(request.error)
     })
