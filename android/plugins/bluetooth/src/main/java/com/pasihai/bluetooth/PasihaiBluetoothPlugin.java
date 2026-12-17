@@ -45,8 +45,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.security.interfaces.ECPublicKey;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -56,6 +56,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+
+import javax.crypto.SecretKey;
 
 @CapacitorPlugin(
     name = "PasihaiBluetooth",
@@ -93,6 +95,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
     // Message types
     private static final String MSG_HANDSHAKE = "handshake";
     private static final String MSG_HANDSHAKE_RESPONSE = "handshake_response";
+    private static final String MSG_HANDSHAKE_CONFIRM = "handshake_confirm";
     private static final String MSG_MESSAGE = "message";
     private static final String MSG_ACK = "ack";
     private static final String MSG_PING = "ping";
@@ -122,8 +125,22 @@ public class PasihaiBluetoothPlugin extends Plugin {
     private ScanCallback scanCallback;
     private AdvertiseCallback advertiseCallback;
     private BluetoothGattCallback gattCallback;
-    // P2P is disabled until deviceIdentity keys are wired into and verified by this plugin.
-    private boolean secureSessionVerified = false;
+    // Secure identity & PASIHAI-BT-V1 session state (always starts unverified; reset on disconnect)
+    private PasihaiBluetoothIdentity identity;
+    private volatile boolean secureSessionVerified = false;
+    private SecretKey activeSessionKey;
+    private SecretKey pendingSessionKey;
+    private String activePeerDeviceId;
+    private String pendingLocalChallenge;
+    private String pendingRemoteChallenge;
+    private String pendingPeerDeviceId;
+    private String pendingPeerName;
+    private String pendingPeerEcdhJwk;
+    private String pendingPeerSigningJwk;
+    private ECPublicKey pendingPeerSigningKey;
+    private long txSeq = 0;
+    private long lastRxSeq = -1;
+    private boolean manualDisconnect = false;
 
     // Reconnection
     private int reconnectAttempts = 0;
@@ -135,10 +152,33 @@ public class PasihaiBluetoothPlugin extends Plugin {
     private PluginCall disconnectHandlerCall;
     private PluginCall errorHandlerCall;
 
+    private synchronized boolean ensureIdentity() {
+        if (identity != null && identity.isReady()) return true;
+        identity = PasihaiBluetoothIdentity.loadOrCreate(getContext());
+        return identity != null && identity.isReady();
+    }
+
+    private void clearSecureSession() {
+        secureSessionVerified = false;
+        activeSessionKey = null;
+        pendingSessionKey = null;
+        activePeerDeviceId = null;
+        pendingLocalChallenge = null;
+        pendingRemoteChallenge = null;
+        pendingPeerDeviceId = null;
+        pendingPeerName = null;
+        pendingPeerEcdhJwk = null;
+        pendingPeerSigningJwk = null;
+        pendingPeerSigningKey = null;
+        txSeq = 0;
+        lastRxSeq = -1;
+    }
+
     @Override
     protected void handleOnDestroy() {
         stopScan();
         stopAdvertising();
+        manualDisconnect = true;
         disconnect();
         mainHandler.removeCallbacksAndMessages(null);
         super.handleOnDestroy();
@@ -378,6 +418,12 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     @PluginMethod
     public void connect(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Secure PasiHai device identity is not configured; Bluetooth connection cannot proceed.");
+            return;
+        }
+        manualDisconnect = false;
+        clearSecureSession();
         String deviceId = call.getString("deviceId");
         if (deviceId == null) {
             call.reject("deviceId required");
@@ -429,6 +475,7 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     @PluginMethod
     public void disconnect(PluginCall call) {
+        manualDisconnect = true;
         disconnect();
         if (call != null) call.resolve();
     }
@@ -448,7 +495,10 @@ public class PasihaiBluetoothPlugin extends Plugin {
         }
         connectedDevice = null;
         characteristics.clear();
-        pendingMessages.clear();
+        rejectAllPendingMessages("Bluetooth disconnected before acknowledgement.");
+        receivedMessageIds.clear();
+        acknowledgedIds.clear();
+        clearSecureSession();
         currentState = STATE_DISCONNECTED;
         reconnectAttempts = 0;
         if (connectCall != null) {
@@ -457,9 +507,19 @@ public class PasihaiBluetoothPlugin extends Plugin {
         }
     }
 
+    private void rejectAllPendingMessages(String reason) {
+        for (Map.Entry<String, PendingMessage> entry : pendingMessages.entrySet()) {
+            PendingMessage pending = entry.getValue();
+            if (pending != null && pending.call != null) {
+                pending.call.reject(reason);
+            }
+        }
+        pendingMessages.clear();
+    }
+
     @PluginMethod
     public void sendMessage(PluginCall call) {
-        if (!secureSessionVerified) {
+        if (!secureSessionVerified || activeSessionKey == null || activePeerDeviceId == null || !ensureIdentity()) {
             call.reject("Secure PasiHai peer verification is unavailable; Bluetooth message was not sent.");
             return;
         }
@@ -481,12 +541,32 @@ public class PasihaiBluetoothPlugin extends Plugin {
         }
 
         String messageId = call.getString("messageId", "msg_" + System.currentTimeMillis());
+        String wireFrame;
+        try {
+            long seq = ++txSeq;
+            byte[] aad = P2pCrypto.buildMessageAad(identity.getDeviceId(), activePeerDeviceId, messageId, seq);
+            byte[] sealed = P2pCrypto.encryptAesGcm(
+                activeSessionKey,
+                messageJson.getBytes(StandardCharsets.UTF_8),
+                aad
+            );
+            JSObject envelope = new JSObject();
+            envelope.put("type", MSG_MESSAGE);
+            envelope.put("v", P2pCrypto.PROTOCOL_VERSION);
+            envelope.put("messageId", messageId);
+            envelope.put("seq", seq);
+            envelope.put("payload", P2pCrypto.base64UrlEncode(sealed));
+            wireFrame = envelope.toString();
+        } catch (Exception e) {
+            call.reject("Failed to encrypt Bluetooth message: " + e.getMessage());
+            return;
+        }
 
         PendingMessage pending = new PendingMessage(messageId, call);
         pendingMessages.put(messageId, pending);
 
-        // Split into chunks for MTU
-        byte[] data = messageJson.getBytes(StandardCharsets.UTF_8);
+        // Split encrypted envelope into chunks for MTU
+        byte[] data = wireFrame.getBytes(StandardCharsets.UTF_8);
         int chunkSize = MTU - 3;
         List<byte[]> chunks = new ArrayList<>();
         for (int i = 0; i < data.length; i += chunkSize) {
@@ -551,11 +631,117 @@ public class PasihaiBluetoothPlugin extends Plugin {
         JSObject info = new JSObject();
         info.put("state", currentState);
         info.put("deviceId", connectedDevice != null ? connectedDevice.getAddress() : null);
+        info.put("peerDeviceId", activePeerDeviceId);
         info.put("deviceName", connectedDevice != null ? connectedDevice.getName() : null);
-        info.put("connected", STATE_CONNECTED.equals(currentState));
+        info.put("connected", STATE_CONNECTED.equals(currentState) || STATE_PAIRED.equals(currentState));
         info.put("paired", STATE_PAIRED.equals(currentState));
+        info.put("secureSessionVerified", secureSessionVerified);
+        info.put("identityReady", ensureIdentity());
         info.put("supported", bluetoothAdapter != null && getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE));
         call.resolve(info);
+    }
+
+    @PluginMethod
+    public void getDeviceIdentity(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Unable to initialize secure Bluetooth device identity.");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("ready", true);
+        result.put("protocolVersion", P2pCrypto.PROTOCOL_VERSION);
+        result.put("deviceId", identity.getDeviceId());
+        result.put("publicKey", identity.getEcdhPublicKeyJwk());
+        result.put("signingPublicKey", identity.getSigningPublicKeyJwk());
+        result.put("fingerprint", identity.getFingerprint());
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void getTrustedDevices(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Unable to initialize secure Bluetooth device identity.");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("devices", identity.listTrustedDevices());
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void setDeviceTrustLevel(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Unable to initialize secure Bluetooth device identity.");
+            return;
+        }
+        String deviceId = call.getString("deviceId");
+        Integer trustLevel = call.getInt("trustLevel");
+        if (deviceId == null || trustLevel == null || trustLevel < 0 || trustLevel > 3) {
+            call.reject("Valid deviceId and trustLevel (0-3) are required.");
+            return;
+        }
+        if (!identity.setTrustLevel(deviceId, trustLevel)) {
+            call.reject("Trusted device not found.");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("deviceId", deviceId);
+        result.put("trustLevel", trustLevel);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void removeTrustedDevice(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Unable to initialize secure Bluetooth device identity.");
+            return;
+        }
+        String deviceId = call.getString("deviceId");
+        if (deviceId == null) {
+            call.reject("deviceId is required.");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("removed", identity.removeTrustedDevice(deviceId));
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void blockDevice(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Unable to initialize secure Bluetooth device identity.");
+            return;
+        }
+        String deviceId = call.getString("deviceId");
+        if (deviceId == null || deviceId.isEmpty()) {
+            call.reject("deviceId is required.");
+            return;
+        }
+        identity.blockDevice(deviceId);
+        if (deviceId.equals(activePeerDeviceId) || deviceId.equals(pendingPeerDeviceId)) {
+            manualDisconnect = true;
+            disconnect();
+        }
+        JSObject result = new JSObject();
+        result.put("blocked", true);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void unblockDevice(PluginCall call) {
+        if (!ensureIdentity()) {
+            call.reject("Unable to initialize secure Bluetooth device identity.");
+            return;
+        }
+        String deviceId = call.getString("deviceId");
+        if (deviceId == null || deviceId.isEmpty()) {
+            call.reject("deviceId is required.");
+            return;
+        }
+        identity.unblockDevice(deviceId);
+        JSObject result = new JSObject();
+        result.put("blocked", false);
+        call.resolve(result);
     }
 
     // Permission handling
@@ -614,11 +800,13 @@ public class PasihaiBluetoothPlugin extends Plugin {
             public void onServicesDiscovered(BluetoothGatt gatt, int status) {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     setupCharacteristics(gatt);
-                    if (!secureSessionVerified || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
+                    if (!ensureIdentity() || getPublicKey().isEmpty() || getSigningPublicKey().isEmpty()) {
                         notifyConnectionFailed("Secure PasiHai device identity is not configured; refusing Bluetooth pairing.");
+                        manualDisconnect = true;
                         disconnect();
                         return;
                     }
+                    secureSessionVerified = false;
                     currentState = STATE_CONNECTING;
                     exchangeDeviceInfo();
                 }
@@ -670,32 +858,46 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     private void exchangeDeviceInfo() {
-        BluetoothGattCharacteristic charInfo = characteristics.get(DEVICE_INFO_CHAR_UUID);
-        if (charInfo != null) {
-            // Send device info
-            JSObject deviceInfo = new JSObject();
-            deviceInfo.put("type", MSG_HANDSHAKE);
-            deviceInfo.put("deviceId", getDeviceId());
-            deviceInfo.put("deviceName", "PasiHai Device");
-            deviceInfo.put("publicKey", getPublicKey());
-            deviceInfo.put("signingPublicKey", getSigningPublicKey());
-            deviceInfo.put("timestamp", System.currentTimeMillis());
-
-            String json = deviceInfo.toString();
-            charInfo.setValue(json.getBytes(StandardCharsets.UTF_8));
-            bluetoothGatt.writeCharacteristic(charInfo);
+        if (!ensureIdentity() || bluetoothGatt == null) {
+            notifyConnectionFailed("Secure PasiHai device identity is not configured; refusing Bluetooth pairing.");
+            manualDisconnect = true;
+            disconnect();
+            return;
         }
+        BluetoothGattCharacteristic target = characteristics.get(DEVICE_INFO_CHAR_UUID);
+        if (target == null) target = characteristics.get(MESSAGE_CHAR_UUID);
+        if (target == null) {
+            notifyConnectionFailed("Handshake characteristic not available.");
+            manualDisconnect = true;
+            disconnect();
+            return;
+        }
+
+        clearSecureSession();
+        pendingLocalChallenge = P2pCrypto.randomChallenge();
+
+        JSObject hello = new JSObject();
+        hello.put("type", MSG_HANDSHAKE);
+        hello.put("v", P2pCrypto.PROTOCOL_VERSION);
+        hello.put("deviceId", identity.getDeviceId());
+        hello.put("deviceName", "PasiHai Device");
+        hello.put("publicKey", identity.getEcdhPublicKeyJwk());
+        hello.put("signingPublicKey", identity.getSigningPublicKeyJwk());
+        hello.put("challenge", pendingLocalChallenge);
+        hello.put("timestamp", System.currentTimeMillis());
+
+        writePacketToCharacteristic(target, hello);
     }
 
     private void handleCharacteristicChanged(BluetoothGattCharacteristic characteristic) {
-        UUID uuid = characteristic.getUuid();
         byte[] value = characteristic.getValue();
-        if (value == null) return;
+        if (value == null || value.length == 0) return;
 
-        String json = new String(value, StandardCharsets.UTF_8);
+        String raw = new String(value, StandardCharsets.UTF_8);
         try {
-            JSObject packet = new JSObject(json);
+            JSObject packet = new JSObject(raw);
             String type = packet.getString("type");
+            if (type == null) return;
 
             switch (type) {
                 case MSG_HANDSHAKE:
@@ -704,6 +906,9 @@ public class PasihaiBluetoothPlugin extends Plugin {
                 case MSG_HANDSHAKE_RESPONSE:
                     handleHandshakeResponse(packet);
                     break;
+                case MSG_HANDSHAKE_CONFIRM:
+                    handleHandshakeConfirm(packet);
+                    break;
                 case MSG_MESSAGE:
                     handleIncomingMessage(packet);
                     break;
@@ -711,16 +916,18 @@ public class PasihaiBluetoothPlugin extends Plugin {
                     handleAck(packet);
                     break;
                 case MSG_PING:
-                    sendPong(packet.getString("messageId"));
+                    if (secureSessionVerified) sendPong(packet.getString("messageId"));
                     break;
                 case MSG_PONG:
-                    // Handle pong
                     break;
                 case MSG_DISCONNECT:
                     handleDisconnectPacket(packet);
                     break;
                 case MSG_ERROR:
                     handleErrorPacket(packet);
+                    break;
+                default:
+                    Log.w(TAG, "Ignoring unknown packet type: " + type);
                     break;
             }
         } catch (Exception e) {
@@ -729,71 +936,300 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     private void handleHandshake(JSObject packet) {
-        String deviceId = packet.getString("deviceId");
-        if (!secureSessionVerified || packet.getString("publicKey") == null || packet.getString("publicKey").isEmpty()
-            || packet.getString("signingPublicKey") == null || packet.getString("signingPublicKey").isEmpty()) {
-            notifyConnectionFailed("Secure PasiHai peer identity is missing or unverified.");
-            disconnect();
+        if (!ensureIdentity()) {
+            failHandshake("Secure PasiHai device identity is not configured.");
             return;
         }
-        if (isDeviceBlocked(deviceId)) {
+        String peerId = packet.getString("deviceId");
+        String version = packet.getString("v");
+        String peerEcdhRaw = packet.getString("publicKey");
+        String peerSigningRaw = packet.getString("signingPublicKey");
+        String initiatorChallenge = packet.getString("challenge");
+        long ts = packet.optLong("timestamp", 0L);
+
+        if (peerId == null || peerId.isEmpty() || peerId.equals(identity.getDeviceId())
+            || !P2pCrypto.PROTOCOL_VERSION.equals(version)
+            || initiatorChallenge == null || initiatorChallenge.length() < 32
+            || !P2pCrypto.isTimestampFresh(ts, System.currentTimeMillis())) {
+            failHandshake("Invalid or stale Bluetooth handshake request.");
+            return;
+        }
+        if (identity.isBlocked(peerId)) {
             sendError("Device blocked");
+            failHandshake("Peer device is blocked.");
             return;
         }
 
-        // Add to trusted devices
-        addTrustedDevice(deviceId, packet.getString("deviceName"),
-            packet.getString("publicKey"), packet.getString("signingPublicKey"), 1);
+        try {
+            ECPublicKey peerEcdh = P2pCrypto.importPublicKeyJwk(peerEcdhRaw);
+            ECPublicKey peerSigning = P2pCrypto.importPublicKeyJwk(peerSigningRaw);
+            String canonicalEcdh = P2pCrypto.exportPublicKeyJwk(peerEcdh);
+            String canonicalSigning = P2pCrypto.exportPublicKeyJwk(peerSigning);
 
-        // Send response
-        JSObject response = new JSObject();
-        response.put("type", MSG_HANDSHAKE_RESPONSE);
-        response.put("deviceId", getDeviceId());
-        response.put("deviceName", "PasiHai Device");
-        response.put("publicKey", getPublicKey());
-        response.put("signingPublicKey", getSigningPublicKey());
-        response.put("timestamp", System.currentTimeMillis());
+            if (!identity.matchesPinnedSigningKey(peerId, canonicalSigning)) {
+                sendError("Identity key mismatch");
+                failHandshake("Peer signing key does not match previously pinned key.");
+                return;
+            }
 
-        sendMessagePacket(response);
+            clearSecureSession();
+            String responderChallenge = P2pCrypto.randomChallenge();
+            long now = System.currentTimeMillis();
+            String transcript = P2pCrypto.buildResponseTranscript(
+                initiatorChallenge,
+                identity.getDeviceId(),
+                peerId,
+                identity.getEcdhPublicKeyJwk(),
+                responderChallenge,
+                now
+            );
+            byte[] sig = identity.sign(transcript);
+            SecretKey derived = identity.deriveSessionKey(peerEcdh, initiatorChallenge, responderChallenge, peerId);
+
+            pendingPeerDeviceId = peerId;
+            pendingPeerName = packet.getString("deviceName");
+            pendingPeerEcdhJwk = canonicalEcdh;
+            pendingPeerSigningJwk = canonicalSigning;
+            pendingPeerSigningKey = peerSigning;
+            pendingRemoteChallenge = initiatorChallenge;
+            pendingLocalChallenge = responderChallenge;
+            pendingSessionKey = derived;
+
+            JSObject response = new JSObject();
+            response.put("type", MSG_HANDSHAKE_RESPONSE);
+            response.put("v", P2pCrypto.PROTOCOL_VERSION);
+            response.put("deviceId", identity.getDeviceId());
+            response.put("deviceName", "PasiHai Device");
+            response.put("publicKey", identity.getEcdhPublicKeyJwk());
+            response.put("signingPublicKey", identity.getSigningPublicKeyJwk());
+            response.put("challenge", responderChallenge);
+            response.put("signature", P2pCrypto.base64UrlEncode(sig));
+            response.put("timestamp", now);
+
+            sendMessagePacket(response);
+        } catch (Exception e) {
+            failHandshake("Handshake verification error: " + e.getMessage());
+        }
     }
 
     private void handleHandshakeResponse(JSObject packet) {
-        String deviceId = packet.getString("deviceId");
-        if (!secureSessionVerified || packet.getString("publicKey") == null || packet.getString("publicKey").isEmpty()
-            || packet.getString("signingPublicKey") == null || packet.getString("signingPublicKey").isEmpty()) {
-            notifyConnectionFailed("Secure PasiHai peer identity is missing or unverified.");
-            disconnect();
+        if (!ensureIdentity() || pendingLocalChallenge == null) {
+            failHandshake("Unexpected Bluetooth handshake response.");
             return;
         }
-        addTrustedDevice(deviceId, packet.getString("deviceName"),
-            packet.getString("publicKey"), packet.getString("signingPublicKey"), 1);
-        updateDeviceLastSeen(deviceId);
+        String peerId = packet.getString("deviceId");
+        String version = packet.getString("v");
+        String peerEcdhRaw = packet.getString("publicKey");
+        String peerSigningRaw = packet.getString("signingPublicKey");
+        String responderChallenge = packet.getString("challenge");
+        String sigB64 = packet.getString("signature");
+        long ts = packet.optLong("timestamp", 0L);
 
+        if (peerId == null || peerId.isEmpty() || peerId.equals(identity.getDeviceId())
+            || !P2pCrypto.PROTOCOL_VERSION.equals(version)
+            || responderChallenge == null || responderChallenge.length() < 32
+            || sigB64 == null || !P2pCrypto.isTimestampFresh(ts, System.currentTimeMillis())) {
+            failHandshake("Invalid or stale Bluetooth handshake response.");
+            return;
+        }
+        if (identity.isBlocked(peerId)) {
+            sendError("Device blocked");
+            failHandshake("Peer device is blocked.");
+            return;
+        }
+
+        try {
+            ECPublicKey peerEcdh = P2pCrypto.importPublicKeyJwk(peerEcdhRaw);
+            ECPublicKey peerSigning = P2pCrypto.importPublicKeyJwk(peerSigningRaw);
+            String canonicalEcdh = P2pCrypto.exportPublicKeyJwk(peerEcdh);
+            String canonicalSigning = P2pCrypto.exportPublicKeyJwk(peerSigning);
+
+            if (!identity.matchesPinnedSigningKey(peerId, canonicalSigning)) {
+                sendError("Identity key mismatch");
+                failHandshake("Peer signing key does not match previously pinned key.");
+                return;
+            }
+
+            String expectedTranscript = P2pCrypto.buildResponseTranscript(
+                pendingLocalChallenge,
+                peerId,
+                identity.getDeviceId(),
+                canonicalEcdh,
+                responderChallenge,
+                ts
+            );
+            byte[] peerSig = P2pCrypto.base64UrlDecode(sigB64);
+            if (!P2pCrypto.verifyP1363(peerSigning, expectedTranscript.getBytes(StandardCharsets.UTF_8), peerSig)) {
+                sendError("Invalid signature");
+                failHandshake("Peer handshake signature verification failed.");
+                return;
+            }
+
+            SecretKey derived = identity.deriveSessionKey(peerEcdh, pendingLocalChallenge, responderChallenge, peerId);
+            long now = System.currentTimeMillis();
+            String confirmTranscript = P2pCrypto.buildConfirmTranscript(
+                responderChallenge,
+                identity.getDeviceId(),
+                peerId,
+                identity.getEcdhPublicKeyJwk(),
+                pendingLocalChallenge,
+                now
+            );
+            byte[] confirmSig = identity.sign(confirmTranscript);
+
+            JSObject confirm = new JSObject();
+            confirm.put("type", MSG_HANDSHAKE_CONFIRM);
+            confirm.put("v", P2pCrypto.PROTOCOL_VERSION);
+            confirm.put("deviceId", identity.getDeviceId());
+            confirm.put("signature", P2pCrypto.base64UrlEncode(confirmSig));
+            confirm.put("timestamp", now);
+            sendMessagePacket(confirm);
+
+            int trustLevel = identity.recordVerifiedPeer(
+                peerId,
+                packet.getString("deviceName"),
+                canonicalEcdh,
+                canonicalSigning,
+                1
+            );
+            activateVerifiedSession(peerId, derived, trustLevel);
+        } catch (Exception e) {
+            failHandshake("Handshake response error: " + e.getMessage());
+        }
+    }
+
+    private void handleHandshakeConfirm(JSObject packet) {
+        if (!ensureIdentity() || pendingSessionKey == null || pendingPeerSigningKey == null
+            || pendingLocalChallenge == null || pendingRemoteChallenge == null || pendingPeerDeviceId == null) {
+            failHandshake("Unexpected Bluetooth handshake confirmation.");
+            return;
+        }
+        String peerId = packet.getString("deviceId");
+        String version = packet.getString("v");
+        String sigB64 = packet.getString("signature");
+        long ts = packet.optLong("timestamp", 0L);
+
+        if (!pendingPeerDeviceId.equals(peerId)
+            || !P2pCrypto.PROTOCOL_VERSION.equals(version)
+            || sigB64 == null
+            || !P2pCrypto.isTimestampFresh(ts, System.currentTimeMillis())) {
+            failHandshake("Invalid or stale Bluetooth handshake confirmation.");
+            return;
+        }
+
+        try {
+            String expectedTranscript = P2pCrypto.buildConfirmTranscript(
+                pendingLocalChallenge,
+                peerId,
+                identity.getDeviceId(),
+                pendingPeerEcdhJwk,
+                pendingRemoteChallenge,
+                ts
+            );
+            byte[] peerSig = P2pCrypto.base64UrlDecode(sigB64);
+            if (!P2pCrypto.verifyP1363(pendingPeerSigningKey, expectedTranscript.getBytes(StandardCharsets.UTF_8), peerSig)) {
+                sendError("Invalid confirmation signature");
+                failHandshake("Peer confirmation signature verification failed.");
+                return;
+            }
+            int trustLevel = identity.recordVerifiedPeer(
+                peerId,
+                pendingPeerName,
+                pendingPeerEcdhJwk,
+                pendingPeerSigningJwk,
+                1
+            );
+            SecretKey session = pendingSessionKey;
+            activateVerifiedSession(peerId, session, trustLevel);
+        } catch (Exception e) {
+            failHandshake("Handshake confirmation error: " + e.getMessage());
+        }
+    }
+
+    private void activateVerifiedSession(String peerId, SecretKey sessionKey, int trustLevel) {
+        activeSessionKey = sessionKey;
+        activePeerDeviceId = peerId;
+        secureSessionVerified = true;
+        pendingSessionKey = null;
+        pendingLocalChallenge = null;
+        pendingRemoteChallenge = null;
+        pendingPeerDeviceId = null;
+        pendingPeerName = null;
+        pendingPeerEcdhJwk = null;
+        pendingPeerSigningJwk = null;
+        pendingPeerSigningKey = null;
+        txSeq = 0;
+        lastRxSeq = -1;
+        reconnectAttempts = 0;
         currentState = STATE_PAIRED;
-        notifyListeners("bluetoothPaired", new JSObject().put("deviceId", deviceId).put("trustLevel", 1));
+
+        notifyListeners("bluetoothPaired", new JSObject()
+            .put("deviceId", peerId)
+            .put("trustLevel", trustLevel)
+            .put("protocolVersion", P2pCrypto.PROTOCOL_VERSION));
+        notifyConnectionSuccess();
+    }
+
+    private void failHandshake(String reason) {
+        clearSecureSession();
+        notifyConnectionFailed(reason);
+        manualDisconnect = true;
+        disconnect();
     }
 
     private void handleIncomingMessage(JSObject packet) {
+        if (!secureSessionVerified || activeSessionKey == null || activePeerDeviceId == null || !ensureIdentity()) {
+            Log.w(TAG, "Dropping unverified incoming Bluetooth message");
+            return;
+        }
         String messageId = packet.getString("messageId");
-        if (messageId == null) return;
+        String payloadB64 = packet.getString("payload");
+        long seq = packet.optLong("seq", -1L);
+        if (messageId == null || payloadB64 == null || seq <= 0) return;
 
         // Deduplication
         if (receivedMessageIds.contains(messageId)) {
             sendAck(messageId);
             return;
         }
+        // Strict monotonic sequence check against replay
+        if (seq <= lastRxSeq) {
+            Log.w(TAG, "Dropping replayed/out-of-order Bluetooth message seq=" + seq);
+            return;
+        }
+
+        String plaintext;
+        try {
+            byte[] aad = P2pCrypto.buildMessageAad(activePeerDeviceId, identity.getDeviceId(), messageId, seq);
+            byte[] raw = P2pCrypto.decryptAesGcm(activeSessionKey, P2pCrypto.base64UrlDecode(payloadB64), aad);
+            plaintext = new String(raw, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to authenticate incoming Bluetooth message", e);
+            sendError("Authentication failed");
+            return;
+        }
+
+        lastRxSeq = seq;
         receivedMessageIds.add(messageId);
         if (receivedMessageIds.size() > 1000) {
             receivedMessageIds.remove(receivedMessageIds.iterator().next());
         }
-
+        identity.updateLastSeen(activePeerDeviceId);
         sendAck(messageId);
 
+        JSObject delivered = new JSObject();
+        delivered.put("type", MSG_MESSAGE);
+        delivered.put("messageId", messageId);
+        delivered.put("seq", seq);
+        delivered.put("senderDeviceId", activePeerDeviceId);
+        delivered.put("message", plaintext);
+        delivered.put("verified", true);
+        delivered.put("timestamp", System.currentTimeMillis());
+
         if (messageHandlerCall != null) {
-            messageHandlerCall.resolve(packet);
-            messageHandlerCall = null; // One-shot handler
+            messageHandlerCall.resolve(delivered);
         } else {
-            notifyListeners("bluetoothMessageReceived", packet);
+            notifyListeners("bluetoothMessageReceived", delivered);
         }
     }
 
@@ -817,8 +1253,8 @@ public class PasihaiBluetoothPlugin extends Plugin {
         String error = packet.getString("error");
         if (errorHandlerCall != null) {
             errorHandlerCall.resolve(new JSObject().put("error", error));
-            errorHandlerCall = null;
         }
+        notifyListeners("bluetoothError", new JSObject().put("error", error));
     }
 
     private void sendAck(String messageId) {
@@ -841,10 +1277,16 @@ public class PasihaiBluetoothPlugin extends Plugin {
         if (bluetoothGatt == null) return;
         BluetoothGattCharacteristic characteristic = characteristics.get(MESSAGE_CHAR_UUID);
         if (characteristic != null) {
-            String json = packet.toString();
-            characteristic.setValue(json.getBytes(StandardCharsets.UTF_8));
-            bluetoothGatt.writeCharacteristic(characteristic);
+            writePacketToCharacteristic(characteristic, packet);
         }
+    }
+
+    private void writePacketToCharacteristic(BluetoothGattCharacteristic characteristic, JSObject packet) {
+        if (bluetoothGatt == null || characteristic == null || packet == null) return;
+        byte[] data = packet.toString().getBytes(StandardCharsets.UTF_8);
+        characteristic.setValue(data);
+        characteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+        bluetoothGatt.writeCharacteristic(characteristic);
     }
 
     private void sendError(String error) {
@@ -887,15 +1329,20 @@ public class PasihaiBluetoothPlugin extends Plugin {
     }
 
     private void handleDisconnect(String reason) {
+        clearSecureSession();
+        rejectAllPendingMessages("Bluetooth disconnected: " + reason);
         currentState = STATE_DISCONNECTED;
+        if (connectCall != null) {
+            connectCall.reject("Bluetooth disconnected during connection: " + reason);
+            connectCall = null;
+        }
         if (disconnectHandlerCall != null) {
             disconnectHandlerCall.resolve(new JSObject().put("reason", reason));
-            disconnectHandlerCall = null;
         }
         notifyListeners("bluetoothDisconnected", new JSObject().put("reason", reason));
 
-        // Attempt reconnection
-        if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS && connectedDevice != null) {
+        // Attempt reconnection only when disconnect was not explicitly initiated by the user/app
+        if (!manualDisconnect && reconnectAttempts < MAX_RECONNECT_ATTEMPTS && connectedDevice != null) {
             reconnectAttempts++;
             final String reconnectAddress = connectedDevice.getAddress();
             reconnectRunnable = () -> reconnectToDevice(reconnectAddress);
@@ -906,6 +1353,9 @@ public class PasihaiBluetoothPlugin extends Plugin {
     private void notifyConnectionSuccess() {
         JSObject connection = new JSObject()
             .put("connected", true)
+            .put("paired", true)
+            .put("secureSessionVerified", secureSessionVerified)
+            .put("peerDeviceId", activePeerDeviceId)
             .put("deviceId", connectedDevice != null ? connectedDevice.getAddress() : null)
             .put("deviceName", connectedDevice != null ? connectedDevice.getName() : null);
         if (connectCall != null) {
@@ -926,38 +1376,21 @@ public class PasihaiBluetoothPlugin extends Plugin {
         notifyListeners("bluetoothConnectionFailed", new JSObject().put("error", error));
     }
 
-    // Identity helpers (would integrate with deviceIdentity module)
+    // Identity helpers backed by AndroidKeyStore via PasihaiBluetoothIdentity
     private synchronized String getDeviceId() {
-        Context ctx = getContext();
-        if (ctx == null) return "device_" + UUID.randomUUID().toString();
-        SharedPreferences prefs = ctx.getSharedPreferences("pasihai", Context.MODE_PRIVATE);
-        String id = prefs.getString("device_id", null);
-        if (id == null || id.isEmpty()) {
-            id = UUID.randomUUID().toString();
-            prefs.edit().putString("device_id", id).apply();
-        }
-        return "device_" + id;
+        return ensureIdentity() ? identity.getDeviceId() : "";
     }
 
     private String getPublicKey() {
-        // Return public key from device identity
-        return "";
+        return ensureIdentity() ? identity.getEcdhPublicKeyJwk() : "";
     }
 
     private String getSigningPublicKey() {
-        return "";
-    }
-
-    private void addTrustedDevice(String deviceId, String name, String publicKey, String signingKey, int trustLevel) {
-        // Store in SharedPreferences
-    }
-
-    private void updateDeviceLastSeen(String deviceId) {
-        // Update last seen timestamp
+        return ensureIdentity() ? identity.getSigningPublicKeyJwk() : "";
     }
 
     private boolean isDeviceBlocked(String deviceId) {
-        return false;
+        return ensureIdentity() && identity.isBlocked(deviceId);
     }
 
     private static class PendingMessage {

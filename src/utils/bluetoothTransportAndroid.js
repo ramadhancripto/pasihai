@@ -20,6 +20,7 @@ export const BLUETOOTH_STATES = {
 let pluginInstance = null;
 let adapterInstance = null;
 let currentState = 'disconnected';
+let identityReady = false;
 let messageHandler = null;
 let disconnectHandler = null;
 let errorHandler = null;
@@ -76,8 +77,60 @@ export async function initialize() {
   if (!plugin) throw new Error('Bluetooth plugin not available on this platform');
   const result = await plugin.initialize();
   currentState = result?.initialized ? 'disconnected' : 'error';
+  if (result?.initialized && typeof plugin.getDeviceIdentity === 'function') {
+    const identity = await plugin.getDeviceIdentity().catch(() => null);
+    identityReady = Boolean(identity?.ready && identity?.publicKey && identity?.signingPublicKey);
+  } else {
+    identityReady = false;
+  }
   await getState().catch(() => {});
   return Boolean(result?.initialized);
+}
+
+export async function getDeviceIdentity() {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.getDeviceIdentity !== 'function') return null;
+  const identity = await plugin.getDeviceIdentity();
+  identityReady = Boolean(identity?.ready && identity?.publicKey && identity?.signingPublicKey);
+  return identity;
+}
+
+export async function getTrustedDevices() {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.getTrustedDevices !== 'function') return [];
+  const res = await plugin.getTrustedDevices();
+  return Array.isArray(res?.devices) ? res.devices : [];
+}
+
+export async function setDeviceTrustLevel(deviceId, trustLevel) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.setDeviceTrustLevel !== 'function') {
+    throw new Error('Bluetooth trust management is not available on this platform');
+  }
+  return plugin.setDeviceTrustLevel({ deviceId, trustLevel });
+}
+
+export async function removeTrustedDevice(deviceId) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.removeTrustedDevice !== 'function') return false;
+  const res = await plugin.removeTrustedDevice({ deviceId });
+  return Boolean(res?.removed);
+}
+
+export async function blockDevice(deviceId) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.blockDevice !== 'function') {
+    throw new Error('Bluetooth device blocking is not available on this platform');
+  }
+  const res = await plugin.blockDevice({ deviceId });
+  return Boolean(res?.blocked);
+}
+
+export async function unblockDevice(deviceId) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.unblockDevice !== 'function') return false;
+  const res = await plugin.unblockDevice({ deviceId });
+  return Boolean(res?.blocked === false);
 }
 
 /**
@@ -222,12 +275,18 @@ export function getBluetoothTransport() {
   if (adapterInstance) return adapterInstance;
   adapterInstance = {
     isSupported,
-    // Java plugin currently lacks a verified deviceIdentity/key handshake.
-    isTransportReady: () => false,
+    // Fails closed until native KeyStore-backed PASIHAI-BT-V1 identity initializes.
+    isTransportReady: () => Boolean(isSupported() && identityReady),
     isConnected: () => currentState === 'connected' || currentState === 'paired',
     getState,
     requestEnable,
     initialize,
+    getDeviceIdentity,
+    getTrustedDevices,
+    setDeviceTrustLevel,
+    removeTrustedDevice,
+    blockDevice,
+    unblockDevice,
     scanForDevices,
     stopScan,
     connect: (device) => connect(typeof device === 'string' ? device : device?.deviceId || device?.id || device?.address),
@@ -255,6 +314,12 @@ export default {
   getState,
   requestEnable,
   initialize,
+  getDeviceIdentity,
+  getTrustedDevices,
+  setDeviceTrustLevel,
+  removeTrustedDevice,
+  blockDevice,
+  unblockDevice,
   scanForDevices,
   stopScan,
   connect,

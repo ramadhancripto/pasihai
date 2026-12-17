@@ -18,11 +18,15 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.AlgorithmParameters;
 import java.security.Key;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -35,13 +39,17 @@ import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.security.Signature;
+import java.security.spec.ECFieldFp;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPoint;
 import java.security.spec.ECPublicKeySpec;
+import java.security.spec.EllipticCurve;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.KeySpec;
+import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -228,17 +236,36 @@ public class PasihaiSecurityPlugin extends Plugin {
         try {
             String deviceId = call.getString("deviceId", "device_" + System.currentTimeMillis());
 
-            // Generate ECDH key pair for key exchange
-            KeyPairGenerator ecdhGenerator = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
-            KeyGenParameterSpec ecdhSpec = new KeyGenParameterSpec.Builder(
-                    KEY_ALIAS_PREFIX + deviceId + "_ecdh_private",
-                    KeyProperties.PURPOSE_AGREE_KEY)
-                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
-                    .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
-                    .setUserAuthenticationRequired(false)
-                    .build();
-            ecdhGenerator.initialize(ecdhSpec);
-            KeyPair ecdhPair = ecdhGenerator.generateKeyPair();
+            // Generate ECDH key pair for key exchange (AndroidKeyStore PURPOSE_AGREE_KEY requires API 31+)
+            String ecdhAlias = KEY_ALIAS_PREFIX + deviceId + "_ecdh_private";
+            KeyPair ecdhPair;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                KeyPairGenerator ecdhGenerator = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
+                KeyGenParameterSpec ecdhSpec = new KeyGenParameterSpec.Builder(
+                        ecdhAlias,
+                        KeyProperties.PURPOSE_AGREE_KEY)
+                        .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                        .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
+                        .setUserAuthenticationRequired(false)
+                        .build();
+                ecdhGenerator.initialize(ecdhSpec);
+                ecdhPair = ecdhGenerator.generateKeyPair();
+            } else {
+                KeyPairGenerator ecdhGenerator = KeyPairGenerator.getInstance("EC");
+                ecdhGenerator.initialize(new ECGenParameterSpec("secp256r1"), new SecureRandom());
+                ecdhPair = ecdhGenerator.generateKeyPair();
+                byte[] pkcs8 = ecdhPair.getPrivate().getEncoded();
+                try {
+                    if (securePrefs == null) {
+                        throw new IllegalStateException("EncryptedSharedPreferences unavailable for API < 31 ECDH storage");
+                    }
+                    securePrefs.edit()
+                            .putString("ecdh_pkcs8_" + ecdhAlias, Base64.encodeToString(pkcs8, Base64.NO_WRAP))
+                            .apply();
+                } finally {
+                    if (pkcs8 != null) Arrays.fill(pkcs8, (byte) 0);
+                }
+            }
 
             // Generate ECDSA key pair for signing
             KeyPairGenerator ecdsaGenerator = KeyPairGenerator.getInstance("EC", "AndroidKeyStore");
@@ -284,10 +311,21 @@ public class PasihaiSecurityPlugin extends Plugin {
             // Import peer's public key
             PublicKey peerPublicKey = importPublicKeyFromJwk(peerPublicKeyJwk);
 
-            // Get our private key from KeyStore
-            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-            keyStore.load(null);
-            PrivateKey privateKey = (PrivateKey) keyStore.getKey(alias, null);
+            // Get our private key from KeyStore (or EncryptedSharedPreferences fallback on API < 31)
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            PrivateKey privateKey = (PrivateKey) ks.getKey(alias, null);
+            if (privateKey == null && securePrefs != null) {
+                String encoded = securePrefs.getString("ecdh_pkcs8_" + alias, null);
+                if (encoded != null) {
+                    byte[] pkcs8 = Base64.decode(encoded, Base64.DEFAULT);
+                    try {
+                        privateKey = KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
+                    } finally {
+                        Arrays.fill(pkcs8, (byte) 0);
+                    }
+                }
+            }
 
             if (privateKey == null) {
                 call.reject("Private key not found for alias: " + alias);
@@ -346,7 +384,7 @@ public class PasihaiSecurityPlugin extends Plugin {
             signature.update(data);
             byte[] sigBytes = signature.sign();
 
-            String sigBase64 = Base64.encodeToString(sigBytes, Base64.DEFAULT);
+            String sigBase64 = Base64.encodeToString(sigBytes, Base64.NO_WRAP);
             call.resolve(new JSObject().put("signature", sigBase64));
         } catch (Exception e) {
             Log.e(TAG, "Failed to sign", e);
@@ -655,7 +693,7 @@ public class PasihaiSecurityPlugin extends Plugin {
     private void storeSessionKey(String alias, SecretKey key) {
         try {
             // Store in EncryptedSharedPreferences as base64 encoded
-            String keyBase64 = Base64.encodeToString(key.getEncoded(), Base64.DEFAULT);
+            String keyBase64 = Base64.encodeToString(key.getEncoded(), Base64.NO_WRAP);
             securePrefs.edit()
                     .putString(alias, keyBase64)
                     .apply();
@@ -681,14 +719,32 @@ public class PasihaiSecurityPlugin extends Plugin {
         // JWK import would require additional logic
     }
 
+    private static byte[] toUnsignedFixed32(BigInteger value) {
+        if (value == null || value.signum() < 0) {
+            throw new IllegalArgumentException("EC coordinate must be non-negative");
+        }
+        byte[] raw = value.toByteArray();
+        if (raw.length == 32) return raw;
+        byte[] out = new byte[32];
+        if (raw.length == 33 && raw[0] == 0) {
+            System.arraycopy(raw, 1, out, 0, 32);
+            return out;
+        }
+        if (raw.length < 32) {
+            System.arraycopy(raw, 0, out, 32 - raw.length, raw.length);
+            return out;
+        }
+        throw new IllegalArgumentException("EC coordinate exceeds 32 bytes");
+    }
+
     private String exportPublicKeyAsJwk(PublicKey publicKey) {
         try {
             java.security.interfaces.ECPublicKey ecPublicKey = (java.security.interfaces.ECPublicKey) publicKey;
-            java.math.BigInteger x = ecPublicKey.getW().getAffineX();
-            java.math.BigInteger y = ecPublicKey.getW().getAffineY();
+            byte[] xBytes = toUnsignedFixed32(ecPublicKey.getW().getAffineX());
+            byte[] yBytes = toUnsignedFixed32(ecPublicKey.getW().getAffineY());
 
-            String xBase64 = Base64.encodeToString(x.toByteArray(), Base64.URL_SAFE | Base64.NO_WRAP);
-            String yBase64 = Base64.encodeToString(y.toByteArray(), Base64.URL_SAFE | Base64.NO_WRAP);
+            String xBase64 = Base64.encodeToString(xBytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            String yBase64 = Base64.encodeToString(yBytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
 
             return String.format("{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"%s\",\"y\":\"%s\"}", xBase64, yBase64);
         } catch (Exception e) {
@@ -698,53 +754,46 @@ public class PasihaiSecurityPlugin extends Plugin {
     }
 
     private PublicKey importPublicKeyFromJwk(String jwk) throws Exception {
-        // Parse JWK and create PublicKey
-        java.util.Map<String, Object> jwkMap = parseJwk(jwk);
-        String x = (String) jwkMap.get("x");
-        String y = (String) jwkMap.get("y");
-
-        if (x == null || y == null) {
-            throw new Exception("Invalid JWK: missing x or y coordinate");
+        if (jwk == null || jwk.trim().isEmpty()) {
+            throw new IllegalArgumentException("Empty JWK");
+        }
+        JSONObject obj = new JSONObject(jwk);
+        if (!"EC".equals(obj.optString("kty")) || !"P-256".equals(obj.optString("crv"))) {
+            throw new IllegalArgumentException("Invalid JWK: expected EC P-256");
+        }
+        String x = obj.optString("x", "");
+        String y = obj.optString("y", "");
+        if (x.isEmpty() || y.isEmpty()) {
+            throw new IllegalArgumentException("Invalid JWK: missing x or y coordinate");
         }
 
-        byte[] xBytes = Base64.decode(x.replace('-', '+').replace('_', '/'), Base64.URL_SAFE);
-        byte[] yBytes = Base64.decode(y.replace('-', '+').replace('_', '/'), Base64.URL_SAFE);
+        byte[] xBytes = Base64.decode(x, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+        byte[] yBytes = Base64.decode(y, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+        if (xBytes.length != 32 || yBytes.length != 32) {
+            throw new IllegalArgumentException("Invalid JWK: P-256 coordinates must be 32 bytes");
+        }
 
-        java.math.BigInteger xInt = new java.math.BigInteger(1, xBytes);
-        java.math.BigInteger yInt = new java.math.BigInteger(1, yBytes);
+        BigInteger xInt = new BigInteger(1, xBytes);
+        BigInteger yInt = new BigInteger(1, yBytes);
 
-        ECParameterSpec ecSpec = new ECParameterSpec(
-                new java.security.spec.EllipticCurve(
-                        new java.security.spec.ECFieldFp(new java.math.BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)),
-                        new java.math.BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFC", 16),
-                        new java.math.BigInteger("5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B", 16)
-                ),
-                new ECPoint(xInt, yInt),
-                new java.math.BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16),
-                1
-        );
+        AlgorithmParameters params = AlgorithmParameters.getInstance("EC");
+        params.init(new ECGenParameterSpec("secp256r1"));
+        ECParameterSpec ecSpec = params.getParameterSpec(ECParameterSpec.class);
+        EllipticCurve curve = ecSpec.getCurve();
+        BigInteger p = ((ECFieldFp) curve.getField()).getP();
+        if (xInt.signum() <= 0 || xInt.compareTo(p) >= 0 || yInt.signum() <= 0 || yInt.compareTo(p) >= 0) {
+            throw new IllegalArgumentException("Invalid JWK: coordinate out of field range");
+        }
+        BigInteger lhs = yInt.multiply(yInt).mod(p);
+        BigInteger rhs = xInt.modPow(BigInteger.valueOf(3), p)
+                .add(curve.getA().multiply(xInt))
+                .add(curve.getB())
+                .mod(p);
+        if (!lhs.equals(rhs)) {
+            throw new IllegalArgumentException("Invalid JWK: point is not on secp256r1 curve");
+        }
 
         ECPublicKeySpec pubSpec = new ECPublicKeySpec(new ECPoint(xInt, yInt), ecSpec);
-        KeyFactory keyFactory = KeyFactory.getInstance("EC");
-        return keyFactory.generatePublic(pubSpec);
-    }
-
-    private java.util.Map<String, Object> parseJwk(String jwk) throws Exception {
-        // Simple JSON parsing for JWK
-        String cleaned = jwk.trim();
-        if (cleaned.startsWith("{") && cleaned.endsWith("}")) {
-            cleaned = cleaned.substring(1, cleaned.length() - 1);
-        }
-        java.util.Map<String, Object> map = new HashMap<>();
-        String[] pairs = cleaned.split(",");
-        for (String pair : pairs) {
-            String[] kv = pair.split(":", 2);
-            if (kv.length == 2) {
-                String key = kv[0].trim().replace("\"", "").replace("'", "");
-                String value = kv[1].trim().replace("\"", "").replace("'", "");
-                map.put(key, value);
-            }
-        }
-        return map;
+        return KeyFactory.getInstance("EC").generatePublic(pubSpec);
     }
 }
