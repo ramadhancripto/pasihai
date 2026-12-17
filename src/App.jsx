@@ -9,10 +9,10 @@ import { useOnlineStatus } from './hooks/useOnlineStatus.js'
 import BottomNav, { NAV_ITEMS } from './components/BottomNav.jsx'
 import Sheet from './components/Sheet.jsx'
 import Home from './pages/Home.jsx'
-import PlaceholderPage from './pages/PlaceholderPage.jsx'
 import { useTheme } from './hooks/useTheme.js'
 import { isSupabaseLive } from './lib/supabaseClient.js'
 
+const Business = lazy(() => import('./pages/Business.jsx'))
 const Chat = lazy(() => import('./pages/Chat.jsx'))
 const Contacts = lazy(() => import('./pages/Contacts.jsx'))
 const Gundua = lazy(() => import('./pages/Gundua.jsx'))
@@ -1011,7 +1011,11 @@ function App() {
 
         {visitedRoutes.has('business') ? (
           <div className="psh-route" data-route="business" hidden={route !== 'business'}>
-            <PlaceholderPage pageKey="business" />
+            <Business
+              onToast={toastIt}
+              onOpenSpaces={() => navigateTo('spaces')}
+              onCreateChannel={() => openTop({ type: 'create-channel-type' })}
+            />
           </div>
         ) : null}
           </Suspense>

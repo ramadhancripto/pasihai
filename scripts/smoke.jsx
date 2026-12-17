@@ -1100,8 +1100,9 @@ assert(
   'Top nav: kila destination ina hali inayoonekana/elezeka ya backend',
 )
 assert(
-  NAV_ITEMS[4].statusLabel === 'Bado' && /Business bado haijakamilika/.test(NAV_ITEMS[4].statusDescription),
-  'Top nav: Business inaonyeshwa wazi kuwa haijakamilika',
+  (NAV_ITEMS[4].statusLabel === 'Demo' || NAV_ITEMS[4].statusLabel === 'Live') &&
+    /Business/i.test(NAV_ITEMS[4].statusDescription),
+  'Top nav: Business inaonyesha hali halisi ya mode (Demo/Live)',
 )
 assert(
   !navIds.includes('soga') && !NAV_ITEMS.some((n) => /soga/i.test(n.label)),

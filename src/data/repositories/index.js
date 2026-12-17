@@ -28,6 +28,7 @@ import { mockChatRepository } from './chatRepository.js'
 import { mockContactsRepository } from './contactsRepository.js'
 import { mockGunduaRepository } from './gunduaRepository.js'
 import { mockSpacesRepository } from './spacesRepository.js'
+import { mockBusinessRepository } from './businessRepository.js'
 import { offlineResourceRepository } from './offlineResourceRepository.js'
 
 /* ── Mode detection (SSR-safe) ─────────────────────────────── */
@@ -47,6 +48,7 @@ const supabaseRepos = {
   spaces: null,
   system: null,
   contacts: null,
+  business: null,
 }
 
 const loadPromises = {
@@ -59,6 +61,7 @@ const loadPromises = {
   spaces: null,
   system: null,
   contacts: null,
+  business: null,
 }
 
 function unavailableRepository() {
@@ -84,6 +87,7 @@ async function loadSupabaseRepo(name) {
       spaces: () => import('./supabaseSpacesRepository.js').then(m => m.supabaseSpacesRepository),
       system: () => import('./supabaseSystemRepository.js').then(m => m.supabaseSystemRepository),
       contacts: () => import('./supabaseContactsRepository.js').then(m => m.supabaseContactsRepository),
+      business: () => import('./supabaseBusinessRepository.js').then(m => m.supabaseBusinessRepository),
     }
 
     loadPromises[name] = loaders[name]().then(repo => {
@@ -269,6 +273,9 @@ export const systemRepository = createRepositoryProxy(mockSystemRepository, 'sys
 /* ── Spaces: Supabase live implementation ─────────────────── */
 export const spacesRepository = createRepositoryProxy(mockSpacesRepository, 'spaces')
 
+/* ── Business: Supabase live implementation (migration 082) ─ */
+export const businessRepository = createRepositoryProxy(mockBusinessRepository, 'business')
+
 /* Offline-resource persistence is device-local in both modes, not a server bookmark. */
 export { offlineResourceRepository }
 
@@ -277,6 +284,7 @@ registerRepo('identityRepository', identityRepository)
 registerRepo('contentRepository', contentRepository)
 registerRepo('systemRepository', systemRepository)
 registerRepo('gunduaRepository', gunduaRepository)
+registerRepo('businessRepository', businessRepository)
 
 /* ── Mode export (kwa debugging) ─────────────────────────── */
 export const REPOSITORY_MODE = supabaseConfig.problems.length ? 'unavailable' : checkIsLive() ? 'supabase' : 'mock'
@@ -285,7 +293,7 @@ export const REPOSITORY_MODE = supabaseConfig.problems.length ? 'unavailable' : 
 export async function waitForSupabaseRepos() {
   if (!checkIsLive()) return
 
-  const names = ['content', 'identity', 'chat', 'activity', 'friendship', 'gunduaDiscovery', 'spaces', 'system', 'contacts']
+  const names = ['content', 'identity', 'chat', 'activity', 'friendship', 'gunduaDiscovery', 'spaces', 'system', 'contacts', 'business']
   const results = await Promise.all(names.map((name) => loadSupabaseRepo(name)))
   const failed = names.filter((_, i) => !results[i])
   if (failed.length) {

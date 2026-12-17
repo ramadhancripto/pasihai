@@ -40,6 +40,7 @@ import './styles/chat-studio.css'
 // Safu ya ChatHai Groups (wizard ya uundaji · DP/cover · settings)
 import './styles/groups.css'
 import './styles/private-channel.css'
+import './styles/business.css'
 
 import App from './App.jsx'
 import Splash from './components/Splash.jsx'

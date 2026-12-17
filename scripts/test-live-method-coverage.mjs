@@ -16,6 +16,7 @@ const live = {
   spacesRepository: methodsOf(`${R}/supabaseSpacesRepository.js`),
   systemRepository: methodsOf(`${R}/supabaseSystemRepository.js`),
   contactsRepository: methodsOf(`${R}/supabaseContactsRepository.js`),
+  businessRepository: methodsOf(`${R}/supabaseBusinessRepository.js`),
   gunduaRepository: new Set([...setOf('LIVE_GUNDUA_FRIENDSHIP_METHODS'), ...setOf('LIVE_GUNDUA_DISCOVERY_METHODS')]),
 }
 const calls = new Map()
