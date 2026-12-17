@@ -951,7 +951,37 @@ export const supabaseContentRepository = {
       const selectColumns = 'id, author_id, kind, text, media_url, media_path, media_meta, poll_question, visibility, created_at'
       if (privatePublish) {
         if (kind === 'poll') {
-          throw Object.assign(new Error('Kura kwenye private channel hazipatikani: RPC ya sasa haihifadhi poll options.'), { code: 'LIVE_NOT_IMPLEMENTED' })
+          const { data: createdPoll, error: pollErr } = await supabase.rpc('private_channel_create_poll', {
+            p_space: draft.spaceId,
+            p_question: pollQuestion,
+            p_options: pollOptions,
+          })
+          if (pollErr) {
+            if (pollErr.code === 'PGRST202' || /private_channel_create_poll/i.test(pollErr.message || '')) {
+              throw Object.assign(
+                new Error('Kura kwenye private channel zinahitaji migration 083_live_contract_completions.sql kwenye Supabase.'),
+                { code: 'LIVE_NOT_IMPLEMENTED' },
+              )
+            }
+            throw parseSupabaseError(pollErr, 'addPost.privatePoll')
+          }
+          if (!createdPoll?.ok || !createdPoll?.postId) {
+            const err = new ValidationError(createdPoll?.code || 'Uchapishaji wa kura umekataliwa.')
+            err.code = createdPoll?.code || 'denied'
+            throw err
+          }
+          return {
+            id: createdPoll.postId,
+            kind: 'poll',
+            text: createdPoll.pollQuestion || pollQuestion,
+            pollQuestion: createdPoll.pollQuestion || pollQuestion,
+            pollOptions: Array.isArray(createdPoll.pollOptions) ? createdPoll.pollOptions : [],
+            mediaUrl: null,
+            mediaMeta: {},
+            visibility: 'private',
+            authorId: user.id,
+            createdAt: new Date().toISOString(),
+          }
         }
         const { data: created, error: createErr } = await supabase.rpc('private_channel_create_post', {
           p_space: draft.spaceId,

@@ -1613,12 +1613,7 @@ export const systemScenarios = {
    Identity: Phone Contact → PASIHAI Account → PASIHAI Friend → Saved Friend
    ══════════════════════════════════════════════════════════════ */
 
-export const chatFilters = [
-  { id: 'zote', label: 'Zote' },
-  { id: 'direct', label: 'Direct' },
-  { id: 'vikundi', label: 'Vikundi' },
-  { id: 'haijasomwa', label: 'Haijasomwa' },
-]
+export { chatFilters } from '../config/chatConfig.js'
 
 export const chatConversations = [
   {
@@ -1839,26 +1834,11 @@ export const chatMoreMenu = [
   { id: 'markall', label: 'Weka zote kama zimesomwa', hint: '' },
 ]
 
+import { chatSettings as _baseChatSettings } from '../config/chatConfig.js'
+
 export const chatSettings = {
-  /* Mwonekano: karatasi ni chaguo. Default = imezimwa (kawaida). */
-  appearance: [{ id: 'paperView', label: 'Mwonekano wa karatasi', on: false }],
-  privacy: ['Nani anaweza kutuma ombi la mazungumzo', 'Nani anaona namba yangu', 'Uthibitishaji wa marafiki wa pamoja'],
-  notifications: [
-    { id: 'n1', label: 'Sauti ya ujumbe', on: true },
-    { id: 'n2', label: 'Kimya wakati wa usiku', on: false },
-    { id: 'n3', label: 'Onyesho la kikundi', on: true },
-  ],
-  storage: [
-    { id: 's1', label: 'Kupakua media kiotomatiki', on: false },
-    { id: 's2', label: 'Hifadhi kwa matumizi bila mtandao', on: true },
-  ],
-  legacy: [
-    { id: 'l1', label: 'Imehifadhiwa (Kifaa & Wingu)', hint: 'Chats 6', icon: 'cloud' },
-    { id: 'l2', label: 'Sogeza kwa machaguo', hint: 'Arrange with swipe', icon: 'shuffle' },
-  ],
-  e2e: 'Ujumbe wako unalindwa na mifumo ya PASIHAI — mwanzo hadi mwisho.',
-  localFirst:
-    'Mawasiliano yanahifadhiwa kwenye kumbukumbu ya simu yako kwanza kabla ya kutumwa. Hakuna data inayopotea hata ukikishiwa na mtandao ghafla.',
+  ..._baseChatSettings,
+  legacy: _baseChatSettings.legacy.map((item) => (item.id === 'l1' ? { ...item, hint: 'Chats 6' } : item)),
 }
 
 /* ══════════════════════════════════════════════════════════════

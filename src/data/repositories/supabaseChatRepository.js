@@ -18,7 +18,7 @@
 import { supabase, isSupabaseLive } from '../../lib/supabaseClient.js'
 import { getLiveUpdates } from '../../lib/liveUpdates.js'
 import { parseSupabaseError, ValidationError } from '../../utils/errors.js'
-import { chatFilters, chatSettings } from '../mock.js'
+import { chatFilters, chatSettings } from '../../config/chatConfig.js'
 import { groupMemberLimit } from '../../config/groupLimits.js'
 import { normalizeDraftSettings, rowToSettings, settingsToRow } from './groupSettingsShape.js'
 import { supabaseFriendshipRepository } from './supabaseFriendshipRepository.js'

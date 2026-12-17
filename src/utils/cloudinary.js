@@ -146,11 +146,30 @@ export async function uploadMediaToCloudinary(file, {
       || !sig.folder.startsWith(`${config.folder}/`) || !sig.signature || !sig.apiKey || !sig.timestamp) {
       throw new NetworkError('Saini ya upload si sahihi. Upload haijatumwa.')
     }
+    if (sig.allowedFormats) {
+      const allowed = String(sig.allowedFormats)
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+      const mimeToExt = {
+        'image/jpeg': ['jpg', 'jpeg'],
+        'image/png': ['png'],
+        'image/webp': ['webp'],
+        'image/gif': ['gif'],
+        'video/mp4': ['mp4'],
+        'video/webm': ['webm'],
+        'video/quicktime': ['mov'],
+      }
+      const exts = mimeToExt[mime] || []
+      if (allowed.length && exts.length && !exts.some((ext) => allowed.includes(ext))) {
+        throw new ValidationError('Aina ya faili hairuhusiwi kwa lengo hili la upload.')
+      }
+      body.append('allowed_formats', sig.allowedFormats)
+    }
     body.append('api_key', sig.apiKey)
     body.append('timestamp', String(sig.timestamp))
     body.append('signature', sig.signature)
     body.append('folder', sig.folder)
-    if (sig.allowedFormats) body.append('allowed_formats', sig.allowedFormats)
     expectedFolder = sig.folder
   } else {
     body.append('upload_preset', config.uploadPreset)

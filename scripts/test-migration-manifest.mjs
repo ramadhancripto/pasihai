@@ -25,12 +25,23 @@ for (const f of files) {
 }
 
 const maxNum = Math.max(...nums);
-assert.equal(maxNum, 81, `Expected max migration 081, got ${maxNum}`);
+assert.equal(maxNum, 83, `Expected max migration 083, got ${maxNum}`);
 const gaps = [];
 for (let i = 1; i <= maxNum; i++) {
   if (!nums.has(i)) gaps.push(i);
 }
 assert.deepEqual(gaps, [21, 39, 40], `Unexpected migration numbering gaps: ${gaps.join(', ')}`);
+
+// 1b. Security invariants for 082 & 083 (RLS, FORCE RLS, search_path, no anon GRANT ALL)
+for (const secFile of ['082_business_module.sql', '083_live_contract_completions.sql']) {
+  const sql = fs.readFileSync(path.join(migDir, secFile), 'utf8');
+  assert.ok(/ENABLE ROW LEVEL SECURITY/i.test(sql), `${secFile} missing ENABLE ROW LEVEL SECURITY`);
+  assert.ok(/FORCE ROW LEVEL SECURITY/i.test(sql), `${secFile} missing FORCE ROW LEVEL SECURITY`);
+  assert.ok(/SET search_path TO ''/i.test(sql), `${secFile} missing SET search_path TO ''`);
+  assert.ok(/REVOKE ALL/i.test(sql), `${secFile} missing REVOKE ALL`);
+  assert.ok(!/GRANT\s+(?:ALL|INSERT|UPDATE|DELETE)\b[^\n;]*\bTO\s+anon\b/i.test(sql), `${secFile} grants write access to anon`);
+  assert.ok(/BEGIN;/i.test(sql) && /COMMIT;\s*$/i.test(sql.trim()), `${secFile} must be wrapped in BEGIN..COMMIT`);
+}
 
 // 2. Verify preflight SQL is strictly read-only (strip comments and single-quoted string literals first)
 const preflight = fs.readFileSync(preflightPath, 'utf8')

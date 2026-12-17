@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import useAsyncData from '../../hooks/useAsyncData.js'
 import { chatService } from '../../services/chatService.js'
 import { spacesService } from '../../services/spacesService.js'
+import { normalizeMimeType } from '../../utils/postMedia.js'
 import {
   GROUP_COVER_MAX_BYTES,
   GROUP_DP_MAX_BYTES,
@@ -196,7 +197,7 @@ export default function GroupWizard({
     ev.target.value = ''
     if (!file) return
     const max = kind === 'dp' ? GROUP_DP_MAX_BYTES : GROUP_COVER_MAX_BYTES
-    if (!GROUP_IMAGE_TYPES.includes(file.type)) {
+    if (!GROUP_IMAGE_TYPES.includes(normalizeMimeType(file.type))) {
       setFieldErrors((f) => ({ ...f, [kind]: 'Aina ya picha haitumiki (JPEG · PNG · WebP · GIF).' }))
       return
     }

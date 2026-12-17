@@ -13,6 +13,7 @@ export const SIGN_PURPOSES = {
   status: { image: ['jpg', 'jpeg', 'png', 'webp', 'gif'], video: ['mp4', 'webm', 'mov'] },
   channel: { image: ['jpg', 'jpeg', 'png', 'webp'] },
   avatar: { image: ['jpg', 'jpeg', 'png', 'webp'] },
+  business: { image: ['jpg', 'jpeg', 'png', 'webp'] },
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
