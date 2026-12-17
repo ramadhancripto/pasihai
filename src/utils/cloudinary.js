@@ -16,6 +16,7 @@
 // ══════════════════════════════════════════════════════════════
 
 import { NetworkError, RateLimitError, ValidationError } from './errors.js'
+import { normalizeMimeType } from './postMedia.js'
 
 export const CLOUDINARY_FOLDER = 'pasihai'
 export const CLOUDINARY_HOST = 'res.cloudinary.com'
@@ -120,7 +121,7 @@ export async function uploadMediaToCloudinary(file, {
   if (!file || typeof file.size !== 'number' || file.size <= 0) {
     throw new ValidationError('Faili la media ni tupu au si sahihi.')
   }
-  const mime = typeof file.type === 'string' ? file.type.toLowerCase() : ''
+  const mime = normalizeMimeType(file.type)
   if (!CLOUDINARY_ALLOWED_MIME[mediaType].includes(mime)) {
     throw new ValidationError('Aina ya faili haikubaliki.')
   }

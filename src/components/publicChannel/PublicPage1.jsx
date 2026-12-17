@@ -17,7 +17,7 @@ import { Button } from '../ui.jsx'
 import { PcSection } from '../privateChannel/PcUi.jsx'
 import { spacesService } from '../../services/spacesService.js'
 import { accountService } from '../../services/accountService.js'
-import { GROUP_IMAGE_TYPES, GROUP_DP_MAX_BYTES } from '../../config/groupLimits.js'
+import { CHANNEL_IMAGE_TYPES, GROUP_DP_MAX_BYTES, isChannelImage } from '../../config/groupLimits.js'
 import {
   PUB_CATEGORIES,
   PUB_DESC_MAX,
@@ -147,8 +147,8 @@ export default function PublicPage1({ draft, setDraft, onToast }) {
     const file = ev.target.files?.[0]
     ev.target.value = ''
     if (!file) return
-    if (!GROUP_IMAGE_TYPES.includes(file.type)) {
-      setUpl({ error: 'Unsupported image type (JPEG · PNG · WebP · GIF).' })
+    if (!isChannelImage(file)) {
+      setUpl({ error: 'Unsupported image type (JPEG · PNG · WebP).' })
       return
     }
     if (file.size > GROUP_DP_MAX_BYTES) {
@@ -223,7 +223,7 @@ export default function PublicPage1({ draft, setDraft, onToast }) {
                   id="pub-photo-input"
                   className="u-sr"
                   type="file"
-                  accept={GROUP_IMAGE_TYPES.join(',')}
+                  accept={CHANNEL_IMAGE_TYPES.join(',')}
                   onChange={pickImage}
                   aria-labelledby="pub-photo-label"
                 />
@@ -254,7 +254,7 @@ export default function PublicPage1({ draft, setDraft, onToast }) {
             </div>
           </div>
           <span className="psh-pcw__hint">
-            JPEG · PNG · WebP · GIF · max {IMAGE_MB}MB · preview appears before publishing.
+            JPEG · PNG · WebP · max {IMAGE_MB}MB · preview appears before publishing.
           </span>
         </div>
 

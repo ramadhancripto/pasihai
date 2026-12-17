@@ -127,9 +127,19 @@ export const GROUP_RULES_MAX = 4000
 export const GROUP_DP_MAX_BYTES = 5 * 1024 * 1024
 export const GROUP_COVER_MAX_BYTES = 5 * 1024 * 1024
 export const GROUP_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+// Matches supabase/functions/_shared/cloudinarySign.js SIGN_PURPOSES.channel.image
+export const CHANNEL_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+function baseMime(type) {
+  return typeof type === 'string' ? type.split(';', 1)[0].trim().toLowerCase() : ''
+}
 
 export function isGroupImage(file) {
-  return !!file && GROUP_IMAGE_TYPES.includes(file.type)
+  return !!file && GROUP_IMAGE_TYPES.includes(baseMime(file.type))
+}
+
+export function isChannelImage(file) {
+  return !!file && CHANNEL_IMAGE_TYPES.includes(baseMime(file.type))
 }
 
 export function humanBytes(bytes = 0) {

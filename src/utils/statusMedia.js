@@ -1,5 +1,6 @@
 import { ValidationError } from './errors.js'
 import { supabaseConfig } from '../lib/supabaseConfig.js'
+import { normalizeMimeType } from './postMedia.js'
 
 export const STATUS_MAX_MEDIA_BYTES = 25 * 1024 * 1024
 
@@ -28,8 +29,9 @@ const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
 
 export function getStatusMediaKind(file) {
   if (!file) return null
-  if (IMAGE_TYPES.has(file.type)) return 'image'
-  if (VIDEO_TYPES.has(file.type)) return 'video'
+  const mime = normalizeMimeType(file.type)
+  if (IMAGE_TYPES.has(mime)) return 'image'
+  if (VIDEO_TYPES.has(mime)) return 'video'
   return null
 }
 

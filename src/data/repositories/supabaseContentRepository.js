@@ -40,6 +40,7 @@ import {
 import {
   getPostMediaExtension,
   MAX_POST_MEDIA_BYTES,
+  normalizeMimeType,
   POST_MEDIA_BUCKET,
   POST_MEDIA_SIGNED_URL_TTL,
   PostMediaConfigurationError,
@@ -149,7 +150,8 @@ function makeStatusMediaName(file) {
     'video/webm': 'webm',
     'video/quicktime': 'mov',
   }
-  const extension = extensionByType[file.type]
+  const extension = extensionByType[normalizeMimeType(file?.type)]
+  if (!extension) throw new ValidationError('Aina ya faili haikubaliki kwa status media.')
   const randomId = globalThis.crypto?.randomUUID?.()
     || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
   return `${randomId}.${extension}`
@@ -787,10 +789,17 @@ export const supabaseContentRepository = {
     if (!supabase?.auth) {
       throw new NetworkError('Supabase client haijasanidiwa; hakikisha credentials za live zipo.')
     }
-    // Supabase Storage inahitajika tu kama Cloudinary HAIJASANIDIWA na kuna faili.
-    const useCloudinaryForPost = file && cloudinaryConfig.mode !== 'off'
+    const visibility = draft.visibility ?? 'public'
+    if (!['public', 'followers', 'private'].includes(visibility)) throw new ValidationError('Hadhira ya chapisho si sahihi.')
+    // Media yenye hadhira binafsi/wafuasi haipaswi kwenda Cloudinary ya umma — lazima ipite bucket binafsi yenye RLS.
+    const isRestrictedVisibility = visibility !== 'public'
+    const useCloudinaryForPost = Boolean(file) && !isRestrictedVisibility && cloudinaryConfig.mode !== 'off'
     if (file && !useCloudinaryForPost && !supabase?.storage) {
-      throw new NetworkError('Supabase Storage haijasanidiwa na Cloudinary haijawekwa. Pakia media haiwezekani.')
+      throw new NetworkError(
+        isRestrictedVisibility
+          ? 'Supabase Storage haijasanidiwa; media binafsi au ya wafuasi haiwezi kupakiwa kwenye Cloudinary ya umma.'
+          : 'Supabase Storage haijasanidiwa na Cloudinary haijawekwa. Pakia media haiwezekani.',
+      )
     }
 
     if (draft.status && draft.status !== 'published') {
@@ -798,8 +807,6 @@ export const supabaseContentRepository = {
     }
     const queueable = !file && !draft.spaceId && !draft.mediaUrl && !draft.pollQuestion && normalizedKind === 'text'
     const text = typeof draft.text === 'string' ? draft.text.trim() : ''
-    const visibility = draft.visibility ?? 'public'
-    if (!['public', 'followers', 'private'].includes(visibility)) throw new ValidationError('Hadhira ya chapisho si sahihi.')
     if (normalizedKind === 'text' && !file && !draft.mediaUrl && !draft.pollQuestion && !text) {
       throw new ValidationError('Andika maandishi kabla ya kuchapisha.')
     }
@@ -893,7 +900,7 @@ export const supabaseContentRepository = {
         }
       }
 
-      if (file && cloudinaryConfig.mode !== 'off') {
+      if (file && useCloudinaryForPost) {
         // Cloudinary: picha/video inakwenda Cloudinary; DB inahifadhi URL + metadata, si faili.
         cloudAsset = await uploadMediaToCloudinary(file, {
           mediaType: fileDetails.mediaType,
@@ -1488,7 +1495,7 @@ export const supabaseContentRepository = {
           .from(STATUS_MEDIA_BUCKET)
           .upload(mediaPath, st.file, {
             cacheControl: String(STATUS_SIGNED_URL_TTL),
-            contentType: st.file.type,
+            contentType: normalizeMimeType(st.file.type),
             upsert: false,
           })
         if (uploadError) throw statusStorageError(uploadError, 'addStatus.upload')

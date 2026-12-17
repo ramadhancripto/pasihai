@@ -19,7 +19,7 @@
 import { spacesRepository, contentRepository, gunduaRepository, chatRepository, offlineResourceRepository } from '../data/repositories/index.js'
 import { uploadMediaToCloudinary } from '../utils/cloudinary.js'
 import { ValidationError } from '../utils/errors.js'
-import { GROUP_DP_MAX_BYTES, GROUP_IMAGE_TYPES } from '../config/groupLimits.js'
+import { GROUP_DP_MAX_BYTES, isChannelImage } from '../config/groupLimits.js'
 
 async function privateChannelConfigured(spaceId) {
   if (!spacesRepository.getPrivateConfig) return false
@@ -687,8 +687,8 @@ export const spacesService = {
     if (!file || typeof file.size !== 'number' || file.size <= 0) {
       throw new ValidationError('Faili la picha ni tupu au si sahihi.')
     }
-    if (!GROUP_IMAGE_TYPES.includes(file.type)) {
-      throw new ValidationError('Aina ya picha haitumiki (JPEG · PNG · WebP · GIF).')
+    if (!isChannelImage(file)) {
+      throw new ValidationError('Aina ya picha haitumiki (JPEG · PNG · WebP).')
     }
     if (file.size > GROUP_DP_MAX_BYTES) {
       throw new ValidationError(

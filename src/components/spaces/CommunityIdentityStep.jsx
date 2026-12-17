@@ -26,7 +26,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { accountService } from '../../services/accountService.js'
 import { spacesService } from '../../services/spacesService.js'
-import { GROUP_DP_MAX_BYTES, GROUP_IMAGE_TYPES } from '../../config/groupLimits.js'
+import { CHANNEL_IMAGE_TYPES, GROUP_DP_MAX_BYTES, isChannelImage } from '../../config/groupLimits.js'
 import { suggestHandle } from '../publicChannel/publicChannelDraft.js'
 import { IconCheck, IconChevronDown, IconClose, IconImage, IconPeople, IconPhoto } from '../icons.jsx'
 
@@ -115,8 +115,8 @@ function useImageUploads(set, onToast) {
     const file = ev.target.files?.[0]
     ev.target.value = ''
     if (!file) return
-    if (!GROUP_IMAGE_TYPES.includes(file.type)) {
-      patch(kind, { error: 'Unsupported image type (JPEG · PNG · WebP · GIF).' })
+    if (!isChannelImage(file)) {
+      patch(kind, { error: 'Unsupported image type (JPEG · PNG · WebP).' })
       return
     }
     if (file.size > GROUP_DP_MAX_BYTES) {
@@ -250,7 +250,7 @@ export default function CommunityIdentityStep({ draft, set, onToast }) {
               <input
                 type="file"
                 className="psh-swz__file"
-                accept={GROUP_IMAGE_TYPES.join(',')}
+                accept={CHANNEL_IMAGE_TYPES.join(',')}
                 onChange={pick('cover')}
                 aria-label="Choose community cover image"
               />
@@ -272,7 +272,7 @@ export default function CommunityIdentityStep({ draft, set, onToast }) {
             </p>
           ) : (
             <span className="psh-swz__hintText">
-              Recommended 1280 × 720 · JPEG · PNG · WebP · GIF · max {IMAGE_MB}MB. Default tone is
+              Recommended 1280 × 720 · JPEG · PNG · WebP · max {IMAGE_MB}MB. Default tone is
               used when empty.
             </span>
           )}
@@ -317,7 +317,7 @@ export default function CommunityIdentityStep({ draft, set, onToast }) {
                   <input
                     type="file"
                     className="psh-swz__file"
-                    accept={GROUP_IMAGE_TYPES.join(',')}
+                    accept={CHANNEL_IMAGE_TYPES.join(',')}
                     onChange={pick('logo')}
                     aria-label="Choose community logo image"
                   />

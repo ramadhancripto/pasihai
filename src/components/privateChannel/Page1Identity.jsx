@@ -30,7 +30,7 @@ import { useEffect, useRef, useState } from 'react'
 import useAsyncData from '../../hooks/useAsyncData.js'
 import { spacesService } from '../../services/spacesService.js'
 import { accountService } from '../../services/accountService.js'
-import { GROUP_IMAGE_TYPES, GROUP_DP_MAX_BYTES } from '../../config/groupLimits.js'
+import { CHANNEL_IMAGE_TYPES, GROUP_DP_MAX_BYTES, isChannelImage } from '../../config/groupLimits.js'
 import { IconCheck, IconClose, IconInfo, IconLock, IconPhoto, IconRefresh } from '../icons.jsx'
 import { Button } from '../ui.jsx'
 import {
@@ -157,8 +157,8 @@ export default function Page1Identity({
     const file = ev.target.files?.[0]
     ev.target.value = ''
     if (!file) return
-    if (!GROUP_IMAGE_TYPES.includes(file.type)) {
-      setUploadError(kind, 'Unsupported image type (JPEG · PNG · WebP · GIF).')
+    if (!isChannelImage(file)) {
+      setUploadError(kind, 'Unsupported image type (JPEG · PNG · WebP).')
       return
     }
     if (file.size > GROUP_DP_MAX_BYTES) {
@@ -224,7 +224,7 @@ export default function Page1Identity({
                 id={inputId}
                 className="u-sr"
                 type="file"
-                accept={GROUP_IMAGE_TYPES.join(',')}
+                accept={CHANNEL_IMAGE_TYPES.join(',')}
                 onChange={pickImage(kind)}
                 aria-labelledby={`pcw-${kind}-label`}
               />
@@ -420,14 +420,14 @@ export default function Page1Identity({
         {imageBlock(
           'profile',
           'Channel profile photo',
-          `JPEG · PNG · WebP · GIF · max ${IMAGE_MB}MB · shown square in preview.`,
+          `JPEG · PNG · WebP · max ${IMAGE_MB}MB · shown square in preview.`,
         )}
 
         {/* ── F. Cover photo ──────────────────────────────── */}
         {imageBlock(
           'cover',
           'Channel cover photo',
-          `Wide image · JPEG · PNG · WebP · GIF · max ${IMAGE_MB}MB.`,
+          `Wide image · JPEG · PNG · WebP · max ${IMAGE_MB}MB.`,
         )}
 
         {/* ── G. Main language ────────────────────────────── */}

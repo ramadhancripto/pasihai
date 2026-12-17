@@ -32,13 +32,18 @@ const EXTENSION_BY_MIME = {
 export const POST_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
 export const POST_VIDEO_ACCEPT = 'video/mp4,video/webm,video/quicktime'
 
+export function normalizeMimeType(type) {
+  if (typeof type !== 'string') return ''
+  return type.split(';', 1)[0].trim().toLowerCase()
+}
+
 export function getPostMediaType(file) {
-  const mimeType = typeof file?.type === 'string' ? file.type.toLowerCase() : ''
+  const mimeType = normalizeMimeType(file?.type)
   return MEDIA_TYPE_BY_MIME[mimeType] || null
 }
 
 export function getPostMediaExtension(file) {
-  const mimeType = typeof file?.type === 'string' ? file.type.toLowerCase() : ''
+  const mimeType = normalizeMimeType(file?.type)
   return EXTENSION_BY_MIME[mimeType] || null
 }
 
@@ -47,7 +52,7 @@ export function validatePostMediaFile(file, expectedType = null) {
     throw new ValidationError('Chagua faili la picha au video kwanza.')
   }
 
-  const mimeType = typeof file.type === 'string' ? file.type.toLowerCase() : ''
+  const mimeType = normalizeMimeType(file.type)
   const mediaType = MEDIA_TYPE_BY_MIME[mimeType]
   if (!mediaType) {
     throw new ValidationError('Aina ya faili haikubaliki. Tumia JPG, PNG, WebP, GIF, MP4, WebM au MOV.')
