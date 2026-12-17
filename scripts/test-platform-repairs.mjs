@@ -266,5 +266,24 @@ await check('21. PasihaiBluetoothPlugin.swift defers BLE manager init & has no d
   assert.ok(!sw.includes('UUID(uuidString: deviceId)!'), 'force-unwrap UUID remains')
 })
 
+await check('22. PasihaiSecurityPlugin encodes Base64 with NO_WRAP & AndroidManifest includes Android 12+/14+ permission flags', () => {
+  const sec = read('android/plugins/security/src/main/java/com/pasihai/security/PasihaiSecurityPlugin.java')
+  assert.ok(!/Base64\.encodeToString\([^)]*Base64\.DEFAULT/.test(sec), 'PasihaiSecurityPlugin still uses Base64.DEFAULT for encoding')
+  const m = read('android/app/src/main/AndroidManifest.xml')
+  assert.ok(m.includes('neverForLocation'), 'AndroidManifest missing neverForLocation flag on nearby scan permissions')
+  assert.ok(m.includes('READ_MEDIA_VISUAL_USER_SELECTED'), 'AndroidManifest missing Android 14+ READ_MEDIA_VISUAL_USER_SELECTED')
+})
+
+await check('23. Zero mock.js imports in supabase* repositories, scroll-chrome has no negative margin, Business wired', () => {
+  for (const f of readdirSync(join(root, 'src/data/repositories')).filter((x) => x.startsWith('supabase') && x.endsWith('.js'))) {
+    assert.ok(!/from\s+['"].*\/mock(\.js)?['"]/.test(read(`src/data/repositories/${f}`)), `${f} imports mock.js`)
+  }
+  const v7 = read('src/styles/visual-v7-mobile.css')
+  const chromeBlock = v7.slice(v7.indexOf("html[data-chrome='hidden'] .psh-header"), v7.indexOf("html[data-chrome='hidden'] .psh-nav"))
+  assert.ok(!chromeBlock.includes('margin-bottom'), 'data-chrome hidden header must not toggle margin-bottom (causes scroll vibration)')
+  assert.ok(read('src/App.jsx').includes('./pages/Business.jsx'), 'App.jsx missing Business page import')
+  assert.ok(!read('src/App.jsx').includes('pageKey="business"'), 'App.jsx still uses PlaceholderPage for Business')
+})
+
 console.log(`\n=== RESULTS: ${passed}/${passed + failed} passed, ${failed} failed ===`)
 process.exit(failed > 0 ? 1 : 0)

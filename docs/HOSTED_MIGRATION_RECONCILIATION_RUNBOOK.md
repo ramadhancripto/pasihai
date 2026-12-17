@@ -4,7 +4,10 @@
 
 ## 1. Repository Baseline (`supabase/migrations/`)
 
-- Ordered sequential migrations run `001` through `081` (plus `007b` and `008b`).
+- Ordered sequential migrations run `001` through `083` (plus `007b` and `008b`; `82` files total).
+  - `082_business_module.sql`: full Business module schema (`businesses`, `business_products`, `business_customers`, `business_orders`, `business_order_items`, `business_campaigns`, `business_tasks`), `FORCE ROW LEVEL SECURITY`, owner/buyer policies, server-authoritative RPCs (`place_business_order`, `update_business_order_status`, `adjust_business_stock`), and `supabase_realtime` entries.
+  - `083_live_contract_completions.sql`: atomic `vote_on_poll`, atomic `private_channel_create_poll`, durable `media_distribution_requests` table + persistent `private_channel_request_media_distribution` / `private_channel_get_media_request` RPCs, and `supabase_realtime` check.
+- Use `node scripts/deploy-supabase-safe.mjs --mode=plan` (offline) or `--mode=preflight` (read-only) before staging/production deploys. Production mode refuses execution unless `--confirm-staging-passed`, `--confirm-production`, and `PASIHAI_PROD_SQL_AUTHORIZED=YES` are all provided.
 - **Intentional numbering gaps:** `021`, `039`, and `040` have no migration files in `supabase/migrations/`. Do not treat those three numbers as missing files.
 - `031_chat_rls_security_repair.sql` already uses valid `COMMIT;` syntax on line 74 (no `COMMIT();` typo exists in the migration itself).
 - `PASIHAI_FULL_MIGRATION.sql` is a historical aggregate snapshot — do **not** run it on an existing hosted database that already has `001`–`038`.
@@ -35,7 +38,7 @@ Do **not** blindly run both `supabase/migrations/041..081` and `supabase/fixes/0
 | `082_hosted_interactions_DEPLOYMENT_PROPOSED.sql` | `COMMIT;` | Bundles `045`–`054`, `057`, `069` with a preflight guard aborting if `private_channel_*` already exist. |
 | `083_hosted_realtime_DEPLOYMENT_PROPOSED.sql` | `COMMIT;` | Publishes `chat_messages` and `notifications` **only** (omits `message_reactions`, unlike `065_realtime_publication.sql`). |
 | `084_security_and_contract_hardening_PROPOSED.sql` | `ROLLBACK;` | Review-only dry run hardening `get_mutual_friends`, `profiles.relay_*`, plus optional `user_content_preferences` / `private_channel_media_distribution_requests`. Change `ROLLBACK;` to `COMMIT;` **only** after explicit review & approval. |
-| `poll_vote_atomic_PROPOSED.sql` | `ROLLBACK;` | Currently the **only** SQL defining `vote_on_poll` RPC (called by the client). Promote or convert to a numbered migration before relying on atomic poll voting. |
+| `poll_vote_atomic_PROPOSED.sql` | `ROLLBACK;` | Review-only rehearsal artifact for `vote_on_poll` (promoted into numbered `083_live_contract_completions.sql`). Keep as review artifact; apply via `083` after staging rehearsal. |
 | `profile_location_PROPOSED_20261211.sql` | Review-only | Optional; live UI keeps `profile.location` disabled until deployed. |
 
 ## 4. Recommended Ordered Reconciliation Path (Preferred: Canonical `041`–`081`)

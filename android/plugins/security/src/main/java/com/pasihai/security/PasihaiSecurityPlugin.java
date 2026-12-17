@@ -458,7 +458,7 @@ public class PasihaiSecurityPlugin extends Plugin {
             output.write(encryptedData);
             byte[] combined = output.toByteArray();
 
-            String encryptedBase64 = Base64.encodeToString(combined, Base64.DEFAULT);
+            String encryptedBase64 = Base64.encodeToString(combined, Base64.NO_WRAP);
 
             JSObject result = new JSObject();
             result.put("encrypted", encryptedBase64);
@@ -568,7 +568,7 @@ public class PasihaiSecurityPlugin extends Plugin {
             JSObject result = new JSObject();
             result.put("success", true);
             result.put("derivedAlias", derivedAlias);
-            result.put("salt", Base64.encodeToString(salt, Base64.DEFAULT));
+            result.put("salt", Base64.encodeToString(salt, Base64.NO_WRAP));
             call.resolve(result);
         } catch (Exception e) {
             Log.e(TAG, "Failed to derive key", e);
@@ -601,8 +601,8 @@ public class PasihaiSecurityPlugin extends Plugin {
             SecretKey derivedKey = hkdfExpand(inputKey, info, salt, outputLength);
 
             JSObject result = new JSObject();
-            result.put("key", Base64.encodeToString(derivedKey.getEncoded(), Base64.DEFAULT));
-            result.put("salt", Base64.encodeToString(salt, Base64.DEFAULT));
+            result.put("key", Base64.encodeToString(derivedKey.getEncoded(), Base64.NO_WRAP));
+            result.put("salt", Base64.encodeToString(salt, Base64.NO_WRAP));
             call.resolve(result);
         } catch (Exception e) {
             Log.e(TAG, "Failed to expand key", e);
