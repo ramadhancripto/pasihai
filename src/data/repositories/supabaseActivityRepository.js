@@ -32,6 +32,7 @@ function mapNotification(row) {
     name: row.actor_profile.display_name || row.actor_profile.username,
     handle: `@${row.actor_profile.username}`,
     avatarTone: row.actor_profile.avatar_tone || 'green',
+    avatarUrl: row.actor_profile.avatar_url || null,
     type: row.actor_profile.entity_type || 'person',
   } : null
 
@@ -69,7 +70,7 @@ export const supabaseActivityRepository = {
     if (!isSupabaseLive || !supabase) return []
     const { user } = await requireCurrentSession('listNotifications')
     let query = supabase.from('notifications').select(`
-      *, actor_profile:profiles!actor_id(user_id, username, display_name, avatar_tone, entity_type)
+      *, actor_profile:profiles!actor_id(user_id, username, display_name, avatar_tone, avatar_url, entity_type)
     `).eq('user_id', user.id).order('created_at', { ascending: false }).limit(50)
     if (scope === 'mpya' || scope === 'unread') query = query.is('read_at', null)
     const { data, error } = await query
