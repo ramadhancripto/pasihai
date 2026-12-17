@@ -71,7 +71,7 @@ WHERE n.nspname = 'public'
 ORDER BY c.relname;
 
 -- 4. Realtime publication membership (065: chat_messages, message_reactions, notifications;
---    082: business_orders, business_products; 083: media_distribution_requests)
+--    082: business_orders, business_products; 083 re-asserts all five idempotently)
 SELECT
   pubname,
   schemaname,
