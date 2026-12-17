@@ -94,28 +94,28 @@ function splitLead(text) {
    hayapati kitufe kabisa, na yale marefu hulipata kila wakati.  */
 function useClamped(lines = 1) {
   const ref = useRef(null)
-  const [clamped, setClamped] = useState(false)
+  const lastWidthRef = useRef(-1)
+  // Anza ikiwa imefungwa (clamped) ili kuzuia maandishi marefu kuruka (CLS)
+  // yanapopakia mara ya kwanza. scrollHeight bado inarudisha urefu halisi
+  // kamili hata line-clamp ikiwepo.
+  const [clamped, setClamped] = useState(true)
   const measure = () => {
     const el = ref.current
     if (!el) return
-    // `scrollHeight > clientHeight` HAIKUFAA: kama line-clamp haijawekwa
-    // (class inaongezwa na hali hii hii) hakuna clientHeight iliyofungwa,
-    // kwa hiyo sh na ch ni sawa kila wakati na kitufe hakitokei.
-    // Tunapima urefu KAMILI dhidi ya mistari inayoruhusiwa:
-    //   limit = lines × lineHeight
     const cs = getComputedStyle(el)
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.55
-    setClamped(el.scrollHeight > lh * lines + 2)
+    const next = el.scrollHeight > lh * lines + 2
+    setClamped((prev) => (prev === next ? prev : next))
   }
-  // Pima mara ya kwanza, kisha baada ya font kupakia (font inabadilisha
-  // urefu wa mistari) na baada ya fremu mbili za mpangilio.
   useLayoutEffect(measure, [])
   useEffect(() => {
-    measure()
-    const t1 = setTimeout(measure, 120)
-    const t2 = setTimeout(measure, 600)
-    if (document.fonts?.ready) document.fonts.ready.then(measure).catch(() => {})
+    let active = true
+    const safeMeasure = () => { if (active) measure() }
+    const t1 = setTimeout(safeMeasure, 120)
+    const t2 = setTimeout(safeMeasure, 600)
+    if (document.fonts?.ready) document.fonts.ready.then(safeMeasure).catch(() => {})
     return () => {
+      active = false
       clearTimeout(t1)
       clearTimeout(t2)
     }
@@ -124,9 +124,18 @@ function useClamped(lines = 1) {
   useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(measure)
+    lastWidthRef.current = Math.round(el.clientWidth)
+    const ro = new ResizeObserver(() => {
+      // Pima upya pale tu upana unapobadilika — SI urefu, ili kuepuka mzunguko
+      // wa ResizeObserver wakati line-clamp inapofunga/kufungua maandishi.
+      const w = Math.round(el.clientWidth)
+      if (w === lastWidthRef.current) return
+      lastWidthRef.current = w
+      measure()
+    })
     ro.observe(el)
     return () => ro.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return [ref, clamped]
 }

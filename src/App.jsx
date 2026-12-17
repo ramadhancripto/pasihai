@@ -852,7 +852,7 @@ function App() {
 
   /* ── Style guide (?guide=1) ───────────────────────────── */
   // Chat ina header yake fupi (mazungumzo ni skrini nzima) — hook haitumiki hapo
-  useChromeHide(route !== 'chat' && !guide)
+  useChromeHide(route !== 'chat' && !guide, `${route}:${homeTab}`)
 
   if (guide) {
     return (
