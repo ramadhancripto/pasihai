@@ -212,14 +212,16 @@ await check('15. MainActivity.java: OnBackPressedCallback + pasihai:// deep link
   assert.ok(j.includes('registerPlugin(PasihaiSecurityPlugin.class)'))
 })
 
-await check('16. PasihaiBluetoothPlugin.java: ACTION_REQUEST_ENABLE, no silent enable(), JSArray, ConcurrentHashMap, persisted device_id, setKeepAlive', () => {
+await check('16. PasihaiBluetoothPlugin.java + Identity: ACTION_REQUEST_ENABLE, no silent enable(), JSArray, ConcurrentHashMap, persisted device_id, setKeepAlive', () => {
   const j = read('android/plugins/bluetooth/src/main/java/com/pasihai/bluetooth/PasihaiBluetoothPlugin.java')
+  const id = read('android/plugins/bluetooth/src/main/java/com/pasihai/bluetooth/PasihaiBluetoothIdentity.java')
   assert.ok(j.includes('ACTION_REQUEST_ENABLE'), 'requestEnable missing ACTION_REQUEST_ENABLE')
   assert.ok(!/\.enable\s*\(\s*\)/.test(j), 'silent BluetoothAdapter.enable() must never be called')
   assert.ok(j.includes('JSArray deviceArray'), 'scanForDevices must return JSArray')
   assert.ok(j.includes('new ConcurrentHashMap<>()'), 'foundDevices must be ConcurrentHashMap')
   assert.ok(j.includes('ScanRecord'), 'ScanRecord fallback name missing')
-  assert.ok(j.includes('prefs.edit().putString("device_id"'), 'device_id not persisted')
+  assert.ok(j.includes('PasihaiBluetoothIdentity.loadOrCreate'), 'identity store not wired')
+  assert.ok(id.includes('KEY_DEVICE_ID = "device_id"') && id.includes('putString(KEY_DEVICE_ID,'), 'device_id not persisted in PasihaiBluetoothIdentity')
   assert.ok(j.includes('call.setKeepAlive(true)'), 'callback keepAlive missing')
   assert.ok(j.includes('PendingMessage removed = pendingMessages.remove(messageId)'), 'pendingMessages remove ordering fix missing')
   assert.ok(!j.includes('currentState == STATE_'), 'string == comparison remains')
