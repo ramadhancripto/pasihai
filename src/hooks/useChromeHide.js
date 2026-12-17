@@ -15,6 +15,7 @@ const MIN_DELTA = 2 // px — puuza mtetemo mdogo wa gurudumu/kidole
 const BOTTOM_GUARD = 24 // px — puuza rubber-band chini ya ukurasa
 const MIN_SCROLLABLE = 200 // px — usifiche kwenye kurasa fupi
 const COOLDOWN_MS = 300 // ms — zaidi ya transition ya CSS (220ms) kuzuia kudunda
+const PAUSE_RESET_MS = 250 // ms — ukisimama kusogeza, anza upya hesabu ya acc
 
 export default function useChromeHide(enabled, resetKey = '') {
   useEffect(() => {
@@ -26,6 +27,7 @@ export default function useChromeHide(enabled, resetKey = '') {
     let acc = 0
     let hidden = false
     let lastToggleAt = 0
+    let lastScrollAt = 0
     let rafId = 0
 
     const set = (next, force = false) => {
@@ -70,8 +72,10 @@ export default function useChromeHide(enabled, resetKey = '') {
 
       if (Math.abs(dy) < MIN_DELTA) return
 
-      // Hesabu upya mwelekeo ukibadilika — kuzuia kuficha kwa mguso mdogo
-      if (Math.sign(dy) !== Math.sign(acc)) acc = 0
+      const now = performance.now()
+      // Ukisimama kusogeza au kubadili mwelekeo, anza upya hesabu ya acc
+      if (now - lastScrollAt > PAUSE_RESET_MS || Math.sign(dy) !== Math.sign(acc)) acc = 0
+      lastScrollAt = now
       acc += dy
 
       if (acc > HIDE_AFTER && y > MIN_HIDE_Y) {

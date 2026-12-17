@@ -8,7 +8,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-4);
-  padding-bottom: var(--s-10);
+}
+
+.psh-col.psh-biz {
+  padding-top: var(--s-2);
+  padding-bottom: 112px;
 }
 
 .psh-biz__head {
@@ -98,6 +102,15 @@
   background: var(--bg-subtle);
   font-size: var(--fs-13);
   color: var(--t-2);
+}
+
+.psh-biz__banner > span {
+  line-height: var(--lh-normal);
+}
+
+.psh-biz__banner svg {
+  display: inline-block;
+  vertical-align: -3px;
 }
 
 .psh-biz__banner--error {
