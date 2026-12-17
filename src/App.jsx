@@ -194,8 +194,16 @@ function App() {
 
   // Hash ndiyo state ya navigation: deep links na Back/Forward husawazishwa.
   useEffect(() => {
+    const safeDecode = (seg) => {
+      try { return decodeURIComponent(seg) } catch { return seg }
+    }
     const syncRouteFromLocation = () => {
-      const nextRoute = routeFromHash(window.location.hash)
+      let rawHash = window.location.hash
+      if (typeof window.__pasihaiPendingHash === 'string' && window.__pasihaiPendingHash.startsWith('#/')) {
+        rawHash = window.__pasihaiPendingHash
+        delete window.__pasihaiPendingHash
+      }
+      const nextRoute = routeFromHash(rawHash)
       setRoute(nextRoute)
       setVisitedRoutes((current) => {
         if (current.has(nextRoute)) return current
@@ -205,14 +213,13 @@ function App() {
       })
 
       /* Deep links: #/spaces/{id|slug}, #/chat/{id}, #/u/{username}, #/profile/{id}, #/post/{id} */
-      const rawHash = window.location.hash
       const deepSpace = rawHash.match(/^#\/spaces\/([^/?#]+)/)
       const deepChat = rawHash.match(/^#\/chat\/([^/?#]+)/)
       const deepProfile = rawHash.match(/^#\/(?:u|profile)\/([^/?#]+)/)
       const deepPost = rawHash.match(/^#\/post\/([^/?#]+)/)
 
       if (deepSpace && nextRoute === 'spaces') {
-        const key = decodeURIComponent(deepSpace[1])
+        const key = safeDecode(deepSpace[1])
         ;(async () => {
           try {
             const { spacesService } = await import('./services/spacesService.js')
@@ -227,14 +234,14 @@ function App() {
           }
         })()
       } else if (deepChat && nextRoute === 'chat') {
-        const convId = decodeURIComponent(deepChat[1])
+        const convId = safeDecode(deepChat[1])
         try { sessionStorage.setItem('pasihai_open_group', convId) } catch {}
         window.dispatchEvent(new CustomEvent('pasihai-open-group', { detail: { id: convId } }))
       } else if (deepProfile) {
-        const key = decodeURIComponent(deepProfile[1])
+        const key = safeDecode(deepProfile[1])
         openTop({ type: 'profile', payload: key })
       } else if (deepPost) {
-        const postId = decodeURIComponent(deepPost[1])
+        const postId = safeDecode(deepPost[1])
         ;(async () => {
           try {
             const { feedService } = await import('./services/feedService.js')
