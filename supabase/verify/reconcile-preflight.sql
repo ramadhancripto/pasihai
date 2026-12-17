@@ -44,7 +44,9 @@ WITH expected(prefix, file_name) AS (
     ('078', '078_relay_quota_system.sql'),
     ('079', '079_community_governance_authorization.sql'),
     ('080', '080_live_rpc_contract_completion.sql'),
-    ('081', '081_definer_grant_hygiene.sql')
+    ('081', '081_definer_grant_hygiene.sql'),
+    ('082', '082_business_module.sql'),
+    ('083', '083_live_contract_completions.sql')
 )
 SELECT
   e.prefix,
@@ -68,7 +70,8 @@ WHERE n.nspname = 'public'
   AND c.relkind IN ('r', 'p')
 ORDER BY c.relname;
 
--- 4. Realtime publication membership (065 adds chat_messages, message_reactions, notifications)
+-- 4. Realtime publication membership (065: chat_messages, message_reactions, notifications;
+--    082: business_orders, business_products; 083: media_distribution_requests)
 SELECT
   pubname,
   schemaname,
@@ -91,6 +94,10 @@ WHERE table_schema = 'public'
     OR (table_name = 'chat_messages' AND column_name IN ('client_id', 'deleted_at', 'media_url', 'media_type'))
     OR (table_name = 'spaces' AND column_name IN ('type', 'public_config', 'community_config', 'private_config'))
     OR (table_name = 'notifications' AND column_name IN ('user_id', 'actor_id', 'read_at', 'post_id'))
+    OR (table_name = 'businesses' AND column_name IN ('owner_id', 'slug', 'status', 'verified', 'currency'))
+    OR (table_name = 'business_products' AND column_name IN ('business_id', 'price_tzs', 'stock_qty', 'is_active'))
+    OR (table_name = 'business_orders' AND column_name IN ('order_number', 'business_id', 'buyer_id', 'status', 'total_tzs'))
+    OR (table_name = 'media_distribution_requests' AND column_name IN ('space_id', 'requester_id', 'status', 'media_type'))
   )
 ORDER BY table_name, column_name;
 
@@ -109,11 +116,20 @@ WHERE n.nspname = 'public'
     'get_mutual_friends',
     'notify_user',
     'vote_on_poll',
-    'get_or_create_direct_conversation',
+    'create_direct_conversation',
     'chat_group_is_active',
     'private_channel_can_publish',
     'private_channel_create_post',
-    'check_relay_quota'
+    'private_channel_create_poll',
+    'private_channel_request_media_distribution',
+    'private_channel_get_media_request',
+    'check_and_update_relay_quota',
+    'get_relay_quota_status',
+    'set_relay_consent',
+    'owns_business',
+    'place_business_order',
+    'update_business_order_status',
+    'adjust_business_stock'
   )
 ORDER BY p.proname, args;
 
@@ -127,3 +143,20 @@ SELECT
 FROM storage.buckets
 WHERE id IN ('pasihai-post-media', 'pasihai-status-media', 'pasihai-chat-media')
 ORDER BY id;
+
+-- 8. SECURITY DEFINER functions missing explicit search_path (expect 0 rows)
+SELECT
+  p.proname AS rpc_name,
+  pg_get_function_identity_arguments(p.oid) AS args,
+  p.proconfig
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.prosecdef = true
+  AND (
+    p.proconfig IS NULL
+    OR NOT EXISTS (
+      SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%'
+    )
+  )
+ORDER BY p.proname;

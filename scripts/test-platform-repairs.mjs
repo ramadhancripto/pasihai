@@ -285,5 +285,28 @@ await check('23. Zero mock.js imports in supabase* repositories, scroll-chrome h
   assert.ok(!read('src/App.jsx').includes('pageKey="business"'), 'App.jsx still uses PlaceholderPage for Business')
 })
 
+await check('24. Reconciliation preflight covers 082/083 & live RPC names; multi-user harness rejects secret keys', () => {
+  const pre = read('supabase/verify/reconcile-preflight.sql')
+  for (const token of ["'082'", "'083'", "'check_and_update_relay_quota'", "'place_business_order'", "'adjust_business_stock'", "'private_channel_create_poll'", "'businesses'"]) {
+    assert.ok(pre.includes(token), `reconcile-preflight.sql missing ${token}`)
+  }
+  assert.ok(!pre.includes("'check_relay_quota'"), 'reconcile-preflight.sql still references stale check_relay_quota name')
+  const e2e = read('scripts/test-multiuser-live-e2e.mjs')
+  assert.ok(e2e.includes('PASIHAI_ALLOW_LIVE_MUTATIONS'), 'multi-user E2E harness missing explicit mutation guard')
+  assert.ok(e2e.includes('sb_secret_') && e2e.includes("payload.role !== 'anon'"), 'multi-user E2E harness must reject privileged keys')
+})
+
+await check('25. Android BLE MTU negotiation/chunk reassembly, release signing env hook, and APK build script', () => {
+  const bt = read('android/plugins/bluetooth/src/main/java/com/pasihai/bluetooth/PasihaiBluetoothPlugin.java')
+  assert.ok(bt.includes('gatt.requestMtu(MTU)'), 'PasihaiBluetoothPlugin missing gatt.requestMtu(MTU)')
+  assert.ok(bt.includes('public void onMtuChanged('), 'PasihaiBluetoothPlugin missing onMtuChanged callback')
+  assert.ok(bt.includes('inboundChunkBuffer'), 'PasihaiBluetoothPlugin missing bounded inbound chunk reassembly')
+  assert.ok(bt.includes('negotiatedMtu - 3'), 'sendMessage must size chunks from negotiatedMtu')
+  const gradle = read('android/app/build.gradle')
+  assert.ok(gradle.includes('PASIHAI_KEYSTORE_PATH') && !gradle.includes('storePassword "'), 'android/app/build.gradle must read signing credentials from env vars only')
+  const apkScript = read('scripts/build-android-live-apk.sh')
+  assert.ok(apkScript.includes('sb_secret_') && apkScript.includes('VITE_SUPABASE_MODE=live'), 'APK build script missing live mode & secret-key guard')
+})
+
 console.log(`\n=== RESULTS: ${passed}/${passed + failed} passed, ${failed} failed ===`)
 process.exit(failed > 0 ? 1 : 0)

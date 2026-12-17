@@ -45,6 +45,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.interfaces.ECPublicKey;
 import java.util.ArrayList;
@@ -83,6 +84,8 @@ public class PasihaiBluetoothPlugin extends Plugin {
     private static final int MAX_RECONNECT_ATTEMPTS = 3;
     private static final int RECONNECT_DELAY_MS = 5000;
     private static final int MTU = 512;
+    private static final int DEFAULT_BLE_MTU = 23;
+    private static final int MAX_INBOUND_PACKET_BYTES = 65536;
 
     // State constants
     private static final String STATE_DISCONNECTED = "disconnected";
@@ -117,6 +120,9 @@ public class PasihaiBluetoothPlugin extends Plugin {
     private Set<String> receivedMessageIds = new HashSet<>();
     private Set<String> acknowledgedIds = new HashSet<>();
     private Map<String, PendingMessage> pendingMessages = new ConcurrentHashMap<>();
+    private volatile int negotiatedMtu = DEFAULT_BLE_MTU;
+    private volatile boolean servicesDiscoveredForConnection = false;
+    private final ByteArrayOutputStream inboundChunkBuffer = new ByteArrayOutputStream();
     private String currentState = STATE_DISCONNECTED;
     private Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -565,9 +571,9 @@ public class PasihaiBluetoothPlugin extends Plugin {
         PendingMessage pending = new PendingMessage(messageId, call);
         pendingMessages.put(messageId, pending);
 
-        // Split encrypted envelope into chunks for MTU
+        // Split encrypted envelope into chunks sized for the negotiated ATT MTU
         byte[] data = wireFrame.getBytes(StandardCharsets.UTF_8);
-        int chunkSize = MTU - 3;
+        int chunkSize = Math.max(20, negotiatedMtu - 3);
         List<byte[]> chunks = new ArrayList<>();
         for (int i = 0; i < data.length; i += chunkSize) {
             chunks.add(Arrays.copyOfRange(data, i, Math.min(i + chunkSize, data.length)));
@@ -789,10 +795,55 @@ public class PasihaiBluetoothPlugin extends Plugin {
             public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     Log.d(TAG, "Connected to GATT server");
-                    gatt.discoverServices();
+                    negotiatedMtu = DEFAULT_BLE_MTU;
+                    servicesDiscoveredForConnection = false;
+                    synchronized (inboundChunkBuffer) {
+                        inboundChunkBuffer.reset();
+                    }
+                    boolean mtuRequested = false;
+                    try {
+                        mtuRequested = gatt.requestMtu(MTU);
+                    } catch (SecurityException e) {
+                        Log.w(TAG, "requestMtu security exception; falling back to default MTU", e);
+                    }
+                    if (!mtuRequested) {
+                        servicesDiscoveredForConnection = true;
+                        gatt.discoverServices();
+                    } else {
+                        mainHandler.postDelayed(() -> {
+                            if (!servicesDiscoveredForConnection && bluetoothGatt == gatt) {
+                                servicesDiscoveredForConnection = true;
+                                Log.w(TAG, "MTU callback timed out; discovering services with default MTU " + negotiatedMtu);
+                                try {
+                                    gatt.discoverServices();
+                                } catch (SecurityException e) {
+                                    Log.w(TAG, "discoverServices fallback failed", e);
+                                }
+                            }
+                        }, 2000);
+                    }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     Log.d(TAG, "Disconnected from GATT server");
                     handleDisconnect(STATE_DISCONNECTED);
+                }
+            }
+
+            @Override
+            public void onMtuChanged(BluetoothGatt gatt, int mtu, int status) {
+                if (status == BluetoothGatt.GATT_SUCCESS && mtu >= DEFAULT_BLE_MTU) {
+                    negotiatedMtu = Math.min(MTU, mtu);
+                    Log.d(TAG, "Negotiated BLE MTU: " + negotiatedMtu);
+                } else {
+                    negotiatedMtu = DEFAULT_BLE_MTU;
+                    Log.w(TAG, "MTU negotiation failed (status=" + status + "), using default " + DEFAULT_BLE_MTU);
+                }
+                if (!servicesDiscoveredForConnection) {
+                    servicesDiscoveredForConnection = true;
+                    try {
+                        gatt.discoverServices();
+                    } catch (SecurityException e) {
+                        Log.w(TAG, "discoverServices failed after MTU change", e);
+                    }
                 }
             }
 
@@ -893,7 +944,41 @@ public class PasihaiBluetoothPlugin extends Plugin {
         byte[] value = characteristic.getValue();
         if (value == null || value.length == 0) return;
 
-        String raw = new String(value, StandardCharsets.UTF_8);
+        String raw;
+        synchronized (inboundChunkBuffer) {
+            if (inboundChunkBuffer.size() == 0) {
+                String single = new String(value, StandardCharsets.UTF_8);
+                try {
+                    new JSObject(single);
+                    raw = single;
+                } catch (Exception ignored) {
+                    String trimmed = single.trim();
+                    if (!trimmed.startsWith("{") || value.length > MAX_INBOUND_PACKET_BYTES) {
+                        Log.w(TAG, "Dropping malformed or oversized BLE packet chunk (" + value.length + " bytes)");
+                        return;
+                    }
+                    inboundChunkBuffer.write(value, 0, value.length);
+                    return;
+                }
+            } else {
+                if (inboundChunkBuffer.size() + value.length > MAX_INBOUND_PACKET_BYTES) {
+                    Log.w(TAG, "Inbound BLE chunk buffer exceeded " + MAX_INBOUND_PACKET_BYTES + " bytes; resetting");
+                    inboundChunkBuffer.reset();
+                    return;
+                }
+                inboundChunkBuffer.write(value, 0, value.length);
+                String combined = new String(inboundChunkBuffer.toByteArray(), StandardCharsets.UTF_8);
+                try {
+                    new JSObject(combined);
+                    inboundChunkBuffer.reset();
+                    raw = combined;
+                } catch (Exception ignored) {
+                    // Wait for remaining BLE chunks to complete the JSON packet.
+                    return;
+                }
+            }
+        }
+
         try {
             JSObject packet = new JSObject(raw);
             String type = packet.getString("type");
@@ -1330,6 +1415,11 @@ public class PasihaiBluetoothPlugin extends Plugin {
 
     private void handleDisconnect(String reason) {
         clearSecureSession();
+        negotiatedMtu = DEFAULT_BLE_MTU;
+        servicesDiscoveredForConnection = false;
+        synchronized (inboundChunkBuffer) {
+            inboundChunkBuffer.reset();
+        }
         rejectAllPendingMessages("Bluetooth disconnected: " + reason);
         currentState = STATE_DISCONNECTED;
         if (connectCall != null) {
