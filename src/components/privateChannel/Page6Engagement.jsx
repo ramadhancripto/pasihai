@@ -63,7 +63,6 @@ export default function Page6Engagement({ draft, setDraft }) {
             <PcOptions
               name="Comment permissions (inactive)"
               value="disabled"
-              onChange={() => {}}
               options={permOptions(true)}
               disabled
             />

@@ -24,12 +24,12 @@ export function PcSection({ title, hint, children, id }) {
   )
 }
 
-export function PcOptions({ name, value, onChange, options, disabled = false, describedBy }) {
+export function PcOptions({ name, value, onChange, options, disabled = false, locked = false, describedBy }) {
   return (
     <div className="psh-pcw__opts" role="radiogroup" aria-label={name} aria-describedby={describedBy}>
       {options.map((o) => {
         const on = value === o.id
-        const off = disabled || o.disabled
+        const off = disabled || locked || o.disabled
         return (
           <button
             key={o.id}
@@ -38,13 +38,18 @@ export function PcOptions({ name, value, onChange, options, disabled = false, de
             aria-checked={on}
             className={`psh-pcw__opt ${on ? 'is-active' : ''}`}
             disabled={off}
-            onClick={() => !off && onChange(o.id)}
+            onClick={() => !off && onChange?.(o.id)}
           >
             <span className="psh-pcw__radio" aria-hidden="true" />
             <span className="psh-pcw__optText">
               <span className="psh-pcw__optLabel">
                 {o.label}
                 {o.recommended ? <span className="psh-pcw__rec">Recommended</span> : null}
+                {locked && on ? (
+                  <span className="psh-pcw__locked">
+                    <IconLock size={11} /> Locked
+                  </span>
+                ) : null}
               </span>
               {o.hint ? <span className="psh-pcw__optHint">{o.hint}</span> : null}
             </span>
@@ -77,7 +82,7 @@ export function PcToggle({ checked, onChange, label, hint, disabled = false, loc
         aria-label={label}
         disabled={disabled || locked}
         className={`psh-pcw__switch ${checked ? 'is-on' : ''}`}
-        onClick={() => !disabled && !locked && onChange(!checked)}
+        onClick={() => !disabled && !locked && onChange?.(!checked)}
       >
         <span className="psh-pcw__knob" aria-hidden="true" />
       </button>

@@ -294,7 +294,6 @@ export default function Page4Team({ draft, setDraft }) {
           hint="Ownership transfer and channel deletion are Owner-only actions (not available on this page). Admins and Moderators cannot promote themselves, replace or remove the Owner."
           checked
           locked
-          onChange={() => {}}
         />
         <p className="psh-pcw__hint">
           <IconCheck size={12} /> This setting is mandatory and cannot be disabled.

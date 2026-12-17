@@ -61,10 +61,11 @@ export default function PublicPage6({ draft, setDraft }) {
         <PcOptions
           name="moderationAccess"
           value={draft.moderationAccess || 'owner_admins'}
-          onChange={() => {}}
           options={PUB_MODERATION_ACCESS}
+          locked
+          describedBy="pub-mod-access-hint"
         />
-        <p className="psh-pcw__hint">
+        <p className="psh-pcw__hint" id="pub-mod-access-hint">
           <IconInfo size={12} /> Admins moderate only within their granted permissions — the
           Owner retains ultimate authority. Adjust admin permissions from the channel
           workspace after creation.
@@ -80,14 +81,15 @@ export default function PublicPage6({ draft, setDraft }) {
           <span className="psh-pcw__label">Blocking scope</span>
           <PcOptions
             name="blockingScope"
-            value={draft.blockingScope}
-            onChange={() => {}}
+            value={draft.blockingScope || 'channel'}
             options={PUB_BLOCKING_SCOPE}
             disabled={!draft.blockingEnabled}
+            locked={Boolean(draft.blockingEnabled)}
+            describedBy="pub-blocking-scope-hint"
           />
-          <span className="psh-pcw__hint">
+          <span className="psh-pcw__hint" id="pub-blocking-scope-hint">
             {draft.blockingEnabled
-              ? 'Platform-wide blocking remains a separate PasiHai account setting.'
+              ? 'Locked to channel scope. Platform-wide blocking remains a separate PasiHai account setting.'
               : 'Enable blocking to see its scope.'}
           </span>
         </div>
